@@ -1,0 +1,28 @@
+import type { Create } from '../../src/core';
+
+/** A named set of options. `score` edits may be included. */
+export interface Preset {
+  name: string;
+  options: Record<string, unknown>;
+}
+
+/** What the showroom knows about a piece. The piece itself knows nothing about the showroom. */
+export interface Entry {
+  id: string;
+  create: Create<any>;
+  /** Chinese name, 2–4 characters. */
+  name: string;
+  /** Latin name, one word. */
+  latin: string;
+  /** One plain sentence: what you see and what makes it possible. ≤ 40 characters. */
+  line: string;
+  /** Options on top of the piece's defaults while it is shown here (fonts, mostly). */
+  options: Record<string, unknown>;
+  presets: Preset[];
+  /** Colour of the piece's ground, for the frame around it before it has drawn. */
+  ground: string;
+  /** Reuse notes: when to use it, size and performance advice, things to know. 2–4 short lines. */
+  notes: string[];
+  /** 'video' = frames can be exported; 'dom' = it is live DOM and cannot. */
+  kind: 'video' | 'dom';
+}

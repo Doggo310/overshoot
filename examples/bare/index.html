@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>影子當過時鐘</title>
+<!--
+  No build step. The two files in overshoot/ are copies of showroom/public/src-dist/*.js.
+  Any static server will do:  npx vite examples/bare   or   python3 -m http.server
+-->
+<style>
+  :root { --ink: #1c1a17; --soft: #6b655c; --paper: #f4f1ea; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 400 18px/1.95 "Noto Serif TC", "Songti TC", "PMingLiU", serif; }
+  main > * { width: min(38rem, 100% - 48px); margin-inline: auto; }
+  h1 { font-size: clamp(40px, 9vw, 88px); line-height: 1.15; font-weight: 700; margin-block: 18vh 0; letter-spacing: -.01em; }
+  h1 + p { margin-block: 28px 12vh; color: var(--soft); }
+  h2 { font-size: 28px; line-height: 1.4; margin-block: 96px 16px; }
+  p { margin-block: 0 1.2em; text-align: justify; }
+  figure { width: min(1080px, 100%); margin-block: 72px; }
+  figcaption, button { font: 400 14px/1.6 system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif; }
+  figcaption { display: flex; gap: 16px; justify-content: space-between; align-items: center; padding: 12px 24px 0; color: var(--soft); }
+  button { flex: none; min-height: 44px; padding: 0 20px; border: 1px solid; border-radius: 0; background: none; color: var(--ink); cursor: pointer; }
+  button:active { background: var(--ink); color: var(--paper); }
+  .dial { height: min(620px, 80svh); cursor: pointer; }
+  /* The tall figure is the scroll distance; the stage inside it stays put. */
+  .track { width: 100%; height: 340vh; }
+  .strip { position: sticky; top: 0; height: 100svh; }
+  footer { padding-block: 96px; color: var(--soft); font-size: 15px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>影子當過時鐘</h1>
+  <p>人把時間畫下來的方法不多。一種靠太陽，一種靠一條縫。</p>
+
+  <h2>光與陰</h2>
+  <p>「光陰」兩個字說得很老實：光是日照，陰是影子。日晷上沒有任何零件在動，走的是太陽，晷針只負責把它的位置投到盤面上。</p>
+  <p>日晷也不準時。地球繞日的軌道不是正圓，自轉軸又是斜的，所以日晷和手錶一年只有四天對得上，最多會差十六分鐘左右。錯的不是日晷，是我們後來決定每一天都一樣長。</p>
+
+  <figure>
+    <div class="dial" id="dial"></div>
+    <figcaption>兩道光從兩側照過去，牆上是同一塊石頭的兩個影子。<button id="again">再照一次</button></figcaption>
+  </figure>
+
+  <h2>一條縫</h2>
+  <p>田徑場終點旁的攝影機不拍畫面。它只看一條縫，正對終點線，每秒看上千次，再把看到的細條一條一條往旁邊排。</p>
+  <p>排出來的那張照片，橫向不是距離，是時間。跑者的腿會拉長、鞋子會彎，因為照片左邊和右邊不是同一刻。背景永遠是白的，那是同一條終點線，重複了幾千次。</p>
+
+  <figure class="track" id="track"><div class="strip" id="strip"></div></figure>
+
+  <p>上面那塊字從頭到尾沒有變形，它只是在轉。每一列像素看到的是不同時刻的它，捲動頁面就是在推那條縫。</p>
+  <p>日晷把時間變成角度，終點攝影機把時間變成寬度。兩樣東西都沒有指針。</p>
+  <footer>頁面使用 Overshoot 的 ambiform 與 slitscan。</footer>
+</main>
+
+<script type="module">
+  import { ambiform } from './overshoot/ambiform.js';
+  import { slitscan } from './overshoot/slitscan.js';
+
+  // 1. Started by a click, on the stage itself or on the button.
+  const dial = ambiform('#dial', { front: '光陰', side: '影子', trigger: 'click' });
+  document.querySelector('#again').onclick = () => dial.replay();
+
+  // 2. Driven by scrolling: how far the tall figure has passed is the time.
+  const strip = slitscan('#strip', { trigger: 'manual' });
+  const track = document.querySelector('#track');
+  const follow = () => {
+    const { top, height } = track.getBoundingClientRect();
+    const passed = -top / (height - innerHeight);
+    if (passed > -0.4 && passed < 1.4) strip.seek(Math.min(1, Math.max(0, passed)) * strip.duration);
+  };
+  addEventListener('scroll', follow, { passive: true });
+  strip.ready.then(follow);
+</script>
+</body>
+</html>

@@ -1,0 +1,270 @@
+{
+ "pieces": {
+  "ambiform": {
+   "export": "ambiform",
+   "name": "雙面",
+   "latin": "Ambiform",
+   "line": "同一座立體字，正面讀是一個詞，轉過去是另一個。",
+   "ts": {
+    "file": "ambiform.ts",
+    "bytes": 72391,
+    "gzip": 25048,
+    "lines": 1773
+   },
+   "js": {
+    "file": "ambiform.js",
+    "bytes": 60126,
+    "gzip": 21180,
+    "lines": 1516
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "sim",
+    "color",
+    "rand",
+    "glyph",
+    "sdf"
+   ]
+  },
+  "bokeh": {
+   "export": "bokeh",
+   "name": "散景",
+   "latin": "Bokeh",
+   "line": "長鏡頭裡的夜城，燈一直都在，只有對焦在移動。",
+   "ts": {
+    "file": "bokeh.ts",
+    "bytes": 124823,
+    "gzip": 42299,
+    "lines": 2858
+   },
+   "js": {
+    "file": "bokeh.js",
+    "bytes": 107625,
+    "gzip": 36945,
+    "lines": 2500
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sim",
+    "glyph",
+    "sdf",
+    "color"
+   ]
+  },
+  "carry": {
+   "export": "carry",
+   "name": "進位",
+   "latin": "Carry",
+   "line": "只轉最低一輪，其餘由齒輪從 9 帶到 0，一格一格進位。",
+   "ts": {
+    "file": "carry.ts",
+    "bytes": 100460,
+    "gzip": 34872,
+    "lines": 2315
+   },
+   "js": {
+    "file": "carry.js",
+    "bytes": 86806,
+    "gzip": 30580,
+    "lines": 2042
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "ease",
+    "score",
+    "piece",
+    "rand",
+    "gl",
+    "sim",
+    "color",
+    "glyph"
+   ]
+  },
+  "mochi": {
+   "export": "mochi",
+   "name": "麻糬",
+   "latin": "Mochi",
+   "line": "每個字都是真的會壓扁、黏住、彈回來的麻糬，可以捏著拉長再丟出去。",
+   "ts": {
+    "file": "mochi.ts",
+    "bytes": 144111,
+    "gzip": 47895,
+    "lines": 3372
+   },
+   "js": {
+    "file": "mochi.js",
+    "bytes": 125551,
+    "gzip": 42194,
+    "lines": 2970
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "ease",
+    "score",
+    "piece",
+    "glyph",
+    "gl",
+    "rand",
+    "sdf",
+    "sim",
+    "color"
+   ]
+  },
+  "redline": {
+   "export": "redline",
+   "name": "改稿",
+   "latin": "Redline",
+   "line": "給原稿與定稿兩句話，紅筆當場改給你看，鉛字再重排。",
+   "ts": {
+    "file": "redline.ts",
+    "bytes": 151525,
+    "gzip": 50454,
+    "lines": 3388
+   },
+   "js": {
+    "file": "redline.js",
+    "bytes": 130794,
+    "gzip": 44276,
+    "lines": 2994
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "ease",
+    "score",
+    "piece",
+    "glyph",
+    "color",
+    "rand",
+    "sdf",
+    "contour"
+   ]
+  },
+  "slitscan": {
+   "export": "slitscan",
+   "name": "時差",
+   "latin": "Slitscan",
+   "line": "畫面每一列看到的是不同時刻的同一塊字，轉動時成了彩帶。",
+   "ts": {
+    "file": "slitscan.ts",
+    "bytes": 74852,
+    "gzip": 26350,
+    "lines": 1806
+   },
+   "js": {
+    "file": "slitscan.js",
+    "bytes": 61004,
+    "gzip": 21909,
+    "lines": 1502
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "sim",
+    "color",
+    "sdf",
+    "glyph"
+   ]
+  },
+  "stitch": {
+   "export": "stitch",
+   "name": "繡字",
+   "latin": "Stitch",
+   "line": "一條線把字繡完，再抓住線頭把整個字拆掉。",
+   "ts": {
+    "file": "stitch.ts",
+    "bytes": 158963,
+    "gzip": 53078,
+    "lines": 3510
+   },
+   "js": {
+    "file": "stitch.js",
+    "bytes": 139922,
+    "gzip": 47312,
+    "lines": 3164
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sim",
+    "glyph",
+    "sdf",
+    "contour",
+    "color"
+   ]
+  },
+  "stretch": {
+   "export": "stretch",
+   "name": "伸縮",
+   "latin": "Stretch",
+   "line": "格線跟著拍子推擠，字被拉長壓扁，筆畫粗細不變。",
+   "ts": {
+    "file": "stretch.ts",
+    "bytes": 92457,
+    "gzip": 31406,
+    "lines": 2045
+   },
+   "js": {
+    "file": "stretch.js",
+    "bytes": 76892,
+    "gzip": 26471,
+    "lines": 1713
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "ease",
+    "score",
+    "piece",
+    "rand",
+    "glyph",
+    "contour",
+    "sim"
+   ]
+  }
+ },
+ "react": {
+  "ts": {
+   "file": "react.tsx",
+   "bytes": 4148,
+   "gzip": 1756,
+   "lines": 92
+  },
+  "js": {
+   "file": "react.js",
+   "bytes": 2802,
+   "gzip": 1196,
+   "lines": 62
+  }
+ }
+}

@@ -1,0 +1,720 @@
+{
+ "date": "2026-12-23",
+ "seconds": 556,
+ "stage": "176×110",
+ "scriptTimes": "milliseconds of JavaScript on the main thread at 4× CPU slowdown (Chrome DevTools throttling); GPU work not included",
+ "softwareStillMs": "one full-quality still on the software GPU of a shared machine, read-back included; only good for comparing pieces with each other",
+ "bundleErrors": [],
+ "pieces": {
+  "ambiform": {
+   "fail": [],
+   "note": [
+    "no visible change at 5 sampled times: grain"
+   ],
+   "stage": "176×110",
+   "softwareStillMs": 317,
+   "seek": true,
+   "remount": true,
+   "idle": {
+    "playing": 12,
+    "offscreen": 0,
+    "back": 12,
+    "paused": 0,
+    "ended": 0,
+    "destroyed": 0
+   },
+   "options": {
+    "checked": 16,
+    "bad": [],
+    "noVisibleChange": [
+     "grain"
+    ],
+    "skipped": []
+   },
+   "text": {
+    "fields": [
+     "front",
+     "side"
+    ],
+    "bad": [],
+    "blank": []
+   },
+   "leaks": {
+    "before": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after2": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "cycles": 50
+   },
+   "poster": {
+    "time": 2.3,
+    "inkShare": 0.832
+   },
+   "script": {
+    "kind": "webgl",
+    "median": 1.1,
+    "p95": 4.3,
+    "worst": 6.7,
+    "mount": 37.3,
+    "layout": 162.7,
+    "colorLayout": 0.1,
+    "tint": "paint",
+    "stage": "176×110"
+   },
+   "ok": true,
+   "checkMs": {
+    "seek": 4561,
+    "idle": 3125,
+    "options": 16595,
+    "text": 7093,
+    "leaks": 19150,
+    "poster": 1269,
+    "script": 9792
+   }
+  },
+  "bokeh": {
+   "fail": [
+    "options: warning: [.WebGL-0x74c00386c00] GL_INVALID_FRAMEBUFFER_OPERATION: glClear: Framebuffer is incomplete: Attachment has zero size.",
+    "options: warning: [.WebGL-0x74c00386c00] GL_INVALID_FRAMEBUFFER_OPERATION: glDrawArraysInstanced: Framebuffer is incomplete: Attachment has zero size.",
+    "options: warning: [.WebGL-0x74c00386c00] GL_INVALID_FRAMEBUFFER_OPERATION: glDrawArrays: Framebuffer is incomplete: Attachment has zero size."
+   ],
+   "note": [
+    "script: 1 draw in 20 needs over 17.5 ms at 4× slowdown"
+   ],
+   "stage": "176×110",
+   "softwareStillMs": 108,
+   "seek": true,
+   "remount": true,
+   "idle": {
+    "playing": 17,
+    "offscreen": 0,
+    "back": 8,
+    "paused": 0,
+    "ended": 0,
+    "destroyed": 0
+   },
+   "options": {
+    "checked": 21,
+    "bad": [],
+    "noVisibleChange": [],
+    "skipped": []
+   },
+   "text": {
+    "fields": [
+     "text"
+    ],
+    "bad": [],
+    "blank": []
+   },
+   "leaks": {
+    "before": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after2": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "cycles": 50
+   },
+   "poster": {
+    "time": 5.36,
+    "inkShare": 0.742
+   },
+   "script": {
+    "kind": "webgl",
+    "median": 4.6,
+    "p95": 17.5,
+    "worst": 21.3,
+    "mount": 47.2,
+    "layout": 104.5,
+    "colorLayout": 0.2,
+    "tint": "bulb",
+    "stage": "176×110"
+   },
+   "ok": false,
+   "checkMs": {
+    "seek": 2424,
+    "idle": 3919,
+    "options": 9504,
+    "text": 2266,
+    "leaks": 22125,
+    "poster": 1058,
+    "script": 8716
+   }
+  },
+  "carry": {
+   "fail": [],
+   "note": [
+    "no visible change at 5 sampled times: digits = 1",
+    "script: 1 draw in 20 needs over 14 ms at 4× slowdown"
+   ],
+   "stage": "176×110",
+   "softwareStillMs": 288,
+   "seek": true,
+   "remount": true,
+   "idle": {
+    "playing": 3,
+    "offscreen": 0,
+    "back": 12,
+    "paused": 0,
+    "ended": 0,
+    "destroyed": 0
+   },
+   "options": {
+    "checked": 19,
+    "bad": [],
+    "noVisibleChange": [
+     "digits = 1"
+    ],
+    "skipped": []
+   },
+   "text": {
+    "fields": [
+     "prefix",
+     "suffix"
+    ],
+    "bad": [],
+    "blank": []
+   },
+   "leaks": {
+    "before": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 0,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after2": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 0,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 0,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "cycles": 50
+   },
+   "poster": {
+    "time": 5.97,
+    "inkShare": 1
+   },
+   "script": {
+    "kind": "webgl",
+    "median": 1.6,
+    "p95": 14,
+    "worst": 31,
+    "mount": 53.9,
+    "layout": 249.1,
+    "colorLayout": 0.3,
+    "tint": "shell",
+    "stage": "176×110"
+   },
+   "ok": true,
+   "checkMs": {
+    "seek": 6247,
+    "idle": 4808,
+    "options": 19274,
+    "text": 6305,
+    "leaks": 36446,
+    "poster": 2074,
+    "script": 10325
+   }
+  },
+  "mochi": {
+   "fail": [
+    "options: too slow to finish here; not checked: inflate, softness, bounce, gravity, stickiness, flour, sheen, shadow, shutter"
+   ],
+   "note": [
+    "a still at 176×110 takes 4128 ms on the software GPU; checked at 70×44",
+    "leaks: slow to create, 20 cycles instead of 50",
+    "script: 1 draw in 20 needs over 18.5 ms at 4× slowdown"
+   ],
+   "stage": "70×44",
+   "softwareStillMs": 4128,
+   "seek": true,
+   "remount": true,
+   "idle": {
+    "playing": 13,
+    "offscreen": 0,
+    "back": 5,
+    "paused": 0,
+    "ended": 0,
+    "destroyed": 0
+   },
+   "options": {
+    "checked": 7,
+    "bad": [],
+    "noVisibleChange": [],
+    "skipped": [
+     "inflate",
+     "softness",
+     "bounce",
+     "gravity",
+     "stickiness",
+     "flour",
+     "sheen",
+     "shadow",
+     "shutter"
+    ]
+   },
+   "text": {
+    "fields": [
+     "text"
+    ],
+    "bad": [],
+    "blank": []
+   },
+   "leaks": {
+    "before": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after2": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "cycles": 20
+   },
+   "poster": {
+    "time": 2.68,
+    "inkShare": 0.721
+   },
+   "script": {
+    "kind": "webgl",
+    "median": 6.6,
+    "p95": 18.5,
+    "worst": 48.9,
+    "mount": 30.6,
+    "layout": 797.5,
+    "colorLayout": 1,
+    "tint": "ground",
+    "stage": "70×44"
+   },
+   "ok": false,
+   "checkMs": {
+    "seek": 59232,
+    "idle": 37420,
+    "options": 118176,
+    "text": 35764,
+    "leaks": 70494,
+    "poster": 11034,
+    "script": 72927
+   }
+  },
+  "redline": {
+   "fail": [
+    "options: stage 1×1: Cannot read properties of undefined (reading 'x')",
+    "script: changing a colour (pencil) costs 224.5 ms in layout(), a full layout is 337.7 ms; it must not rebuild geometry"
+   ],
+   "note": [
+    "no visible change at 5 sampled times: hand",
+    "script: 1 draw in 20 needs over 8.8 ms at 4× slowdown"
+   ],
+   "stage": "176×110",
+   "softwareStillMs": 96,
+   "seek": true,
+   "remount": true,
+   "idle": {
+    "playing": 17,
+    "offscreen": 0,
+    "back": 12,
+    "paused": 0,
+    "ended": 0,
+    "destroyed": 0
+   },
+   "options": {
+    "checked": 16,
+    "bad": [
+     "stage 1×1: Cannot read properties of undefined (reading 'x')"
+    ],
+    "noVisibleChange": [
+     "hand"
+    ],
+    "skipped": []
+   },
+   "text": {
+    "fields": [
+     "before",
+     "after",
+     "note",
+     "slug"
+    ],
+    "bad": [],
+    "blank": []
+   },
+   "leaks": {
+    "before": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after2": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "cycles": 50
+   },
+   "poster": {
+    "time": 4.24,
+    "inkShare": 1
+   },
+   "script": {
+    "kind": "2d",
+    "median": 0.8,
+    "p95": 8.8,
+    "worst": 11,
+    "mount": 27.4,
+    "layout": 337.7,
+    "colorLayout": 224.5,
+    "tint": "pencil",
+    "stage": "176×110"
+   },
+   "ok": false,
+   "checkMs": {
+    "seek": 1424,
+    "idle": 2723,
+    "options": 7789,
+    "text": 8208,
+    "leaks": 5075,
+    "poster": 3890,
+    "script": 2040
+   }
+  },
+  "slitscan": {
+   "fail": [],
+   "note": [],
+   "stage": "176×110",
+   "softwareStillMs": 80,
+   "seek": true,
+   "remount": true,
+   "idle": {
+    "playing": 18,
+    "offscreen": 0,
+    "back": 12,
+    "paused": 0,
+    "ended": 0,
+    "destroyed": 0
+   },
+   "options": {
+    "checked": 21,
+    "bad": [],
+    "noVisibleChange": [],
+    "skipped": []
+   },
+   "text": {
+    "fields": [
+     "front",
+     "back"
+    ],
+    "bad": [],
+    "blank": []
+   },
+   "leaks": {
+    "before": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after2": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "cycles": 50
+   },
+   "poster": {
+    "time": 5,
+    "inkShare": 0.451
+   },
+   "script": {
+    "kind": "webgl",
+    "median": 0.2,
+    "p95": 2.2,
+    "worst": 5.2,
+    "mount": 21.2,
+    "layout": 772.6,
+    "colorLayout": 0,
+    "tint": "ground",
+    "stage": "176×110"
+   },
+   "ok": true,
+   "checkMs": {
+    "seek": 1518,
+    "idle": 2897,
+    "options": 5771,
+    "text": 4877,
+    "leaks": 16286,
+    "poster": 1038,
+    "script": 3740
+   }
+  },
+  "stitch": {
+   "fail": [
+    "options: warning: [.WebGL-0x3e74003bb600] GL_INVALID_FRAMEBUFFER_OPERATION: glClear: Framebuffer is incomplete: Attachment has zero size.",
+    "options: warning: [.WebGL-0x3e74003bb600] GL_INVALID_FRAMEBUFFER_OPERATION: glDrawElements: Framebuffer is incomplete: Attachment has zero size.",
+    "script: draw() needs 8.8 ms of JavaScript at 4× slowdown, half a 60 fps frame"
+   ],
+   "note": [
+    "a still at 176×110 takes 844 ms on the software GPU; checked at 113×71",
+    "no visible change at 5 sampled times: thread, longest"
+   ],
+   "stage": "113×71",
+   "softwareStillMs": 844,
+   "seek": true,
+   "remount": true,
+   "idle": {
+    "playing": 14,
+    "offscreen": 0,
+    "back": 9,
+    "paused": 0,
+    "ended": 0,
+    "destroyed": 0
+   },
+   "options": {
+    "checked": 24,
+    "bad": [],
+    "noVisibleChange": [
+     "thread",
+     "longest"
+    ],
+    "skipped": []
+   },
+   "text": {
+    "fields": [
+     "text"
+    ],
+    "bad": [],
+    "blank": []
+   },
+   "leaks": {
+    "before": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 2,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after2": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 2,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 2,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "cycles": 50
+   },
+   "poster": {
+    "time": 5.4,
+    "inkShare": 0.778
+   },
+   "script": {
+    "kind": "webgl",
+    "median": 8.8,
+    "p95": 29.5,
+    "worst": 29.7,
+    "mount": 58.4,
+    "layout": 510.2,
+    "colorLayout": 1.5,
+    "tint": "cloth",
+    "stage": "113×71"
+   },
+   "ok": false,
+   "checkMs": {
+    "seek": 11424,
+    "idle": 3545,
+    "options": 44727,
+    "text": 6488,
+    "leaks": 38292,
+    "poster": 3956,
+    "script": 15894
+   }
+  },
+  "stretch": {
+   "fail": [],
+   "note": [
+    "no visible change at 5 sampled times: perRow",
+    "script: 1 draw in 20 needs over 10.1 ms at 4× slowdown"
+   ],
+   "stage": "176×110",
+   "softwareStillMs": 72,
+   "seek": true,
+   "remount": true,
+   "idle": {
+    "playing": 17,
+    "offscreen": 0,
+    "back": 12,
+    "paused": 0,
+    "ended": 0,
+    "destroyed": 0
+   },
+   "options": {
+    "checked": 22,
+    "bad": [],
+    "noVisibleChange": [
+     "perRow"
+    ],
+    "skipped": []
+   },
+   "text": {
+    "fields": [
+     "text"
+    ],
+    "bad": [],
+    "blank": []
+   },
+   "leaks": {
+    "before": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after2": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "after": {
+     "listeners": 13,
+     "observers": 1,
+     "canvases": 1,
+     "contexts": 0,
+     "intervals": 0,
+     "elements": 0
+    },
+    "cycles": 50
+   },
+   "poster": {
+    "time": 6.19,
+    "inkShare": 0.59
+   },
+   "script": {
+    "kind": "2d",
+    "median": 2.7,
+    "p95": 10.1,
+    "worst": 13.5,
+    "mount": 0.2,
+    "layout": 571.7,
+    "colorLayout": 0.8,
+    "tint": "paper",
+    "stage": "176×110"
+   },
+   "ok": true,
+   "checkMs": {
+    "seek": 1202,
+    "idle": 2844,
+    "options": 6886,
+    "text": 3553,
+    "leaks": 7483,
+    "poster": 5738,
+    "script": 1644
+   }
+  }
+ }
+}

@@ -1,0 +1,173 @@
+import type { Category } from '../registry';
+import { h } from '../lib/dom';
+import { Clock } from './clock';
+import { compose, type Rect, type Wall } from './compose';
+import { createDock } from './dock';
+import { Print } from './print';
+
+const GAP = 10;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+/** Every open piece of a category, live, on one clock. */
+export function createWall(category: Category) {
+  const clock = new Clock();
+  const prints = category.entries.map((e) => new Print(e));
+  const dock = createDock(clock, prints);
+  const hall = h('main.wall', { 'aria-label': category.name }, prints.map((p) => p.el));
+  let plan: Wall = { height: 0, solve: () => new Map() };
+  let begun = false;
+  let hidden = false;
+  const strip = () => (innerWidth < 640 ? 56 : 48);
+
+  /* ---- hanging ---- */
+  let rects = new Map<string, Rect>();
+  function hang() {
+    const width = hall.clientWidth;
+    if (!width || hidden) return;
+    const style = getComputedStyle(hall);
+    const room = innerHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    plan = compose(prints.map((p) => p.entry.id), width, room, width < 640 ? 0 : GAP, strip());
+    hall.style.height = `${plan.height + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)}px`;
+    rects = plan.solve();
+    for (const p of prints) {
+      const r = rects.get(p.entry.id);
+      if (r) p.hang(r, strip());
+    }
+    lean();
+  }
+  let queued = false;
+  function lean() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      const now = plan.solve((id) => prints.find((p) => p.entry.id === id)!.interest);
+      for (const p of prints) p.place(now.get(p.entry.id)!);
+    });
+  }
+  const size = new ResizeObserver(hang);
+  size.observe(hall);
+  addEventListener('resize', hang);
+
+  /* ---- attention ---- */
+  let lit: Print | null = null;
+  const attend = (p: Print | null) => {
+    if (lit === p) return;
+    lit = p;
+    for (const q of prints) q.lean.to(q === p ? 1 : 0);
+    dock.light(p);
+  };
+  for (const p of prints) {
+    p.onlean = lean;
+    p.onchange = () => { p.el.classList.toggle('touched', p.touched); dock.draw(); };
+    p.el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') attend(p); });
+    p.el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') attend(null); });
+    p.el.addEventListener('focusin', (e) => { if ((e.target as Element).matches(':focus-visible')) attend(p); });
+    p.el.addEventListener('focusout', () => attend(null));
+  }
+
+  /* ---- who is alive ---- */
+  const small = () => innerWidth < 640 || matchMedia('(pointer: coarse)').matches;
+  const near = new Set<Print>();
+  let filling = false;
+  /** One new piece per breath, nearest first: shaders and fonts are heavy to start. */
+  async function fill() {
+    if (filling) return;
+    filling = true;
+    for (;;) {
+      if (hidden) break;
+      const mid = innerHeight / 2;
+      const gap = (p: Print) => { const r = p.el.getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - mid); };
+      const queue = [...near].filter((p) => !p.piece && !failed.has(p)).sort((a, b) => gap(a) - gap(b));
+      if (!queue.length) break;
+      const alive = prints.filter((p) => p.piece);
+      if (alive.length >= (small() ? 5 : 11)) {
+        const far = alive.filter((p) => !p.seen && !p.away).sort((a, b) => gap(b) - gap(a))[0];
+        if (!far || gap(far) <= gap(queue[0])) break;
+        await far.unmount();
+      }
+      const p = queue[0];
+      p.mount();
+      if (!p.piece) { failed.add(p); continue; }
+      await Promise.race([p.piece.ready, new Promise((r) => setTimeout(r, 200))]);
+      if (!begun && performance.now() - born > 2600) begin();
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    filling = false;
+    // Start together: hold the first frame until everyone in view has fonts, but not for long.
+    if (!begun) {
+      await Promise.race([
+        Promise.all(prints.filter((p) => p.seen).map((p) => p.piece?.ready)),
+        new Promise((r) => setTimeout(r, Math.max(0, 2600 - (performance.now() - born)))),
+      ]);
+      begin();
+    }
+  }
+  const failed = new Set<Print>();
+  const born = performance.now();
+  function begin() {
+    if (begun) return;
+    begun = true;
+    if (hidden) return;
+    if (calm.matches) clock.playing.set(false); // poster frames until someone moves the tape
+    else clock.t = -0.12;
+    clock.start();
+  }
+  const close = new IntersectionObserver((list) => {
+    for (const e of list) {
+      const p = prints.find((q) => q.el === e.target)!;
+      if (e.isIntersecting) near.add(p);
+      else near.delete(p);
+    }
+    void fill();
+    if (small()) for (const p of prints) if (p.piece && !near.has(p) && !p.away && !hidden) void p.unmount();
+  }, { rootMargin: '45% 0px' });
+  const view = new IntersectionObserver((list) => {
+    for (const e of list) {
+      const p = prints.find((q) => q.el === e.target)!;
+      if (p.seen && !e.isIntersecting && small() && !hidden) void p.leave();
+      p.seen = e.isIntersecting;
+    }
+    clock.wake();
+  });
+  for (const p of prints) { close.observe(p.el); view.observe(p.el); }
+
+  /* ---- the clock drives everything ---- */
+  clock.onstep = (mode) => {
+    dock.draw();
+    if (calm.matches && !clock.touched) return;
+    prints.forEach((p, i) => p.drive(clock.t, mode, i));
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clock.stop(); else if (!hidden && begun) clock.start(); });
+
+  return {
+    el: hall,
+    dock: dock.el,
+    clock,
+    prints,
+    hang,
+    find: (id: string) => prints.find((p) => p.entry.id === id) ?? null,
+    /** Rest rect of a print's picture in the viewport, wherever the wall is in its own animation. */
+    slot(p: Print): Rect {
+      const r = rects.get(p.entry.id) ?? { x: 0, y: 0, w: 100, h: 100 };
+      const pad = parseFloat(getComputedStyle(hall).paddingTop);
+      return { x: r.x, y: r.y + pad - scrollY, w: p.size.w, h: p.size.h };
+    },
+    /** The wall stops and lets go of every frame while a piece is on the bench. */
+    sleep() {
+      hidden = true;
+      attend(null);
+      clock.stop();
+      hall.classList.add('asleep');
+    },
+    wake() {
+      hidden = false;
+      hall.classList.remove('asleep');
+      hang();
+      if (begun) clock.start();
+      clock.wake();
+      void fill();
+    },
+  };
+}
+export type WallView = ReturnType<typeof createWall>;

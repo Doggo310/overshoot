@@ -169,6 +169,9 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
     let dirty = true;
     let dead = false;
     let resting = 0;
+    let lastSeek = -1e9;
+    let draft = false; // scrubbing fast: draw at playing quality, refine when the hand stops
+    let refine = 0;
     let takeEnd = 0; // > 0 while a recorded gesture is in charge
     let pending = new Set<string>(['*']);
 
@@ -275,7 +278,7 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
         }
       }
       const wasStill = still;
-      still = !playing;
+      still = !playing && !draft;
       if ((moving && !resting) || dirty || wasStill !== still || pending.size) {
         dirty = false;
         paint(time);
@@ -321,6 +324,11 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
       relayoutIfSized();
       time = Math.max(0, Math.min(score ? length() : t, t));
       resting = 0;
+      const now = performance.now();
+      draft = now - lastSeek < 90;
+      lastSeek = now;
+      clearTimeout(refine);
+      if (draft) refine = setTimeout(() => { draft = false; wake(); }, 130) as unknown as number;
       wake();
       if (was) emit('pause');
     };
@@ -515,6 +523,7 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
       destroy() {
         if (dead) return;
         dead = true;
+        clearTimeout(refine);
         sleep();
         off.forEach((fn) => fn());
         sizes.disconnect();

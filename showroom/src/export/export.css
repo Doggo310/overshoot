@@ -1,0 +1,36 @@
+.export { display: grid; gap: 16px; align-content: start; }
+.export [hidden] { display: none; }
+.export-choice { border: 0; padding: 0; margin: 0; }
+.export-choice legend { padding: 0 0 6px; color: var(--ink-2); font-size: 13px; line-height: 18px; }
+.export-segments { display: flex; background: var(--well); padding: 2px; gap: 2px; }
+.export-segments label { flex: 1 1 0; position: relative; cursor: pointer; }
+.export-segments input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; z-index: 1; opacity: 0; cursor: inherit; }
+.export-segments span {
+  min-height: 44px; height: 100%; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  text-align: center; line-height: 18px; white-space: nowrap; transition: background .12s, transform .25s var(--press);
+}
+.export-segments b { font-weight: 400; }
+.export-segments small { font: 400 11px/14px var(--num); color: var(--ink-2); letter-spacing: -.03em; }
+.export-segments rect { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.export-segments input:checked + span { background: var(--raised); }
+.export-segments input:checked + span rect { fill: currentColor; }
+.export-segments input:focus-visible + span { outline: 2px solid var(--now); outline-offset: 0; }
+.export-segments label:active span { transform: scale(.97); }
+@media (hover: hover) { .export-segments label:hover input:not(:checked, :disabled) + span { background: color-mix(in srgb, var(--raised) 45%, transparent); } }
+
+.export-own { display: flex; align-items: center; gap: 8px; margin-top: -8px; color: var(--ink-2); }
+.export-own input { flex: 1; max-width: 7em; height: 44px; padding: 0 10px; border: 0; border-radius: 0; background: var(--well); color: var(--ink); font: 400 15px var(--num); appearance: textfield; }
+.export-own input::-webkit-inner-spin-button { appearance: none; }
+
+.export-strip { overflow: hidden; }
+.export-strip canvas { display: block; width: 100%; height: 100%; }
+.export-facts, .export-news, .export-note { margin: 0; line-height: 20px; }
+.export-facts { margin-top: -6px; min-height: 20px; color: var(--ink-2); overflow-wrap: anywhere; }
+.export-news:empty { display: none; }
+.export-note code { font: 400 13px var(--num); }
+.export-go { height: 48px; background: var(--ink); color: var(--ground); font-size: 15px; transition: transform .25s var(--press), background .12s, color .12s; }
+.export-go:active { transform: scale(.985); }
+.export-go:disabled { background: var(--well); color: var(--ink-3); cursor: default; }
+.export.is-busy fieldset, .export.is-busy .export-own { opacity: .45; }
+.export.is-busy .export-segments label { cursor: default; }
+.export.is-busy .export-go { background: var(--raised); color: var(--ink); }

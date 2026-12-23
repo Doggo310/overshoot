@@ -1,0 +1,2994 @@
+/**
+ * Redline  改稿
+ * 給原稿與定稿兩句話，紅筆當場改給你看，鉛字再重排。
+ *
+ * Overshoot, MIT licence. One file, no dependencies.
+ *
+ *   import { redline } from './redline.js';
+ *   const piece = redline('#stage', { before: '靈感來了，題標自然就寫出來。' });   // a selector or an element
+ *
+ * piece.play() pause() replay() seek(seconds) set({ option: value }) on('end', fn) destroy()
+ * piece.score lists every keyframe; pass { score: { tracks: { … } } } to retime it.
+ * It fills its container. A container without a height gets 1.6:1.
+ *
+ * Options
+ *   before      '靈感來了，題標自然就寫出來。'  text                      原稿：中文逐字比對，英文逐詞比對
+ *   after       '死線來了，標題就寫得出來。'  text                      定稿：校對符號由兩句的差異決定
+ *   note        '今晚截稿！'            text                      藍筆批注：一開始就在紙上的旁注，留空則沒有
+ *   slug        '標題_最終版_真的最終_v7　三校'  text                      頁眉：印在裁切線外的檔名與校次
+ *   font        CSS font without a size   標題字體
+ *               '900 "Noto Serif TC", "Songti TC", "PMingLiU", serif'
+ *   hand        CSS font without a size   手寫字體：只取骨架，實際筆畫由鉛筆重畫
+ *               '"Iansui", "Klee One", "Kaiti TC", "BiauKai", "DFKai-SB", cursive'
+ *   pencil      '#e3311b'               color                     紅筆顏色
+ *   ink         '#121417'               color                     油墨顏色
+ *   paper       '#eceff0'               color or 'transparent'    紙色：透明時不畫紙與裁切線
+ *   size        1                       0.4–1 ×                   字級：1 = 放到版面容得下的最大
+ *   align       'left'                  left | center | right     對齊
+ *   neat        0.62                    0–1                       工整度：0 = 火氣很大的主編，1 = 有耐心的校對
+ *   pressure    0.6                     0–1                       下筆力道：越重，線越粗、紙紋越淺
+ *   showPencil  true                    true | false              顯示鉛筆
+ *   blue        '#2a5fb4'               color                     藍筆顏色
+ *
+ * Options every piece has
+ *   speed       1                       0.1–3                     playback rate
+ *   loop        false                   true | false              start again at the end
+ *   rest        0.6                     0–4 s                     pause between loops
+ *   exit        false                   true | false              play the exit instead of resting on the finished frame
+ *   trigger     'visible'               visible | hover | click | manual  what starts it
+ *   seed        1                       1–99                      same number, same motion
+ *   quality     0                       0–1                       0 = adapt to the device, 1 = always full
+ */
+
+/* ================================================================================= core/params */
+
+/**
+ * Parameters describe themselves: one declaration gives the default value, the TypeScript type,
+ * the documentation, and enough range information to build a control panel from.
+ */
+
+const num = (value, label, s) => ({ kind: 'num', default: value, label, step: 0.01, ...s });
+const text = (value, label, s = {}) => ({ kind: 'text', default: value, label, ...s });
+const color = (value, label, s = {}) => ({ kind: 'color', default: value, label, ...s });
+const flag = (value, label, s = {}) => ({ kind: 'flag', default: value, label, ...s });
+const pick = (value, label, of, s = {}) => ({ kind: 'pick', default: value, label, of, ...s });
+/** A CSS font shorthand without the size, e.g. '900 "Noto Sans TC", sans-serif'. */
+const font = (value, label = '字體', s = {}) => ({ kind: 'font', default: value, label, ...s });
+
+/** Options every piece understands. */
+const commonParams = {
+  speed: num(1, '速度', { min: 0.1, max: 3, step: 0.05, unit: '×', hint: '播放速率，不影響曲線形狀' }),
+  loop: flag(false, '循環', { hint: '播完後從頭再來' }),
+  rest: num(0.6, '循環間隔', { min: 0, max: 4, step: 0.1, unit: '秒', hint: '每次循環之間停多久' }),
+  exit: flag(false, '含退場', { hint: '關閉時停在完成畫面，適合標題；開啟時會演完退場' }),
+  trigger: pick('visible', '觸發方式', { visible: '進入畫面', hover: '滑過', click: '點擊', manual: '手動' }),
+  seed: num(1, '隨機種子', { min: 1, max: 99, step: 1, hint: '同一個數字永遠得到同一段動作' }),
+  quality: num(0, '畫質', { min: 0, max: 1, step: 0.05, hidden: true, hint: '0 = 依裝置自動調整，1 = 固定最高' }),
+};
+
+/* ================================================================================== core/input */
+
+/**
+ * Pointer input as a recording. Pieces never read the live pointer: they ask what the pointer was
+ * doing at time t. A built-in demo pass, a live gesture and a replayed gesture are the same thing,
+ * so anything you do with your finger can be scrubbed afterwards.
+ */
+
+const nobody = { t: 0, x: 0.5, y: 0.5, down: false, over: false };
+
+class InputTrack {
+  touches = [];
+  constructor(touches = []) {
+    this.touches = touches.slice();
+  }
+  /** Sample and hold: the latest touch at or before t. Never interpolates towards the future. */
+  at(t) {
+    const a = this.touches;
+    let lo = 0;
+    let hi = a.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (a[mid].t <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo ? a[lo - 1] : nobody;
+  }
+  /** Append a touch, dropping anything recorded after it. */
+  record(touch) {
+    const a = this.touches;
+    while (a.length && a[a.length - 1].t >= touch.t) a.pop();
+    a.push(touch);
+  }
+  get last() {
+    return this.touches.length ? this.touches[this.touches.length - 1].t : 0;
+  }
+}
+
+/* =================================================================================== core/font */
+
+/** Put a size into a font given as '900 "Noto Sans TC", sans-serif'. */
+const fontAt = (spec, px) => {
+  const head = /^((?:(?:normal|italic|oblique|bold|[1-9]\d\d)\s+)*)/.exec(spec)[1];
+  return `${head}${px}px ${spec.slice(head.length)}`;
+};
+
+/* =================================================================================== core/ease */
+
+/**
+ * Easing. Three shapes cover everything a motion designer reaches for:
+ *   [x1, y1, x2, y2]        cubic bezier, y may leave 0..1 for anticipation / overshoot
+ *   { spring: [n, damp] }   n = oscillations inside the segment, damp = 0..1 how fast they die
+ *   'linear' | 'hold'       constant speed | wait, then jump at the next key
+ */
+
+/** Named curves worth remembering. All are plain data, so they survive JSON and the graph editor. */
+const curves = {
+  /** Leaves fast, lands long. The default for anything entering. */
+  settle: [0.12, 0.82, 0.18, 1],
+  /** Harder version of settle: most of the distance in the first fifth. */
+  snap: [0.05, 0.9, 0.1, 1],
+  /** Slow in, slow out, with a steep middle. */
+  swing: [0.76, 0, 0.18, 1],
+  /** Gathers weight before it goes. For exits. */
+  gather: [0.7, 0, 0.84, 0],
+  /** Pulls back first, then passes the target. */
+  windup: [0.6, -0.42, 0.2, 1.28],
+  /** Passes the target once and returns. */
+  overshoot: [0.2, 1.42, 0.36, 1],
+  /** Gravity: constant acceleration. */
+  fall: [0.33, 0, 0.67, 0.33],
+  /** Gravity in reverse. */
+  toss: [0.33, 0.67, 0.67, 1],
+};
+
+const bezierAxis = (a, b, u) => {
+  const v = 1 - u;
+  return 3 * v * v * u * a + 3 * v * u * u * b + u * u * u;
+};
+
+function solveBezier([x1, y1, x2, y2], x) {
+  // Newton first, bisection when the slope is too flat to trust.
+  let u = x;
+  for (let i = 0; i < 6; i++) {
+    const err = bezierAxis(x1, x2, u) - x;
+    if (Math.abs(err) < 1e-6) return bezierAxis(y1, y2, u);
+    const v = 1 - u;
+    const slope = 3 * v * v * x1 + 6 * v * u * (x2 - x1) + 3 * u * u * (1 - x2);
+    if (Math.abs(slope) < 1e-4) break;
+    u -= err / slope;
+  }
+  let lo = 0;
+  let hi = 1;
+  u = x;
+  for (let i = 0; i < 40 && hi - lo > 1e-7; i++) {
+    if (bezierAxis(x1, x2, u) < x) lo = u;
+    else hi = u;
+    u = (lo + hi) / 2;
+  }
+  return bezierAxis(y1, y2, u);
+}
+
+function solveSpring([n, damp], x) {
+  // A damped cosine, corrected so it is exactly 0 at x=0 and exactly 1 at x=1.
+  const k = 2 + damp * 10;
+  const w = (n + 0.25) * 2 * Math.PI;
+  const f = (p) => 1 - Math.exp(-k * p) * (Math.cos(w * p) + (k / w) * Math.sin(w * p));
+  return f(x) + (1 - f(1)) * x * x * x;
+}
+
+/** Evaluate an ease at progress p. p is clamped, the result is not. */
+function ease(e, p) {
+  if (p <= 0) return 0;
+  if (p >= 1) return 1;
+  if (!e || e === 'linear') return p;
+  if (e === 'hold') return 0;
+  if ('spring' in e) return solveSpring(e.spring, p);
+  return solveBezier(e, p);
+}
+
+/* ================================================================================== core/score */
+
+function mergeScore(base, edit) {
+  if (!edit) return base;
+  const tracks = {};
+  for (const id in base.tracks) {
+    const e = edit.tracks?.[id];
+    tracks[id] = e ? { ...base.tracks[id], ...e } : base.tracks[id];
+  }
+  return { ...base, tracks, hold: edit.hold ?? base.hold, end: edit.end ?? base.end };
+}
+
+/** Value of a key list at time t. Constant before the first key and after the last. */
+function sampleKeys(keys, t) {
+  const n = keys.length;
+  if (!n) return 0;
+  if (t <= keys[0].t) return keys[0].v;
+  if (t >= keys[n - 1].t) return keys[n - 1].v;
+  let i = 1;
+  while (keys[i].t <= t) i++;
+  const a = keys[i - 1];
+  const b = keys[i];
+  return a.v + (b.v - a.v) * ease(a.e, (t - a.t) / (b.t - a.t));
+}
+
+/** Sample one track of a score, for staggered unit i (fractions allowed). */
+function at(score, id, t, i = 0) {
+  const track = score.tracks[id];
+  if (!track) throw new Error(`overshoot: no track "${id}"`);
+  return sampleKeys(track.keys, t - (track.each ?? 0) * i);
+}
+
+/* ================================================================================== core/piece */
+
+/* One requestAnimationFrame for the whole page. It stops when nothing is moving. */
+const running = new Set();
+let raf = 0;
+const beat = (now) => {
+  raf = 0;
+  for (const fn of [...running]) fn(now);
+  if (running.size && !raf) raf = requestAnimationFrame(beat);
+};
+const start = (fn) => {
+  running.add(fn);
+  if (!raf) raf = requestAnimationFrame(beat);
+};
+
+const steps = [1, 0.75, 0.55, 0.4];
+
+/** Turn a definition into something you call with an element. */
+function define(def) {
+  const defaults = {};
+  for (const [k, p] of Object.entries({ ...commonParams, ...def.params })) defaults[k] = p.default;
+
+  const create = (target, options = {}) => {
+    const el = typeof target === 'string' ? document.querySelector(target) : target;
+    if (!el) throw new Error(`overshoot: nothing matches "${target}"`);
+
+    let { score: edit, ...given } = options;
+    let opts = { ...defaults, ...clean(given) };
+
+    /* ---- stage ---- */
+    const root = document.createElement('div');
+    root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;';
+    root.dataset.overshoot = def.id;
+    const voice = document.createElement('span');
+    voice.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap;';
+    const art = document.createElement('div');
+    art.setAttribute('aria-hidden', 'true');
+    art.style.cssText = 'position:absolute;inset:0;';
+    root.append(voice, art);
+    el.append(root);
+    if (el.clientHeight < 2) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
+
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const canvases = [];
+    const listeners = new Map();
+    const emit = (e) => listeners.get(e)?.forEach((fn) => fn());
+
+    let width = 0;
+    let height = 0;
+    let fixed = null; // set while capturing
+    let tier = 0;
+    let still = true;
+    let units = 1;
+    let score;
+    let time = 0;
+    let rate = 1;
+    let playing = false;
+    let visible = false;
+    let begun = false;
+    let dirty = true;
+    let dead = false;
+    let resting = 0;
+    let lastSeek = -1e9;
+    let draft = false; // scrubbing fast: draw at playing quality, refine when the hand stops
+    let refine = 0;
+    let takeEnd = 0; // > 0 while a recorded gesture is in charge
+    let pending = new Set(['*']);
+
+    const input = new InputTrack();
+    const quality = () => opts.quality || (still ? 1 : steps[tier]);
+    const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
+    const length = () => Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd);
+
+    const host = {
+      root: art,
+      get opts() { return opts; },
+      get score() { return score; },
+      get width() { return width; },
+      get height() { return height; },
+      get dpr() { return baseDpr() * Math.max(0.5, Math.sqrt(quality())); },
+      input,
+      canvas() {
+        const c = document.createElement('canvas');
+        c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
+        art.append(c);
+        c.addEventListener('webglcontextlost', (e) => e.preventDefault());
+        c.addEventListener('webglcontextrestored', () => { if (!dead) remount(); });
+        canvases.push(c);
+        return c;
+      },
+      needFont(spec, sample) {
+        const css = fontAt(spec, 64);
+        // check() is true when the fonts are loaded or are not web fonts at all.
+        let have = true;
+        try { have = document.fonts.check(css, sample); } catch { return; }
+        if (have) return;
+        fonts.push(document.fonts.load(css, sample).then(() => { if (!dead) { mark('font'); } }, () => {}));
+      },
+      invalidate: () => wake(),
+    };
+    const fonts = [];
+
+    let renderer = def.mount(host);
+    const remount = () => {
+      renderer.dispose?.();
+      canvases.length = 0;
+      art.replaceChildren();
+      renderer = def.mount(host);
+      mark('*');
+    };
+
+    /* ---- drawing ---- */
+    function mark(what) {
+      pending.add(what);
+      wake();
+    }
+    function relayout() {
+      if (!pending.size) return;
+      const what = pending;
+      pending = new Set();
+      score ??= def.score(opts, 1);
+      units = Math.max(1, renderer.layout(what));
+      score = mergeScore(def.score(opts, units), edit);
+      if (!takeEnd) input.touches = def.demo ? def.demo(opts, score) : [];
+      voice.textContent = def.say(opts);
+      emit('change');
+    }
+    function paint(t) {
+      relayout();
+      const w = Math.max(1, Math.round(width * host.dpr));
+      const h = Math.max(1, Math.round(height * host.dpr));
+      for (const c of canvases) {
+        if (c.width !== w) c.width = w;
+        if (c.height !== h) c.height = h;
+      }
+      renderer.draw({ t: opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: quality() });
+    }
+
+    /* ---- clock ---- */
+    let before = 0;
+    let slow = 0;
+    let quick = 0;
+    function frame(now) {
+      const gap = before ? now - before : 0;
+      before = now;
+      if (!visible || !width || !height) return sleep();
+      const moving = playing && !fixed;
+      if (moving) {
+        govern(gap);
+        const dt = (Math.min(gap, 50) / 1000) * rate * opts.speed;
+        time += dt;
+        // A finger that holds still sends no events; keep the take open for it.
+        if (takeEnd && input.at(time).down) takeEnd = Math.max(takeEnd, time + (def.settle ?? 2));
+        const end = length();
+        if (time >= end) {
+          time = end;
+          if (opts.loop && !takeEnd) {
+            resting += dt;
+            if (resting >= opts.rest) {
+              resting = 0;
+              time = 0;
+              emit('loop');
+            }
+          } else {
+            playing = false;
+            dirty = true;
+            emit('end');
+          }
+        }
+      }
+      const wasStill = still;
+      still = !playing && !draft;
+      if ((moving && !resting) || dirty || wasStill !== still || pending.size) {
+        dirty = false;
+        paint(time);
+        emit('tick');
+      }
+      if (!playing && !dirty && !pending.size) sleep();
+    }
+    function govern(gap) {
+      if (opts.quality || !gap || gap > 250) return;
+      if (gap > 24) { slow++; quick = 0; } else { quick++; if (slow) slow -= 0.25; }
+      if (slow > 14 && tier < steps.length - 1) { tier++; slow = 0; quick = 0; }
+      if (quick > 600 && tier > 0) { tier--; quick = -3000; slow = 0; }
+    }
+    const wake = () => {
+      dirty = true;
+      if (!dead && visible) start(frame);
+    };
+    const sleep = () => {
+      running.delete(frame);
+      before = 0;
+    };
+
+    /* ---- transport ---- */
+    const play = () => {
+      if (dead || playing) return;
+      begun = true;
+      if (score && time >= length() - 1e-3) { time = 0; resting = 0; }
+      playing = true;
+      before = 0;
+      if (visible) start(frame);
+      emit('play');
+    };
+    const pause = () => {
+      if (!playing) return;
+      playing = false;
+      wake();
+      emit('pause');
+    };
+    const seek = (t) => {
+      begun = true;
+      const was = playing;
+      playing = false;
+      relayoutIfSized();
+      time = Math.max(0, Math.min(score ? length() : t, t));
+      resting = 0;
+      const now = performance.now();
+      draft = now - lastSeek < 90;
+      lastSeek = now;
+      clearTimeout(refine);
+      if (draft) refine = setTimeout(() => { draft = false; wake(); }, 130);
+      wake();
+      if (was) emit('pause');
+    };
+    const relayoutIfSized = () => { if (width && height) relayout(); };
+    const replay = () => { time = 0; resting = 0; playing = false; play(); };
+
+    /* ---- gestures become recordings ---- */
+    const off = [];
+    const listen = (type, fn, o) => {
+      root.addEventListener(type, fn, o);
+      off.push(() => root.removeEventListener(type, fn, o));
+    };
+    if (def.interactive) {
+      root.style.touchAction = def.touch ?? 'pan-y';
+      let held = -1;
+      const record = (e, down, over) => {
+        const r = root.getBoundingClientRect();
+        if (!r.width) return;
+        if (!takeEnd) {
+          // First contact: the demo pass is kept up to now, the visitor owns the rest.
+          if (score) time = Math.min(time, score.hold);
+          input.touches = input.touches.filter((q) => q.t < time);
+          emit('take');
+        }
+        takeEnd = time + (def.settle ?? 2);
+        input.record({ t: time + 1e-4, x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, down, over });
+        renderer.onInput?.(time);
+        if (!playing) { playing = true; before = 0; begun = true; emit('play'); }
+        wake();
+      };
+      listen('pointerdown', (e) => {
+        if (e.button || held >= 0) return;
+        held = e.pointerId;
+        root.setPointerCapture(e.pointerId);
+        record(e, true, true);
+      });
+      listen('pointermove', (e) => {
+        if (held === e.pointerId) record(e, true, true);
+        else if (held < 0 && def.interactive === 'hover' && e.pointerType === 'mouse') record(e, false, true);
+      });
+      const up = (e) => {
+        if (held !== e.pointerId) return;
+        held = -1;
+        record(e, false, e.pointerType === 'mouse');
+      };
+      listen('pointerup', up);
+      listen('pointercancel', up);
+      if (def.interactive === 'hover') listen('pointerleave', (e) => { if (held < 0 && takeEnd) record(e, false, false); });
+    }
+    listen('pointerenter', (e) => { if (opts.trigger === 'hover' && e.pointerType === 'mouse' && !playing) replay(); });
+    listen('click', () => { if (opts.trigger === 'click' || (opts.trigger === 'hover' && matchMedia('(hover: none)').matches)) replay(); });
+
+    /* ---- the outside world ---- */
+    const poster = () => (score ? score.hold : 0) * (def.poster ?? 1);
+    const wantStart = () => {
+      if (begun || !visible || !width || opts.trigger === 'manual') return;
+      relayout();
+      if (reduced.matches) { begun = true; time = poster(); wake(); return; }
+      if (opts.trigger !== 'visible') { time = poster(); wake(); return; }
+      // Do not start on a fallback font: give web fonts a moment.
+      begun = true;
+      const go = () => { if (!dead && !playing && time === 0) play(); };
+      if (fonts.length) void Promise.race([Promise.all(fonts), new Promise((r) => setTimeout(r, 2500))]).then(go);
+      else go();
+    };
+    const sizes = new ResizeObserver(() => {
+      if (fixed || !measure()) return;
+      mark('size');
+      wantStart();
+    });
+    function measure() {
+      const w = root.clientWidth;
+      const h = root.clientHeight;
+      if (w === width && h === height) return false;
+      width = w;
+      height = h;
+      return true;
+    }
+    const seen = new IntersectionObserver((list) => {
+      visible = list[list.length - 1].isIntersecting;
+      if (!visible) return sleep();
+      before = 0;
+      wake();
+      wantStart();
+    }, { rootMargin: '64px' });
+    measure();
+    sizes.observe(root);
+    seen.observe(root);
+
+    const ready = (async () => {
+      while (!dead && !(width && height)) await new Promise((r) => setTimeout(r, 30));
+      if (dead) return;
+      relayout();
+      for (let i = 0; i < fonts.length; i++) await fonts[i]; // the list may grow while waiting
+      if (dead) return;
+      if (!begun && opts.trigger !== 'visible') time = poster();
+      paint(time);
+      emit('ready');
+    })();
+
+    const piece = {
+      el,
+      root,
+      get duration() { relayoutIfSized(); return score ? length() : 0; },
+      get time() { return time; },
+      get playing() { return playing; },
+      get taken() { return takeEnd > 0; },
+      get score() { relayoutIfSized(); return score ?? def.score(opts, 1); },
+      get units() { return units; },
+      get options() { return { ...opts, score: edit }; },
+      input,
+      get rate() { return rate; },
+      set rate(r) { rate = r; },
+      play,
+      pause,
+      replay,
+      seek,
+      ready,
+      set(next) {
+        const { score: s, ...rest } = next;
+        if ('score' in next) { edit = s; pending.add('score'); }
+        for (const [k, v] of Object.entries(clean(rest))) {
+          if (opts[k] === v) continue;
+          opts = { ...opts, [k]: v };
+          pending.add(k);
+        }
+        if (!pending.size) return;
+        relayoutIfSized();
+        pending.size || (dirty = true);
+        time = Math.min(time, score ? length() : time);
+        wake();
+      },
+      clearTake() {
+        if (!takeEnd) return;
+        takeEnd = 0;
+        mark('take');
+        renderer.onInput?.(0);
+        replay();
+      },
+      on(event, fn) {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event).add(fn);
+        return () => listeners.get(event)?.delete(fn);
+      },
+      ghost(t) {
+        const was = still;
+        still = true;
+        paint(t);
+        const copy = art.cloneNode(true);
+        const from = art.querySelectorAll('canvas');
+        copy.querySelectorAll('canvas').forEach((c, i) => {
+          c.width = from[i].width;
+          c.height = from[i].height;
+          if (c.width && c.height) c.getContext('2d').drawImage(from[i], 0, 0);
+        });
+        still = was;
+        dirty = true;
+        wake();
+        return copy;
+      },
+      async capture(o, each) {
+        await ready;
+        const css = root.style.cssText;
+        const [w, h] = [width, height];
+        fixed = { width: o.width, height: o.height, scale: o.scale ?? 1 };
+        width = o.width;
+        height = o.height;
+        root.style.cssText = `position:absolute;left:0;top:0;width:${width}px;height:${height}px;overflow:hidden;visibility:hidden;`;
+        const was = still;
+        still = true;
+        pending.add('size');
+        try {
+          relayout();
+          for (let i = 0; i < fonts.length; i++) await fonts[i];
+          const from = o.from ?? 0;
+          const n = Math.max(1, Math.round(((o.to ?? length()) - from) * o.fps));
+          for (let i = 0; i < n && !dead; i++) {
+            const t = from + i / o.fps;
+            paint(t);
+            await each(art, i, t);
+          }
+        } finally {
+          fixed = null;
+          still = was;
+          root.style.cssText = css;
+          width = w;
+          height = h;
+          measure();
+          mark('size');
+        }
+      },
+      destroy() {
+        if (dead) return;
+        dead = true;
+        clearTimeout(refine);
+        sleep();
+        off.forEach((fn) => fn());
+        sizes.disconnect();
+        seen.disconnect();
+        listeners.clear();
+        renderer.dispose?.();
+        root.remove();
+      },
+    };
+    return piece;
+  };
+  return Object.assign(create, { def });
+}
+
+function clean(o) {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+}
+
+/* ================================================================================== core/glyph */
+
+let seg;
+function graphemes(s) {
+  seg ??= typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' }) : null;
+  return seg ? Array.from(seg.segment(s), (p) => p.segment) : Array.from(s);
+}
+
+const isCjk = (ch) => /[\u2e80-\u303f\u3040-\u30ff\u3100-\u312f\u31a0-\u31ef\u3400-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[\ud840-\ud888]/.test(ch);
+
+/* Kinsoku: what may not begin a line, and what may not end one. */
+const noStart = new Set('、。，．・：；？！）〕］｝〉》」』】〗〙〞’”…‥—～ー々!),.:;?]}%‰℃');
+const noEnd = new Set('（〔［｛〈《「『【〖〘〝‘“([{$£¥#');
+
+let pen;
+/** A shared 2D context for measuring. */
+function measurer(spec, px) {
+  pen ??= document.createElement('canvas').getContext('2d');
+  pen.font = fontAt(spec, px);
+  return pen;
+}
+
+/** Break, measure and place text. Newlines are honoured; Latin words stay whole. */
+function layoutText(source, spec) {
+  const { font, size, tracking = 0, leading = 1.2, width = Infinity, align = 'left' } = spec;
+  const ctx = measurer(font, size);
+  const gap = tracking * size;
+  const box = ctx.measureText('國Ågj');
+  const ascent = box.actualBoundingBoxAscent;
+  const descent = box.actualBoundingBoxDescent;
+
+  const rows = [];
+  for (const para of source.split('\n')) {
+    // 1. atoms: a CJK glyph, a Latin word, or a run of spaces
+    const atoms = [];
+    let word = [];
+    const push = (chars, space = false) => {
+      if (!chars.length) return;
+      const ws = chars.map((c, k) => {
+        if (space || k === chars.length - 1) return ctx.measureText(c).width;
+        return ctx.measureText(c + chars[k + 1]).width - ctx.measureText(chars[k + 1]).width; // keeps kerning
+      });
+      atoms.push({ chars, ws, w: ws.reduce((a, b) => a + b + gap, 0), space });
+    };
+    for (const ch of graphemes(para)) {
+      if (/^\s$/.test(ch)) { push(word); word = []; push([ch], true); }
+      else if (isCjk(ch)) { push(word); word = []; push([ch]); }
+      else word.push(ch);
+    }
+    push(word);
+    // 2. lines
+    let row = [];
+    let used = 0;
+    const flush = () => {
+      while (row.length && row[row.length - 1].space) row.pop();
+      rows.push(row);
+      row = [];
+      used = 0;
+    };
+    for (const a of atoms) {
+      if (used + a.w - gap > width + 0.01 && row.some((r) => !r.space) && !a.space) {
+        const carry = [];
+        const solid = () => row.filter((r) => !r.space).length;
+        // Move atoms down until the break is legal on both sides.
+        let head = a;
+        while (solid() > 1) {
+          const tail = row[row.length - 1];
+          if (tail.space) break;
+          if (!noStart.has(head.chars[0]) && !noEnd.has(tail.chars[tail.chars.length - 1])) break;
+          carry.unshift(row.pop());
+          head = tail;
+        }
+        flush();
+        for (const c of carry) { row.push(c); used += c.w; }
+      }
+      if (!row.length && a.space) continue;
+      row.push(a);
+      used += a.w;
+    }
+    flush();
+  }
+
+  // 3. place
+  const lineH = leading * size;
+  const lines = [];
+  const glyphs = [];
+  const widths = rows.map((r) => r.reduce((w, a) => w + a.w, 0) - (r.length ? gap : 0));
+  const full = Math.max(0, ...widths);
+  const outer = width === Infinity ? full : Math.max(width, full);
+  rows.forEach((r, k) => {
+    let x = align === 'left' ? 0 : align === 'center' ? (outer - widths[k]) / 2 : outer - widths[k];
+    const y = ascent + k * lineH;
+    const from = glyphs.length;
+    lines.push({ x, y, w: widths[k], from, to: from });
+    for (const a of r) {
+      a.chars.forEach((ch, q) => {
+        if (!a.space) glyphs.push({ ch, x, y, w: a.ws[q], line: k, i: glyphs.length, cjk: isCjk(ch) });
+        x += a.ws[q] + gap;
+      });
+    }
+    lines[k].to = glyphs.length;
+  });
+  return { glyphs, lines, width: outer, height: ascent + descent + (rows.length - 1) * lineH, size, ascent, descent };
+}
+
+/** The largest size at which the text fits a box, wrapping allowed. */
+function fitText(source, spec, box) {
+  let lo = 4;
+  let hi = box.max ?? Math.max(box.width, box.height) * 1.5;
+  const tryAt = (size) => layoutText(source, { ...spec, size, width: box.wrap === false ? undefined : box.width });
+  const words = (b) => b.lines.every((l) => l.w <= box.width + 0.5);
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    const b = tryAt(mid);
+    if (b.height <= box.height && words(b)) lo = mid;
+    else hi = mid;
+  }
+  return tryAt(lo);
+}
+function rasterize(ch, font, px, pad = 2) {
+  const m = measurer(font, px).measureText(ch);
+  const ox = Math.ceil(m.actualBoundingBoxLeft) + pad;
+  const oy = Math.ceil(m.actualBoundingBoxAscent) + pad;
+  const width = Math.max(1, ox + Math.ceil(m.actualBoundingBoxRight) + pad);
+  const height = Math.max(1, oy + Math.ceil(m.actualBoundingBoxDescent) + pad);
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.font = fontAt(font, px);
+  ctx.fillText(ch, ox, oy);
+  const rgba = ctx.getImageData(0, 0, width, height).data;
+  const data = new Uint8ClampedArray(width * height);
+  for (let i = 0; i < data.length; i++) data[i] = rgba[i * 4 + 3];
+  return { data, width, height, ox, oy };
+}
+
+/* ========================================================================= pieces/redline/diff */
+
+const redlineWordy = /[\p{L}\p{N}\p{M}'’\-]/u;
+const redlineIsPunct = (s) => /^[\p{P}\p{S}]$/u.test(s);
+
+/** Chinese is compared character by character, Latin word by word, punctuation on its own. */
+function redlineTokens(chars, gaps) {
+  const out = [];
+  chars.forEach((ch, i) => {
+    const last = out[out.length - 1];
+    const wide = isCjk(ch);
+    const wordy = !wide && redlineWordy.test(ch);
+    if (wordy && last && !last.wide && !gaps[i] && redlineWordy.test(last.s)) {
+      last.s += ch;
+      last.to = i + 1;
+      last.weight = Math.sqrt(last.to - last.from);
+    } else out.push({ s: ch, from: i, to: i + 1, weight: wordy || (wide && !redlineIsPunct(ch)) ? 1 : 0.3, wide });
+  });
+  return out;
+}
+
+function redlineSplit(text) {
+  const chars = [];
+  const gaps = []; // a space stands before this grapheme
+  let gap = false;
+  for (const ch of graphemes(text)) {
+    if (/^\s+$/.test(ch)) { gap = true; continue; }
+    chars.push(ch);
+    gaps.push(gap && ch !== '\n');
+    gap = false;
+  }
+  return { chars, gaps };
+}
+
+/** Longest common subsequence that prefers unbroken runs, as changes between equal stretches. */
+function redlineCompare(a, b) {
+  const n = a.length;
+  const m = b.length;
+  const W = m + 1;
+  const hit = new Float64Array((n + 1) * W); // best score of a common run starting exactly here
+  const best = new Float64Array((n + 1) * W);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      const k = i * W + j;
+      const d = k + W + 1;
+      hit[k] = a[i].s === b[j].s ? a[i].weight + Math.max(best[d], hit[d] ? hit[d] + 0.35 : 0) : 0;
+      best[k] = Math.max(hit[k], best[k + W], best[k + 1]);
+    }
+  }
+  const out = [];
+  let i = 0;
+  let j = 0;
+  let open = null;
+  let run = false;
+  while (i < n || j < m) {
+    const k = i * W + j;
+    if (i < n && j < m && hit[k] && (hit[k] >= best[k] || (run && hit[k] + 0.35 >= best[k]))) {
+      open = null;
+      run = true;
+      i++;
+      j++;
+      continue;
+    }
+    run = false;
+    if (!open) out.push((open = { b0: i, b1: i, a0: j, a1: j }));
+    if (j >= m || (i < n && best[k + W] >= best[k + 1])) open.b1 = ++i;
+    else open.a1 = ++j;
+  }
+  return out;
+}
+
+const redlineSame = (a, a0, a1, b, b0, b1) => {
+  if (a1 - a0 !== b1 - b0) return false;
+  for (let k = 0; k < a1 - a0; k++) if (a[a0 + k].s !== b[b0 + k].s) return false;
+  return a1 > a0;
+};
+
+/**
+ * Two blocks that traded places: one curved line instead of two corrections.
+ * Tries every stretch of up to three neighbouring changes, first as a clean trade (A m B → B m A),
+ * then with something extra deleted or added next to it.
+ */
+function redlineSwaps(a, b, list) {
+  const plain = (t, x, y) => t.slice(x, y).some((q) => q.weight >= 0.5);
+  const find = (b0, b1, a0, a1) => {
+    const n = b1 - b0;
+    if (n < 2 || n > 12 || a1 - a0 !== n) return null;
+    for (let mid = 0; mid <= Math.min(5, n - 2); mid++) {
+      for (let la = 1; la <= n - mid - 1; la++) {
+        const lb = n - mid - la;
+        if (la > 5 || lb > 5) continue;
+        if (!redlineSame(a, b0, b0 + la, b, a1 - la, a1) || !redlineSame(a, b1 - lb, b1, b, a0, a0 + lb)) continue;
+        if (mid && !redlineSame(a, b0 + la, b1 - lb, b, a0 + lb, a1 - la)) continue;
+        if (plain(a, b0, b0 + la) && plain(a, b1 - lb, b1)) return [la, lb];
+      }
+    }
+    return null;
+  };
+  for (const loose of [0, 4]) {
+    for (let k = 0; k < list.length; k++) {
+      for (let e = k; e < Math.min(list.length, k + 3); e++) {
+        const w = { b0: list[k].b0, b1: list[e].b1, a0: list[k].a0, a1: list[e].a1 };
+        if (list.slice(k, e + 1).some((c) => c.swap)) break;
+        for (let extra = -loose; extra <= loose; extra++) {
+          for (const front of extra ? [false, true] : [false]) {
+            const d = Math.max(0, extra); // extra tokens deleted …
+            const i = Math.max(0, -extra); // … or added
+            const c = { b0: w.b0 + (front ? d : 0), b1: w.b1 - (front ? 0 : d), a0: w.a0 + (front ? i : 0), a1: w.a1 - (front ? 0 : i) };
+            const hit = find(c.b0, c.b1, c.a0, c.a1);
+            if (!hit) continue;
+            const swap = { ...c, swap: [c.b0, c.b0 + hit[0], c.b1 - hit[1], c.b1] };
+            const rest = front ? { b0: w.b0, b1: c.b0, a0: w.a0, a1: c.a0 } : { b0: c.b1, b1: w.b1, a0: c.a1, a1: w.a1 };
+            const put = extra ? (front ? [rest, swap] : [swap, rest]) : [swap];
+            return redlineSwaps(a, b, [...list.slice(0, k), ...put, ...list.slice(e + 1)]);
+          }
+        }
+      }
+    }
+  }
+  return list;
+}
+
+/** Nobody corrects 'A x B' one letter at a time: absorb a lone survivor between two rewrites. */
+function redlineMerge(a, list) {
+  const out = [];
+  const bulk = (c) => Math.max(c.b1 - c.b0, c.a1 - c.a0);
+  for (const c of list) {
+    const p = out[out.length - 1];
+    if (p && !p.swap && !c.swap) {
+      const kept = a.slice(p.b1, c.b0);
+      const weight = kept.reduce((w, t) => w + t.weight, 0);
+      const heavy = Math.min(bulk(p), bulk(c));
+      const both = p.b1 > p.b0 && p.a1 > p.a0 && c.b1 > c.b0 && c.a1 > c.a0;
+      if (weight <= 0.3 ? both : kept[0].wide ? kept.length === 1 && heavy >= 2 : kept.length === 1 && weight < 1.8 && heavy >= 2 && both) {
+        p.b1 = c.b1;
+        p.a1 = c.a1;
+        continue;
+      }
+    }
+    out.push({ ...c });
+  }
+  return out;
+}
+
+const redlineMemo = { key: '', diff: null };
+
+/** Compare two texts the way a copy editor would mark them. */
+function redlineDiff(from, into) {
+  const key = `${from}\u0000${into}`;
+  if (redlineMemo.diff && redlineMemo.key === key) return redlineMemo.diff;
+  const x = redlineSplit(from);
+  const y = redlineSplit(into);
+  const a = redlineTokens(x.chars, x.gaps);
+  const b = redlineTokens(y.chars, y.gaps);
+  const list = redlineMerge(a, redlineSwaps(a, b, redlineCompare(a, b)));
+
+  const to = new Int32Array(x.chars.length).fill(-1);
+  const edits = [];
+  const pair = (b0, b1, a0) => { for (let k = b0; k < b1; k++) to[k] = a0 + k - b0; };
+  const startA = (k) => (k < a.length ? a[k].from : x.chars.length);
+  const startB = (k) => (k < b.length ? b[k].from : y.chars.length);
+  const add = (b0, b1, a0, a1, swap) => {
+    if (swap) {
+      const [p0, p1, q0, q1] = swap;
+      const lq = q1 - q0;
+      const mid = q0 - p1;
+      pair(q0, q1, a0);
+      pair(p1, q0, a0 + lq);
+      pair(p0, p1, a0 + lq + mid);
+      edits.push({ kind: 'swap', b0: p0, b1: p1, a0, a1, c0: q0, c1: q1 });
+      return;
+    }
+    edits.push({ kind: b0 === b1 ? 'insert' : a0 === a1 ? 'delete' : 'replace', b0, b1, a0, a1, c0: 0, c1: 0 });
+  };
+
+  let ib = 0;
+  let ia = 0;
+  for (const c of [...list, { b0: a.length, b1: a.length, a0: b.length, a1: b.length }]) {
+    pair(startA(ib), startA(c.b0), startB(ia)); // the equal stretch before it
+    ib = c.b1;
+    ia = c.a1;
+    if (c.b0 === c.b1 && c.a0 === c.a1) continue;
+    const b0 = startA(c.b0), b1 = startA(c.b1), a0 = startB(c.a0), a1 = startB(c.a1);
+    if (c.swap) { add(b0, b1, a0, a1, c.swap.map(startA)); continue; }
+    // One word for another, nearly the same: a typo. Fix the letters, not the word.
+    const word = c.b1 - c.b0 === 1 && c.a1 - c.a0 === 1 && !a[c.b0].wide && b1 - b0 > 3 && a1 - a0 > 3;
+    if (word) {
+      const la = x.chars.slice(b0, b1).map((s, k) => ({ s, weight: 1, from: k, to: k + 1, wide: false }));
+      const lb = y.chars.slice(a0, a1).map((s, k) => ({ s, weight: 1, from: k, to: k + 1, wide: false }));
+      const inner = redlineSwaps(la, lb, redlineCompare(la, lb));
+      const cost = inner.reduce((s, e) => s + (e.swap ? 1 : Math.max(e.b1 - e.b0, e.a1 - e.a0)), 0);
+      if (inner.length === 1 && cost <= 2 && cost / la.length <= 0.34) {
+        const e = inner[0];
+        pair(b0, b0 + e.b0, a0);
+        pair(b0 + e.b1, b1, a0 + e.a1);
+        add(b0 + e.b0, b0 + e.b1, a0 + e.a0, a0 + e.a1, e.swap?.map((v) => v + b0));
+        continue;
+      }
+    }
+    add(b0, b1, a0, a1);
+  }
+  const diff = { before: x.chars, after: y.chars, edits, to, spaced: y.gaps };
+  redlineMemo.key = key;
+  redlineMemo.diff = diff;
+  return diff;
+}
+
+/* ================================================================================== core/color */
+
+/** Any CSS colour to [r, g, b, a], 0..1, still gamma-encoded. */
+function rgba(css) {
+  let hit = colorCache.get(css);
+  if (!hit) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 1;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = css;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    hit = [r / 255, g / 255, b / 255, a / 255];
+    colorCache.set(css, hit);
+  }
+  return hit;
+}
+const colorCache = new Map();
+
+/* =================================================================================== core/rand */
+
+/** Deterministic randomness. Nothing in Overshoot calls Math.random: same seed, same film. */
+
+/** Hash up to three numbers to 0..1. Stateless, so any frame can ask in any order. */
+function hash(a, b = 0, c = 0) {
+  let h = Math.imul((a * 1000) | 0, 0x9e3779b1) ^ Math.imul((b * 1000) | 0, 0x85ebca6b) ^ Math.imul((c * 1000) | 0, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+
+/** A small seeded stream (mulberry32), for set-up code that draws many numbers in order. */
+function stream(seed) {
+  let a = (seed * 2654435761) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let r = Math.imul(a ^ (a >>> 15), 1 | a);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Smooth 1-D value noise in -1..1. Good for hand-held drift and paper wobble. */
+function noise1(x, seed = 0) {
+  const i = Math.floor(x);
+  const f = x - i;
+  const u = f * f * f * (f * (f * 6 - 15) + 10);
+  return (hash(i, seed) * (1 - u) + hash(i + 1, seed) * u) * 2 - 1;
+}
+
+const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+const mix = (a, b, p) => a + (b - a) * p;
+const smooth = (a, b, x) => {
+  const p = clamp((x - a) / (b - a));
+  return p * p * (3 - 2 * p);
+};
+
+/* ======================================================================== pieces/redline/brush */
+
+/** Centripetal Catmull–Rom through the points, as evenly spaced samples. */
+function redlineCurve(pts, stride, step) {
+  const n = pts.length / stride;
+  const P = (i) => [pts[i * stride], pts[i * stride + 1], stride > 2 ? pts[i * stride + 2] : 1];
+  const fx = [], fy = [], fk = [];
+  for (let i = 0; i < n - 1; i++) {
+    const b = P(i), c = P(i + 1);
+    const a = i ? P(i - 1) : [2 * b[0] - c[0], 2 * b[1] - c[1], b[2]];
+    const d = i < n - 2 ? P(i + 2) : [2 * c[0] - b[0], 2 * c[1] - b[1], c[2]];
+    const gap = (u, v) => Math.max(1e-3, Math.sqrt(Math.hypot(u[0] - v[0], u[1] - v[1])));
+    const ab = gap(a, b), bc = gap(b, c), cd = gap(c, d);
+    const m = (j) => {
+      const m1 = bc * ((b[j] - a[j]) / ab - (c[j] - a[j]) / (ab + bc) + (c[j] - b[j]) / bc);
+      const m2 = bc * ((c[j] - b[j]) / bc - (d[j] - b[j]) / (bc + cd) + (d[j] - c[j]) / cd);
+      return [m1, m2];
+    };
+    const [x1, x2] = m(0), [y1, y2] = m(1);
+    const parts = Math.max(2, Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) / step));
+    for (let q = i ? 1 : 0; q <= parts; q++) {
+      const u = q / parts, u2 = u * u, u3 = u2 * u;
+      const h0 = 2 * u3 - 3 * u2 + 1, h1 = u3 - 2 * u2 + u, h2 = 3 * u2 - 2 * u3, h3 = u3 - u2;
+      fx.push(h0 * b[0] + h1 * x1 + h2 * c[0] + h3 * x2);
+      fy.push(h0 * b[1] + h1 * y1 + h2 * c[1] + h3 * y2);
+      fk.push(b[2] + (c[2] - b[2]) * u);
+    }
+  }
+  const x = [fx[0]], y = [fy[0]], k = [fk[0]];
+  let left = step;
+  for (let i = 1; i < fx.length; i++) {
+    let dx = fx[i] - fx[i - 1], dy = fy[i] - fy[i - 1];
+    let len = Math.hypot(dx, dy);
+    let px = fx[i - 1], py = fy[i - 1];
+    while (len >= left) {
+      const u = left / len;
+      px += dx * u;
+      py += dy * u;
+      x.push(px);
+      y.push(py);
+      k.push(fk[i]);
+      dx = fx[i] - px;
+      dy = fy[i] - py;
+      len -= left;
+      left = step;
+    }
+    left -= len;
+  }
+  x.push(fx[fx.length - 1]);
+  y.push(fy[fy.length - 1]);
+  k.push(fk[fk.length - 1]);
+  return { x, y, k };
+}
+
+/**
+ * Draw the path the way a hand does: slow at both ends and in the bends, fast in between, lighter
+ * where it is fast, with a tremor that belongs to time and not to distance.
+ */
+function redlineStroke(pts, hand, o) {
+  const { stride = 2, gap = 0.05, flick = 0.3, weight = 1, haste = 1, glyph = -1, scale } = o;
+  const step = Math.max(0.9, hand.width * 0.3);
+  const c = redlineCurve(pts, stride, step);
+  const n = c.x.length;
+  const x = Float32Array.from(c.x), y = Float32Array.from(c.y);
+  const at = new Float32Array(n), w = new Float32Array(n), p = new Float32Array(n);
+  const length = step * (n - 1);
+  const speed = new Float32Array(n);
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const s = i / Math.max(1, n - 1);
+    const a = Math.max(0, i - 3), b = Math.min(n - 1, i + 3);
+    const ux = x[i] - x[a], uy = y[i] - y[a], vx = x[b] - x[i], vy = y[b] - y[i];
+    const bend = i > 2 && i < n - 3 ? Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) / (3 * step) : 0;
+    const free = (0.02 + s) ** 0.6 * (0.02 + flick * 0.5 + 1 - s) ** 0.6; // minimum-jerk speed, seen along the path
+    speed[i] = free / (1 + (bend * scale * 0.12) ** 0.7);
+    if (i) { sum += 2 / (speed[i] + speed[i - 1]); at[i] = sum; }
+  }
+  let top = 0;
+  for (let i = 0; i < n; i++) { at[i] = sum ? at[i] / sum : i ? 1 : 0; top = Math.max(top, speed[i]); }
+  const dur = (0.055 + 0.13 * (length / scale) ** 0.62) / haste;
+  const loose = 1 - hand.neat;
+  const shake = hand.width * (0.05 + 0.16 * loose);
+  for (let i = 0; i < n; i++) {
+    const time = at[i] * dur * 11 + hand.seed * 7.31;
+    x[i] += noise1(time, hand.seed) * shake;
+    y[i] += noise1(time, hand.seed + 0.5) * shake;
+    const s = i / Math.max(1, n - 1);
+    const fast = speed[i] / top;
+    const land = 0.5 + 0.5 * smooth(0, Math.min(0.5, (hand.width * 1.3) / Math.max(1, length)), s);
+    const lift = 1 - flick * 0.85 * smooth(1 - Math.min(0.55, (hand.width * 7) / Math.max(1, length)), 1, s);
+    const breath = 1 + noise1(s * length * 0.035 / Math.max(1, hand.width * 0.2) + 9, hand.seed + 0.2) * 0.13;
+    p[i] = clamp((0.5 + 0.5 * hand.pressure) * weight * land * lift * breath * (1.12 - 0.28 * fast));
+    w[i] = hand.width * 0.5 * c.k[i] * (0.52 + 0.62 * p[i]) * (0.35 + 0.65 * lift);
+  }
+  return { n, x, y, w, p, at, dur, gap, from: 0, to: 1, glyph };
+}
+
+/** Index (with fraction) of the sample the tip has reached at progress u. */
+function redlineReach(s, u) {
+  if (u <= 0) return 0;
+  if (u >= 1) return s.n - 1;
+  let lo = 0, hi = s.n - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (s.at[mid] <= u) lo = mid; else hi = mid; }
+  return lo + (u - s.at[lo]) / Math.max(1e-6, s.at[hi] - s.at[lo]);
+}
+
+const REDLINE_LEVELS = 9;
+const REDLINE_TILE = 256;
+let redlineToothMap = null;
+
+/** Paper tooth: height of every point of the sheet, ranked 0..1, tiling. Peaks take wax first. */
+function redlineTooth() {
+  const N = REDLINE_TILE;
+  if (!redlineToothMap) {
+    const r = stream(20);
+    const raw = new Float32Array(N * N);
+    for (let i = 0; i < raw.length; i++) raw[i] = r();
+    const blur = (src, k) => {
+      const mid = new Float32Array(N * N), out = new Float32Array(N * N);
+      const h = (k.length - 1) / 2;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0; for (let q = -h; q <= h; q++) s += src[y * N + ((x + q + N) % N)] * k[q + h]; mid[y * N + x] = s; }
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0; for (let q = -h; q <= h; q++) s += mid[((y + q + N) % N) * N + x] * k[q + h]; out[y * N + x] = s; }
+      return out;
+    };
+    const norm = (a) => { let m = 0, v = 0; for (const q of a) m += q / a.length; for (const q of a) v += (q - m) ** 2 / a.length; const d = Math.sqrt(v); return a.map((q) => (q - m) / d); };
+    const fine = norm(blur(raw, [0.25, 0.5, 0.25]));
+    const felt = norm(blur(raw, [0.06, 0.12, 0.2, 0.24, 0.2, 0.12, 0.06]));
+    const sum = fine.map((v, i) => v * 0.7 + felt[i] * 0.75);
+    // Rank instead of raw height, so "coverage 0.4" really covers 40% of the sheet.
+    const order = Array.from(sum.keys()).sort((a, b) => sum[b] - sum[a]);
+    redlineToothMap = new Float32Array(N * N);
+    order.forEach((i, k) => { redlineToothMap[i] = k / order.length; });
+  }
+  return { data: redlineToothMap, size: N };
+}
+
+/** A coloured pencil: one tooth texture per amount of pressure, fixed to the paper. */
+class RedlineWax {
+  color;
+  tiles = [];
+  fills = new WeakMap();
+  constructor(color) {
+    this.color = color;
+    const { data, size } = redlineTooth();
+    const [r, g, b] = rgba(color).map((v) => Math.round(v * 255));
+    for (let l = 0; l < REDLINE_LEVELS; l++) {
+      const cover = 0.1 + (0.88 * l) / (REDLINE_LEVELS - 1);
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const ctx = c.getContext('2d', { willReadFrequently: true }); // kept in main memory: used by CPU and GPU canvases
+      const img = ctx.createImageData(size, size);
+      for (let i = 0; i < data.length; i++) {
+        const lit = clamp((cover - data[i]) / 0.2 + 0.5); // 1 on the peaks, 0 in the valleys
+        // Where wax piles up it is a little darker and glossier.
+        const deep = 1 - 0.12 * clamp((cover - data[i]) * 1.4);
+        img.data[i * 4] = r * deep;
+        img.data[i * 4 + 1] = g * deep;
+        img.data[i * 4 + 2] = b * deep;
+        img.data[i * 4 + 3] = 255 * lit * 0.94;
+      }
+      ctx.putImageData(img, 0, 0);
+      this.tiles.push(c);
+    }
+  }
+  /** Tooth size in px per texel; the pattern stays put on the paper whatever the stroke does. */
+  patterns(ctx, grain) {
+    let f = this.fills.get(ctx);
+    if (!f) this.fills.set(ctx, (f = this.tiles.map((t) => ctx.createPattern(t, 'repeat'))));
+    for (const p of f) p.setTransform({ a: grain, b: 0, c: 0, d: grain, e: 0, f: 0 });
+    return f;
+  }
+}
+
+/** Lay down part of a stroke. `fade` takes wax off again, valleys first. */
+function redlineInk(ctx, s, wax, grain, o = {}) {
+  const { from = 0, to = s.n - 1, fade = 0, rich = true } = o;
+  if (to - from < 0.01 || fade >= 1) return;
+  const pat = wax.patterns(ctx, grain);
+  // Runs of similar pressure share one shape and one texture. Runs end now and then so that a
+  // stroke crossing itself builds up like wax does.
+  const longest = 26;
+  let i = Math.floor(from);
+  const end = Math.ceil(to);
+  const level = (k) => clamp(s.p[k]) * (REDLINE_LEVELS - 1) * (1 - fade);
+  while (i < end) {
+    const l = Math.round(level(i));
+    let j = i + 1;
+    while (j < end && j - i < longest && Math.abs(level(j) - l) < 1.1) j++;
+    const a = Math.max(from, i), b = Math.min(to, j);
+    const first = i === Math.floor(from), last = j >= end;
+    const layer = (k, off, fill, alpha) => {
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      redlineRibbon(ctx, s, a, b, k, off, first, last);
+      ctx.fill();
+    };
+    if (rich) layer(1.12, 0, pat[clamp(l - 3, 0, REDLINE_LEVELS - 1)], 1);
+    layer(0.86, 0.06, pat[clamp(l, 0, REDLINE_LEVELS - 1)], 1);
+    if (rich) layer(0.46, 0.16, pat[clamp(l + 1, 0, REDLINE_LEVELS - 1)], 0.8);
+    layer(0.8, 0, wax.color, 0.34 * clamp(s.p[i]) * (1 - fade));
+    i = j;
+  }
+  ctx.globalAlpha = 1;
+}
+
+function redlineRibbon(ctx, s, a, b, k, off, capA, capB) {
+  const lo = Math.floor(a), hi = Math.ceil(b);
+  const point = (i) => {
+    const q = clamp(i, a, b);
+    const m = Math.min(s.n - 2, Math.floor(q));
+    const f = q - m;
+    return [s.x[m] + (s.x[m + 1] - s.x[m]) * f, s.y[m] + (s.y[m + 1] - s.y[m]) * f, s.w[m] + (s.w[m + 1] - s.w[m]) * f];
+  };
+  const side = [];
+  let ex = 0, ey = 0, er = 0, en = 0;
+  for (let i = lo; i <= hi; i++) {
+    const [x, y, w] = point(i);
+    const p = Math.max(0, i - 1), q = Math.min(s.n - 1, i + 1);
+    let nx = -(s.y[q] - s.y[p]), ny = s.x[q] - s.x[p];
+    const l = Math.hypot(nx, ny) || 1;
+    nx /= l;
+    ny /= l;
+    const r = w * k;
+    const cx = x + w * off, cy = y + w * off;
+    if (i === lo) {
+      if (capA) ctx.arc(cx, cy, r, Math.atan2(ny, nx), Math.atan2(-ny, -nx));
+      else { ctx.moveTo(cx + nx * r, cy + ny * r); ctx.lineTo(cx - nx * r, cy - ny * r); }
+    } else ctx.lineTo(cx - nx * r, cy - ny * r);
+    side.push(cx + nx * r, cy + ny * r);
+    ex = cx; ey = cy; er = r; en = Math.atan2(ny, nx);
+  }
+  if (capB) ctx.arc(ex, ey, er, en + Math.PI, en);
+  for (let i = side.length - 2; i >= 0; i -= 2) ctx.lineTo(side[i], side[i + 1]);
+  ctx.closePath();
+}
+
+/** Small personal irregularity, the same every time for the same seed. */
+const redlineJit = (seed, k) => hash(seed, k, 3.7) * 2 - 1;
+
+/* ==================================================================================== core/sdf */
+
+/**
+ * Signed distance field of a coverage bitmap, in pixels, negative inside.
+ * Exact Euclidean transform (Felzenszwalb & Huttenlocher), with antialiased edges kept to sub-pixel.
+ */
+function distanceField(r) {
+  const { data, width: w, height: h } = r;
+  const n = w * h;
+  const far = 1e20;
+  const out = new Float64Array(n);
+  const inn = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = data[i] / 255;
+    if (a <= 0) { out[i] = far; }
+    else if (a >= 1) { inn[i] = far; }
+    else {
+      const d = 0.5 - a;
+      out[i] = d > 0 ? d * d : 0;
+      inn[i] = d < 0 ? d * d : 0;
+    }
+  }
+  transform(out, w, h);
+  transform(inn, w, h);
+  const sd = new Float32Array(n);
+  for (let i = 0; i < n; i++) sd[i] = Math.sqrt(out[i]) - Math.sqrt(inn[i]);
+  return sd;
+}
+
+function transform(grid, w, h) {
+  const m = Math.max(w, h);
+  const f = new Float64Array(m);
+  const v = new Uint32Array(m);
+  const z = new Float64Array(m + 1);
+  const pass = (offset, stride, len) => {
+    v[0] = 0;
+    z[0] = -1e20;
+    z[1] = 1e20;
+    f[0] = grid[offset];
+    for (let q = 1, k = 0; q < len; q++) {
+      f[q] = grid[offset + q * stride];
+      let s;
+      do {
+        const p = v[k];
+        s = (f[q] - f[p] + q * q - p * p) / (2 * (q - p));
+      } while (s <= z[k] && --k > -1);
+      k++;
+      v[k] = q;
+      z[k] = s;
+      z[k + 1] = 1e20;
+    }
+    for (let q = 0, k = 0; q < len; q++) {
+      while (z[k + 1] < q) k++;
+      const p = v[k];
+      grid[offset + q * stride] = f[p] + (q - p) * (q - p);
+    }
+  };
+  for (let x = 0; x < w; x++) pass(x, w, h);
+  for (let y = 0; y < h; y++) pass(y * w, 1, w);
+}
+
+/* ================================================================================ core/contour */
+
+/**
+ * Trace a coverage bitmap into sub-pixel outlines (marching squares at 50%).
+ * This is how pieces get real vector shapes out of any font the browser can draw, no font parser needed.
+ */
+function trace(r, tolerance = 0.25) {
+  const { data, width: w, height: h } = r;
+  const v = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : data[y * w + x]);
+  const iso = 127.5;
+  const cut = (a, b) => (iso - a) / (b - a);
+  // Each cell edge that crosses the iso level gets an id; segments link edge to edge, ink on the left.
+  const next = new Map();
+  const pos = new Map();
+  const W = w + 2;
+  const H = (x, y) => ((y + 1) * W + x + 1) * 2; // horizontal edge from (x,y) to (x+1,y)
+  const V = (x, y) => ((y + 1) * W + x + 1) * 2 + 1; // vertical edge from (x,y) to (x,y+1)
+  for (let y = -1; y < h; y++) {
+    for (let x = -1; x < w; x++) {
+      const a = v(x, y), b = v(x + 1, y), c = v(x + 1, y + 1), d = v(x, y + 1);
+      const code = (a > iso ? 8 : 0) | (b > iso ? 4 : 0) | (c > iso ? 2 : 0) | (d > iso ? 1 : 0);
+      if (code === 0 || code === 15) continue;
+      const T = () => { const e = H(x, y); pos.set(e, [x + cut(a, b), y]); return e; };
+      const B = () => { const e = H(x, y + 1); pos.set(e, [x + cut(d, c), y + 1]); return e; };
+      const L = () => { const e = V(x, y); pos.set(e, [x, y + cut(a, d)]); return e; };
+      const R = () => { const e = V(x + 1, y); pos.set(e, [x + 1, y + cut(b, c)]); return e; };
+      const link = (p, q) => next.set(p, q);
+      switch (code) {
+        case 1: link(L(), B()); break;
+        case 2: link(B(), R()); break;
+        case 3: link(L(), R()); break;
+        case 4: link(R(), T()); break;
+        case 6: link(B(), T()); break;
+        case 7: link(L(), T()); break;
+        case 8: link(T(), L()); break;
+        case 9: link(T(), B()); break;
+        case 11: link(T(), R()); break;
+        case 12: link(R(), L()); break;
+        case 13: link(R(), B()); break;
+        case 14: link(B(), L()); break;
+        case 5: if ((a + b + c + d) / 4 > iso) { link(L(), T()); link(R(), B()); } else { link(L(), B()); link(R(), T()); } break;
+        case 10: if ((a + b + c + d) / 4 > iso) { link(T(), R()); link(B(), L()); } else { link(T(), L()); link(B(), R()); } break;
+      }
+    }
+  }
+  const out = [];
+  while (next.size) {
+    const first = next.keys().next().value;
+    let e = first;
+    const pts = [];
+    while (next.has(e)) {
+      const [x, y] = pos.get(e);
+      pts.push(x + 0.5, y + 0.5); // pixel centres to bitmap coordinates
+      const to = next.get(e);
+      next.delete(e);
+      e = to;
+    }
+    const points = tolerance > 0 ? simplify(pts, tolerance) : pts;
+    const area = signedArea(points);
+    if (points.length >= 6 && Math.abs(area) > 0.5) out.push({ points, area: Math.abs(area), hole: area > 0 });
+  }
+  return out;
+}
+
+/** Shoelace area; positive when the outline runs clockwise on screen (y down). */
+function signedArea(p) {
+  let s = 0;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) s += p[j] * p[i + 1] - p[i] * p[j + 1];
+  return s / 2;
+}
+
+/** Douglas–Peucker on a closed outline. */
+function simplify(p, tol) {
+  const n = p.length / 2;
+  if (n < 4) return p;
+  // Split at the two points farthest apart from point 0, so the ring has stable anchors.
+  let far = 0;
+  let best = -1;
+  for (let i = 1; i < n; i++) {
+    const d = (p[i * 2] - p[0]) ** 2 + (p[i * 2 + 1] - p[1]) ** 2;
+    if (d > best) { best = d; far = i; }
+  }
+  const keep = new Uint8Array(n + 1);
+  keep[0] = keep[far] = keep[n] = 1;
+  const X = (i) => p[(i % n) * 2];
+  const Y = (i) => p[(i % n) * 2 + 1];
+  const stack = [0, far, far, n];
+  while (stack.length) {
+    const b = stack.pop();
+    const a = stack.pop();
+    const dx = X(b) - X(a);
+    const dy = Y(b) - Y(a);
+    const len = Math.hypot(dx, dy) || 1e-9;
+    let worst = tol;
+    let at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs((X(i) - X(a)) * dy - (Y(i) - Y(a)) * dx) / len;
+      if (d > worst) { worst = d; at = i; }
+    }
+    if (at > 0) { keep[at] = 1; stack.push(a, at, at, b); }
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(p[i * 2], p[i * 2 + 1]);
+  return out;
+}
+
+/* ========================================================================= pieces/redline/hand */
+
+/**
+ * Handwriting without stroke data. A glyph of a pen-like font is thinned to its centre line, the
+ * line is cut and joined into strokes the way a hand would make them, and the strokes are put in
+ * writing order. What comes out is a set of paths for the pencil to follow, not a picture of a font.
+ */
+
+const REDLINE_EM = 84; // raster size used for thinning
+const redlineGlyphs = new Map();
+
+/** Guo–Hall thinning, in place: what is left is one pixel wide and still connected. */
+function redlineThin(m, w, h) {
+  const kill = [];
+  let pass = 0;
+  let idle = 0;
+  while (idle < 2 && pass < 200) {
+    kill.length = 0;
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        if (!m[i]) continue;
+        const p2 = m[i - w], p3 = m[i - w + 1], p4 = m[i + 1], p5 = m[i + w + 1], p6 = m[i + w], p7 = m[i + w - 1], p8 = m[i - 1], p9 = m[i - w - 1];
+        const c = ((p2 ^ 1) & (p3 | p4)) + ((p4 ^ 1) & (p5 | p6)) + ((p6 ^ 1) & (p7 | p8)) + ((p8 ^ 1) & (p9 | p2));
+        if (c !== 1) continue;
+        const n = Math.min((p9 | p2) + (p3 | p4) + (p5 | p6) + (p7 | p8), (p2 | p3) + (p4 | p5) + (p6 | p7) + (p8 | p9));
+        if (n < 2 || n > 3) continue;
+        const e = pass % 2 ? (p6 | p7 | (p9 ^ 1)) & p8 : (p2 | p3 | (p5 ^ 1)) & p4; // alternate sides
+        if (!e) kill.push(i);
+      }
+    }
+    for (const i of kill) m[i] = 0;
+    idle = kill.length ? 0 : idle + 1;
+    pass++;
+  }
+}
+
+function redlineGraph(m, w, thick) {
+  const around = [-w, 1, w, -1, -w + 1, w + 1, w - 1, -w - 1];
+  const lit = [];
+  for (let i = 0; i < m.length; i++) if (m[i]) lit.push(i);
+  const degree = (i) => around.reduce((n, d) => n + m[i + d], 0);
+  const nodes = [];
+  const at = new Map(); // pixel → node
+  for (const i of lit) {
+    if (at.has(i)) continue;
+    const d = degree(i);
+    if (d === 2) continue;
+    const id = nodes.length;
+    if (d <= 1) { nodes.push({ x: i % w, y: (i / w) | 0, end: true, dot: d === 0 }); at.set(i, id); continue; }
+    // A crossing is often several touching pixels: treat the cluster as one node.
+    const group = [i];
+    at.set(i, id);
+    for (let k = 0; k < group.length; k++) for (const o of around) { const q = group[k] + o; if (m[q] && !at.has(q) && degree(q) > 2) { at.set(q, id); group.push(q); } }
+    nodes.push({ x: group.reduce((s, q) => s + (q % w), 0) / group.length, y: group.reduce((s, q) => s + ((q / w) | 0), 0) / group.length, end: false });
+  }
+  const seen = new Uint8Array(m.length);
+  const edges = [];
+  const walk = (from, first, home) => {
+    const pts = [];
+    let prev = from;
+    let i = first;
+    for (;;) {
+      const n = at.get(i);
+      if (n !== undefined) return { a: home, b: n, pts };
+      seen[i] = 1;
+      pts.push(i % w, (i / w) | 0);
+      let next = -1;
+      for (const o of around) {
+        const q = i + o;
+        if (!m[q] || q === prev || seen[q]) continue;
+        const hit = at.get(q);
+        if (hit !== undefined && hit === home && pts.length <= 2) continue;
+        next = q;
+        if (hit !== undefined) break;
+        if (Math.abs(o) === 1 || Math.abs(o) === w) break;
+      }
+      if (next < 0) return { a: home, b: -1, pts };
+      prev = i;
+      i = next;
+    }
+  };
+  for (const [i, id] of at) {
+    for (const o of around) {
+      const q = i + o;
+      if (!m[q] || seen[q] || at.get(q) === id) continue;
+      if (at.has(q)) { if (at.get(q) > id) edges.push({ a: id, b: at.get(q), pts: [] }); continue; }
+      edges.push(walk(i, q, id));
+    }
+  }
+  for (const i of lit) if (!seen[i] && !at.has(i)) edges.push({ ...walk(-1, i, -1), a: -1 }); // plain rings
+
+  // Two T-junctions a stroke's width apart are really one crossing.
+  for (const e of edges) {
+    if (e.a < 0 || e.b < 0 || e.a === e.b) continue;
+    const p = nodes[e.a], q = nodes[e.b];
+    if (p.end || q.end || e.pts.length / 2 > thick(p.x, p.y) * 0.9) continue;
+    e.dead = true;
+    p.x = (p.x + q.x) / 2;
+    p.y = (p.y + q.y) / 2;
+    const [keep, drop] = [e.a, e.b];
+    for (const f of edges) { if (f.a === drop) f.a = keep; if (f.b === drop) f.b = keep; }
+  }
+  // Two or three pixels on their own are a dot as well.
+  for (const e of edges) if (!e.dead && e.a >= 0 && e.b >= 0 && nodes[e.a].end && nodes[e.b].end && e.pts.length <= 6) { e.dead = true; nodes[e.a].dot = true; }
+  // Whiskers that thinning leaves on thick corners.
+  const count = (n) => edges.reduce((s, e) => s + (e.dead ? 0 : +(e.a === n) + +(e.b === n)), 0);
+  for (const e of edges) {
+    if (e.dead || e.a < 0 || e.b < 0) continue;
+    const tip = nodes[e.a].end ? e.a : nodes[e.b].end ? e.b : -1;
+    const root = tip === e.a ? e.b : e.a;
+    if (tip < 0 || nodes[root].end) continue;
+    if (e.pts.length / 2 < thick(nodes[root].x, nodes[root].y) * 0.75 && count(root) > 2) e.dead = true;
+  }
+  return { nodes, edges: edges.filter((e) => !e.dead && (e.pts.length > 2 || e.a !== e.b)) };
+}
+
+/** Join edges that run straight through a crossing. */
+function redlineChains(nodes, edges) {
+  const full = edges.map((e) => {
+    const pts = e.pts.slice();
+    if (e.a >= 0) pts.unshift(nodes[e.a].x, nodes[e.a].y);
+    if (e.b >= 0) pts.push(nodes[e.b].x, nodes[e.b].y);
+    return pts;
+  });
+  const dir = ({ e, side }) => {
+    const p = full[e];
+    const n = p.length / 2;
+    const k = Math.min(n - 1, 9);
+    const i = side ? n - 1 : 0;
+    const j = side ? n - 1 - k : k;
+    const dx = p[j * 2] - p[i * 2], dy = p[j * 2 + 1] - p[i * 2 + 1];
+    const l = Math.hypot(dx, dy) || 1;
+    return [dx / l, dy / l];
+  };
+  const link = new Map();
+  const key = (q) => `${q.e}:${q.side}`;
+  nodes.forEach((_, n) => {
+    const ends = [];
+    edges.forEach((e, k) => { if (e.a === n) ends.push({ e: k, side: 0 }); if (e.b === n) ends.push({ e: k, side: 1 }); });
+    const pairs = [];
+    for (let i = 0; i < ends.length; i++) {
+      for (let j = i + 1; j < ends.length; j++) {
+        const p = dir(ends[i]), q = dir(ends[j]);
+        pairs.push([p[0] * q[0] + p[1] * q[1], ends[i], ends[j]]);
+      }
+    }
+    pairs.sort((p, q) => p[0] - q[0]);
+    for (const [dot, p, q] of pairs) {
+      if (dot > (ends.length === 2 ? 0.6 : -0.72) || link.has(key(p)) || link.has(key(q))) continue;
+      link.set(key(p), q);
+      link.set(key(q), p);
+    }
+  });
+  const used = new Uint8Array(edges.length);
+  const out = [];
+  const follow = (start) => {
+    const pts = [];
+    let cur = start;
+    let ring = false;
+    for (;;) {
+      if (used[cur.e]) { ring = true; break; }
+      used[cur.e] = 1;
+      const p = full[cur.e];
+      const n = p.length / 2;
+      for (let k = pts.length ? 1 : 0; k < n; k++) { const i = cur.side ? n - 1 - k : k; pts.push(p[i * 2], p[i * 2 + 1]); }
+      const next = link.get(`${cur.e}:${1 - cur.side}`);
+      if (!next) break;
+      cur = next;
+    }
+    out.push({ pts, ring });
+  };
+  edges.forEach((_, e) => { for (const side of [0, 1]) if (!used[e] && !link.has(`${e}:${side}`)) follow({ e, side }); });
+  edges.forEach((e, k) => {
+    if (used[k]) return;
+    follow({ e: k, side: 0 });
+    if (e.a < 0) out[out.length - 1].ring = true;
+  });
+  return out;
+}
+
+const redlineReverse = (p) => { const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); return q; };
+
+function redlineSmooth(p, ring, sigma) {
+  const n = p.length / 2;
+  const r = Math.ceil(sigma * 2.5);
+  const out = new Array(p.length);
+  for (let i = 0; i < n; i++) {
+    // Shrink the window near the ends so strokes keep their length.
+    const reach = ring ? r : Math.min(r, i, n - 1 - i);
+    let x = 0, y = 0, s = 0;
+    for (let k = -reach; k <= reach; k++) {
+      const j = ring ? (i + k + n * 4) % n : i + k;
+      const w = Math.exp((-k * k) / (2 * sigma * sigma));
+      x += p[j * 2] * w;
+      y += p[j * 2 + 1] * w;
+      s += w;
+    }
+    out[i * 2] = x / s;
+    out[i * 2 + 1] = y / s;
+  }
+  return out;
+}
+
+/** Cut where a Chinese stroke would end, and turn every piece the way it is written: right and down. */
+function redlineCut(c) {
+  let p = redlineSmooth(c.pts, c.ring, 1.6);
+  let n = p.length / 2;
+  const span = 6;
+  if (n < span * 2 + 2) {
+    const dx = p[n * 2 - 2] - p[0], dy = p[n * 2 - 1] - p[1];
+    return [dx * 0.6 + dy < 0 ? redlineReverse(p) : p];
+  }
+  if (c.ring) {
+    // Open the ring at its top left corner.
+    let best = 0;
+    for (let i = 1; i < n; i++) if (p[i * 2] + p[i * 2 + 1] < p[best * 2] + p[best * 2 + 1]) best = i;
+    p = [...p.slice(best * 2), ...p.slice(0, best * 2 + 2)];
+    n = p.length / 2;
+  }
+  const turn = (i) => {
+    const a = Math.max(0, i - span), b = Math.min(n - 1, i + span);
+    const ux = p[i * 2] - p[a * 2], uy = p[i * 2 + 1] - p[a * 2 + 1], vx = p[b * 2] - p[i * 2], vy = p[b * 2 + 1] - p[i * 2 + 1];
+    return Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy));
+  };
+  const cuts = [0];
+  for (let i = span; i < n - span; i++) {
+    const t = turn(i);
+    if (t < 1) continue;
+    let peak = i;
+    for (let k = i; k < Math.min(n - span, i + span * 2); k++) if (turn(k) > turn(peak)) peak = k;
+    cuts.push(peak);
+    i = peak + span;
+  }
+  cuts.push(n - 1);
+  const parts = cuts.slice(1).map((b, k) => p.slice(cuts[k] * 2, b * 2 + 2)).filter((q) => q.length > 4);
+  const kind = (q) => {
+    const dx = q[q.length - 2] - q[0], dy = q[q.length - 1] - q[1];
+    return { flip: dx * 0.6 + dy < 0, flat: Math.abs(dx) > Math.abs(dy) * 1.6, size: Math.hypot(dx, dy), dx, dy };
+  };
+  const out = [];
+  const forward = (list) => {
+    let cur = null;
+    let was = kind(p);
+    for (const q of list) {
+      const k = kind(q);
+      const hook = cur && k.size < 0.2 * REDLINE_EM && k.size < was.size; // 鉤: a short last flick may go anywhere
+      if (cur && !k.flip && was.flat !== k.flat) cur.push(...q.slice(2));
+      else if (cur && hook && !was.flip) cur.push(...q.slice(2));
+      else { cur = k.flip ? null : q.slice(); out.push(k.flip ? redlineReverse(q) : cur); }
+      was = k;
+    }
+  };
+  // Walk the chain in whichever direction agrees with more of its length.
+  const against = parts.reduce((s, q) => s + (kind(q).flip ? 1 : -1) * kind(q).size, 0) > 0;
+  forward(against ? parts.map(redlineReverse).reverse() : parts);
+  return out;
+}
+
+/** Left part before right part, top before bottom, and inside a part roughly from the top left. */
+function redlineOrder(list) {
+  const items = list.map((p) => {
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); }
+    return { p, x0, x1, y0, y1 };
+  });
+  const cut = (set, lo, hi) => {
+    const s = set.slice().sort((a, b) => a[lo] - b[lo]);
+    let edge = s[0][hi];
+    for (let i = 1; i < s.length; i++) {
+      if (s[i][lo] > edge + (lo === 'x0' ? 1 : -1.5)) return [s.slice(0, i), s.slice(i)];
+      edge = Math.max(edge, s[i][hi]);
+    }
+    return null;
+  };
+  const sort = (set) => {
+    if (set.length < 2) return set;
+    const c = cut(set, 'x0', 'x1') ?? cut(set, 'y0', 'y1');
+    if (c) return [...sort(c[0]), ...sort(c[1])];
+    return set.sort((a, b) => a.p[1] + a.p[0] * 0.35 + (a.y0 + a.y1) * 0.3 - (b.p[1] + b.p[0] * 0.35 + (b.y0 + b.y1) * 0.3));
+  };
+  return sort(items).map((q) => q.p);
+}
+
+/** Strokes for one grapheme in a pen-like font. */
+function redlineGlyph(ch, font) {
+  const id = `${font}\u0000${ch}`;
+  const known = redlineGlyphs.get(id);
+  if (known) return known;
+  const r = rasterize(ch, font, REDLINE_EM, 3);
+  const { width: w, height: h, data } = r;
+  const field = distanceField(r);
+  const thick = (x, y) => Math.max(1, -2 * field[clamp(Math.round(y), 0, h - 1) * w + clamp(Math.round(x), 0, w - 1)]);
+  const picture = /\p{Extended_Pictographic}/u.test(ch);
+  let paths;
+  if (picture) {
+    // An emoji has no centre line worth following; an editor would draw round it.
+    paths = trace(r, 0.8).filter((o) => Math.abs(o.area) > 60).slice(0, 8).map((o) => [...o.points, o.points[0], o.points[1]]);
+  } else {
+    const m = new Uint8Array(w * h);
+    for (let i = 0; i < m.length; i++) m[i] = data[i] > 115 ? 1 : 0;
+    redlineThin(m, w, h);
+    const g = redlineGraph(m, w, thick);
+    const chains = redlineChains(g.nodes, g.edges);
+    // A dot thins down to a point: give it a short press of the pencil.
+    g.nodes.forEach((q) => { if (q.dot) chains.push({ pts: [-0.3, -0.3, 0, 0.05, 0.25, 0.4].map((v, i) => (i % 2 ? q.y : q.x) + v * thick(q.x, q.y)), ring: false }); });
+    const cjk = isCjk(ch);
+    paths = chains.flatMap((c) => {
+      if (cjk) return redlineCut(c);
+      let p = redlineSmooth(c.pts, c.ring, 1.8);
+      const n = p.length;
+      if (c.ring) {
+        // Letters like o start near the top right and go round to the left.
+        let best = 0;
+        for (let i = 0; i < n; i += 2) if (p[i + 1] - p[i] * 0.5 < p[best + 1] - p[best] * 0.5) best = i;
+        p = [...p.slice(best), ...p.slice(0, best + 2)];
+        let area = 0;
+        for (let i = 0; i < p.length - 2; i += 2) area += p[i] * p[i + 3] - p[i + 2] * p[i + 1];
+        return [area > 0 ? redlineReverse(p) : p];
+      }
+      return [(p[n - 2] - p[0]) * 0.35 + (p[n - 1] - p[1]) < 0 ? redlineReverse(p) : p];
+    });
+    paths = redlineOrder(paths.filter((p) => p.length > 4));
+  }
+  let mean = 0;
+  let total = 0;
+  for (const p of paths) for (let i = 0; i < p.length; i += 2) { mean += thick(p[i], p[i + 1]); total++; }
+  mean = mean / Math.max(1, total) || 1;
+  const strokes = paths.map((p) => {
+    // Every few pixels is enough: the brush draws a smooth curve through the points.
+    const n = p.length / 2;
+    const step = picture ? 1 : Math.max(1, Math.min(6, (n - 1) / 2));
+    const out = [];
+    for (let k = 0; ; k += step) {
+      const i = Math.min(n - 1, Math.round(k));
+      out.push((p[i * 2] + 0.5 - r.ox) / REDLINE_EM, (p[i * 2 + 1] + 0.5 - r.oy) / REDLINE_EM, picture ? 1 : clamp(thick(p[i * 2], p[i * 2 + 1]) / mean, 0.5, 1.6));
+      if (i === n - 1) break;
+    }
+    return out;
+  });
+  const made = { strokes, w: measurer(font, 100).measureText(ch).width / 100 };
+  redlineGlyphs.set(id, made);
+  return made;
+}
+
+/** Glyphs are measured from the font: forget them when a web font arrives. */
+const redlineForget = () => redlineGlyphs.clear();
+
+/* ======================================================================== pieces/redline/marks */
+
+/** With only a thing or two to fix, an editor rings the word first and thinks about it. */
+const redlineDoubts = (d, e) => e.kind === 'replace' && d.edits.length <= 2 && e.b1 - e.b0 <= (isCjk(d.before[e.b0]) ? 4 : 11) && !redlineIsPunct(d.before[e.b0]);
+
+/** Seconds an editor needs for a correction: judged from the text alone, so the score can be written first. */
+function redlineEffort(d, e) {
+  let write = 0;
+  for (const ch of d.after.slice(e.a0, e.a1)) write += redlineIsPunct(ch) ? 0.16 : isCjk(ch) ? 0.49 : 0.18;
+  const cross = 0.24 + Math.min(0.95, (e.b1 - e.b0) * 0.05);
+  if (e.kind === 'swap') return 0.52 + (e.c0 - e.b1 > 0 ? 0.35 : 0);
+  if (e.kind === 'delete') return cross + 0.12;
+  return (e.kind === 'replace' ? cross + 0.12 : 0.24) + (redlineDoubts(d, e) ? 0.75 : 0) + write;
+}
+
+/** Put a mark's strokes on one clock, 0..1. */
+function redlineSeal(strokes) {
+  let t = 0;
+  strokes.forEach((s, i) => { if (i) t += s.gap; s.from = t; t += s.dur; s.to = t; });
+  for (const s of strokes) { s.from /= t || 1; s.to /= t || 1; }
+  return strokes;
+}
+
+/** Write a run of text by hand, starting at x on baseline y. */
+function redlineWrite(chars, spaced, x, y, size, hand, font, first = 0) {
+  const strokes = [];
+  const notes = [];
+  const loose = 1 - hand.neat;
+  let pen = x;
+  chars.forEach((ch, k) => {
+    if (k && spaced[k]) pen += size * 0.3;
+    const g = redlineGlyph(ch, font);
+    const seed = hand.seed * 13 + (first + k) * 5.3;
+    const J = (n) => redlineJit(seed, n);
+    const wide = isCjk(ch);
+    // No two glyphs sit, lean or measure quite the same.
+    const s = size * (1 + J(1) * (0.03 + 0.09 * loose));
+    const lean = -0.06 + J(2) * (0.03 + 0.09 * loose);
+    const turn = -0.035 + J(3) * (0.02 + 0.07 * loose);
+    const by = y + J(4) * size * (0.02 + 0.07 * loose);
+    const cos = Math.cos(turn), sin = Math.sin(turn);
+    const mid = wide ? 0.38 : 0.25;
+    let last = null;
+    g.strokes.forEach((q, n) => {
+      const pts = [];
+      const count = q.length / 3;
+      const bow = redlineJit(seed + n, 5) * (0.008 + 0.024 * loose);
+      const ox = redlineJit(seed + n, 6) * (0.006 + 0.02 * loose), oy = redlineJit(seed + n, 7) * (0.006 + 0.02 * loose);
+      const grow = 1.02 + redlineJit(seed + n, 8) * (0.02 + 0.06 * loose);
+      const ax = q[0], ay = q[1], bx = q[q.length - 3], bnd = q[q.length - 2];
+      const l = Math.hypot(bx - ax, bnd - ay) || 1;
+      for (let i = 0; i < count; i++) {
+        const u = i / Math.max(1, count - 1);
+        // Straight strokes bow a little, and run slightly past where the font would stop.
+        const arc = Math.sin(Math.PI * u) * bow;
+        const gx = ax + (q[i * 3] - ax) * grow + ox - ((bnd - ay) / l) * arc;
+        const gy = ay + (q[i * 3 + 1] - ay) * grow + oy + ((bx - ax) / l) * arc;
+        const lx = (gx - g.w / 2 - (gy + mid) * lean) * s, ly = (gy + mid) * s;
+        pts.push(pen + (g.w * s) / 2 + lx * cos - ly * sin, by - mid * s + lx * sin + ly * cos, 0.72 + 0.28 * q[i * 3 + 2]);
+      }
+      const down = pts[pts.length - 2] - pts[1] > Math.abs(pts[pts.length - 3] - pts[0]) * 0.4;
+      const end = Math.hypot(pts[pts.length - 3] - pts[0], pts[pts.length - 2] - pts[1]) / s;
+      if (last && loose > 0.25) {
+        // A quick hand does not always lift the pencil: a faint hairline joins two strokes.
+        const dx = pts[0] - last[0], dy = pts[1] - last[1];
+        const far = Math.hypot(dx, dy) / s;
+        if (far > 0.04 && far < 0.42 && redlineJit(seed + n, 9) < loose * 1.7 - 1) {
+          strokes.push(redlineStroke([last[0], last[1], (last[0] + pts[0]) / 2 + dy * 0.12, (last[1] + pts[1]) / 2 - dx * 0.12, pts[0], pts[1]], { ...hand, width: hand.width * 0.5, seed: seed + n }, { gap: 0, flick: 0.1, weight: 0.36, haste: 2, scale: s, glyph: notes.length }));
+        }
+      }
+      strokes.push(redlineStroke(pts, { ...hand, seed: seed + n }, { stride: 3, gap: n ? 0.035 : 0.07, flick: down && end > 0.3 ? 0.75 : 0.25, scale: s, glyph: notes.length }));
+      last = pts.slice(-3);
+    });
+    notes.push({ a: first + k, x: pen, y: by, size: s, turn });
+    pen += g.w * s * (wide ? 0.94 : 0.97);
+  });
+  return { strokes, notes, width: pen - x };
+}
+
+const redlineWidth = (chars, spaced, size, font) =>
+  chars.reduce((w, ch, k) => w + redlineGlyph(ch, font).w * size * (isCjk(ch) ? 0.94 : 0.97) + (k && spaced[k] ? size * 0.3 : 0), 0);
+
+function redlineSpans(block, from, to, sp) {
+  const out = [];
+  for (const g of block.glyphs.slice(from, to)) {
+    const last = out[out.length - 1];
+    if (last && last.line === g.line) { last.x1 = sp.x + g.x + g.w; last.wide ||= g.cjk; }
+    else out.push({ line: g.line, x0: sp.x + g.x, x1: sp.x + g.x + g.w, y: sp.y + g.y, wide: g.cjk });
+  }
+  return out;
+}
+
+/** Turn every correction into pencil strokes on the first text. */
+function redlineMarks(d, block, sp) {
+  const { S, hand } = sp;
+  const loose = 1 - hand.neat;
+  const angry = hand.neat < 0.35;
+  const marks = d.edits.map(() => ({ strokes: [], notes: [] }));
+  const slips = [];
+  const anchors = new Map();
+  d.edits.forEach((e, k) => {
+    if (e.kind === 'swap' || e.kind === 'delete') return;
+    const chars = d.after.slice(e.a0, e.a1);
+    const spaced = d.spaced.slice(e.a0, e.a1);
+    const ring = chars.length === 1 && redlineIsPunct(chars[0]);
+    const size = S * (isCjk(chars[0]) ? 0.66 : 0.64) * (ring ? 1.15 : 1) * (d.before.length ? 1 : 1.3);
+    let spans;
+    if (e.kind === 'insert') {
+      const prev = block.glyphs[e.b0 - 1];
+      const next = block.glyphs[e.b0];
+      const near = next && (!prev || prev.line !== next.line || d.edits.some((q) => q.b1 === e.b0)) ? next : (prev ?? next);
+      const x = !near ? (block.lines[0]?.x ?? 0) : near === next ? next.x - S * 0.02 : next && next.line === prev.line ? (prev.x + prev.w + next.x) / 2 : prev.x + prev.w + S * 0.04;
+      const y = near ? near.y : S * 0.9;
+      const at = { x: sp.x + x, y: sp.y + y, wide: near ? near.cjk : isCjk(chars[0]), line: near ? near.line : 0 };
+      anchors.set(k, at);
+      spans = [{ line: at.line, x0: at.x, x1: at.x, y: at.y, wide: at.wide }];
+    } else spans = redlineSpans(block, e.b0, e.b1, sp);
+    // A rewrite of several lines is written above each of them, in proportion.
+    const total = spans.reduce((s, q) => s + q.x1 - q.x0, 0);
+    const whole = redlineWidth(chars, spaced, size, sp.handFont);
+    const widest = spans.reduce((a, b) => (b.x1 - b.x0 > a.x1 - a.x0 ? b : a));
+    const use = spans.length > 1 && whole > (sp.right - sp.left) * 0.6 ? spans : [widest];
+    let from = 0;
+    use.forEach((q, n) => {
+      let to = n === use.length - 1 ? chars.length : Math.round(((from / chars.length) + (q.x1 - q.x0) / total) * chars.length);
+      while (to < chars.length && to > from && !isCjk(chars[to]) && !spaced[to]) to++;
+      if (to <= from) return;
+      const part = chars.slice(from, to), gaps = spaced.slice(from, to);
+      slips.push({ edit: k, line: q.line, chars: part, spaced: gaps, first: e.a0 + from, at: (q.x0 + q.x1) / 2, y: d.before.length ? q.y - S * (q.wide ? 1.0 : 0.86) : q.y, w: redlineWidth(part, gaps, size, sp.handFont), x: 0, size, ring });
+      from = to;
+    });
+  });
+  for (const line of new Set(slips.map((s) => s.line))) {
+    const row = slips.filter((s) => s.line === line).sort((a, b) => a.at - b.at);
+    const gap = S * 0.22;
+    const room = sp.right - sp.left;
+    const need = row.reduce((w, s) => w + s.w, 0) + gap * (row.length - 1);
+    const squeeze = Math.min(1, room / Math.max(1, need));
+    for (const s of row) { s.size *= squeeze; s.w *= squeeze; s.x = s.at - s.w / 2; }
+    for (let i = 0; i < row.length; i++) row[i].x = Math.max(row[i].x, i ? row[i - 1].x + row[i - 1].w + gap * squeeze : sp.left);
+    for (let i = row.length - 1; i >= 0; i--) row[i].x = Math.min(row[i].x, (i < row.length - 1 ? row[i + 1].x - gap * squeeze : sp.right) - row[i].w);
+  }
+
+  /* 2. The marks themselves. */
+  d.edits.forEach((e, k) => {
+    const out = marks[k].strokes;
+    const J = (n, by = 1) => redlineJit(hand.seed * 3.1 + k * 17, n) * by * (0.35 + loose);
+    const tool = { ...hand, seed: hand.seed + k * 2.7 };
+    const pull = (pts, o = {}, thin = 1) =>
+      out.push(redlineStroke(pts, { ...tool, width: tool.width * thin, seed: tool.seed + out.length * 1.3 }, { scale: S, ...o }));
+
+    if (e.kind === 'delete' || e.kind === 'replace') {
+      const spans = redlineSpans(block, e.b0, e.b1, sp);
+      const doubt = spans.length === 1 && redlineDoubts(d, e);
+      if (doubt) { const q = spans[0]; pull(redlineRing((q.x0 + q.x1) / 2, q.y - S * (q.wide ? 0.37 : 0.27), (q.x1 - q.x0) / 2 + S * 0.12, S * (q.wide ? 0.6 : 0.52), loose, tool.seed), { flick: 0.8, weight: 0.62, haste: 1.1 }); }
+      spans.forEach((q, n) => {
+        const y = q.y - S * (q.wide ? 0.37 : 0.25);
+        const l = q.x0 - S * 0.07 + J(1 + n, S * 0.05), r = q.x1 + S * 0.05 + J(5 + n, S * 0.05);
+        const tilt = -S * 0.035 + J(9 + n, S * 0.05);
+        const m = (l + r) / 2;
+        const w = r - l;
+        if (angry) {
+          // Back and forth without lifting.
+          const turns = w > S * 2.6 ? 2 : 3;
+          const tall = S * (q.wide ? 0.2 : 0.14);
+          const pts = [l, y + tall * 0.9];
+          for (let i = 0; i < turns; i++) {
+            const v = (i / turns) * 1.5 - 0.75;
+            pts.push(m + J(20 + i, w * 0.1), y + tall * (0.2 - v) * 0.6 + J(24 + i, S * 0.05), r + J(28 + i, S * 0.1), y - tall * (0.9 - i * 0.5) + J(30 + i, S * 0.05), m + J(34 + i, w * 0.12), y + tall * v * 0.5 + J(38 + i, S * 0.05), l + J(40 + i, S * 0.1), y + tall * (0.1 + i * 0.55) + J(44 + i, S * 0.05));
+          }
+          pts.push(r + S * 0.16, y + tilt * 2);
+          pull(pts, { flick: 0.9, haste: 1.7, gap: doubt ? 0.3 : 0.08 }, 0.8);
+          return;
+        }
+        const pts = [l, y + J(12, S * 0.03) - tilt, l + w * 0.3, y + S * 0.018 + J(13, S * 0.02), m + w * 0.12, y - S * 0.012 + tilt * 0.4, r, y + tilt];
+        if (e.kind === 'delete' && n === spans.length - 1) {
+          // The dele: the line runs on into a loop, "take this out".
+          pts.push(r + S * 0.13, y + tilt - S * 0.09, r + S * 0.17, y + tilt - S * 0.26, r + S * 0.07, y + tilt - S * 0.33, r + S * 0.0, y + tilt - S * 0.22, r + S * 0.06, y + tilt - S * 0.06, r + S * 0.24, y + tilt + S * 0.07);
+        }
+        pull(pts, { flick: 0.85, gap: doubt ? 0.34 : 0.1, haste: 1.15 });
+      });
+    }
+
+    if (e.kind === 'swap') {
+      const A = redlineSpans(block, e.b0, e.b1, sp), B = redlineSpans(block, e.c0, e.c1, sp);
+      const a = A[0], b = B[0];
+      const top = a.y - S * (a.wide ? 0.93 : 0.72), foot = a.y + S * (a.wide ? 0.13 : 0.14), mid = (top + foot) / 2;
+      const letters = !a.wide && a.x1 - a.x0 < S * 0.8 && b.x1 - b.x0 < S * 0.8;
+      if (A.length === 1 && B.length === 1 && a.line === b.line && e.c0 === e.b1) {
+        // Neighbours: over the first, down between them, under the second.
+        const g = (a.x1 + b.x0) / 2, aw = a.x1 - a.x0, bw = b.x1 - b.x0;
+        const up = letters ? S * 0.08 : 0;
+        const pts = [a.x0 - S * 0.04 + J(1, S * 0.03), mid + S * 0.12, a.x0 + aw * 0.1, top + S * 0.06 - up, a.x0 + aw * 0.5, top - S * 0.05 - up + J(2, S * 0.03), g - S * 0.06, top + S * 0.14, g, mid, g + S * 0.06, foot - S * 0.14, b.x0 + bw * 0.5, foot + S * 0.05 + up + J(3, S * 0.03), b.x1 - bw * 0.08, foot - S * 0.06 + up, b.x1 + S * 0.08, mid + S * 0.06 + J(4, S * 0.04)];
+        pull(pts, { flick: 0.7, haste: 0.8 });
+        if (angry) pull(pts.map((v, i) => v + redlineJit(tool.seed, i) * S * 0.035), { flick: 0.9, haste: 1.4, gap: 0.05 });
+      } else {
+        // Apart: ring both and join them with a two-way arrow.
+        const ring = (q, n) => pull(redlineRing((q.x0 + q.x1) / 2, q.y - S * (q.wide ? 0.37 : 0.27), (q.x1 - q.x0) / 2 + S * 0.09, S * (q.wide ? 0.58 : 0.46), loose, tool.seed + n), { flick: 0.7, gap: 0.09, haste: 1.1 });
+        ring(a, 1);
+        ring(b, 2);
+        const ax = (a.x0 + a.x1) / 2, bx = (b.x0 + b.x1) / 2;
+        const barb = (x, y, dx, dy) => {
+          // An arrowhead at x, y whose shaft comes from the direction dx, dy.
+          const l = Math.hypot(dx, dy) || 1;
+          const c = (dx / l) * S * 0.2, q = (dy / l) * S * 0.2;
+          pull([x + c * 0.85 - q * 0.6, y + q * 0.85 + c * 0.6, x, y, x + c * 0.85 + q * 0.6, y + q * 0.85 - c * 0.6], { gap: 0.06, haste: 1.4, flick: 0.5 }, 0.9);
+        };
+        if (a.line === b.line) {
+          const y = a.y - S * (a.wide ? 0.97 : 0.76), high = y - S * 0.36;
+          pull([ax + S * 0.05, y, ax + (bx - ax) * 0.25, high + S * 0.04, ax + (bx - ax) * 0.72, high, bx - S * 0.03, y], { flick: 0.2, gap: 0.1 });
+          barb(ax + S * 0.05, y, S * 0.12, -S * 0.2);
+          barb(bx - S * 0.03, y, -S * 0.12, -S * 0.2);
+        } else {
+          // On different lines: straight across the white between them.
+          const y0 = a.y + S * 0.24, y1 = b.y - S * (b.wide ? 0.98 : 0.78);
+          pull([ax, y0, (ax + bx) / 2 + S * 0.09, (y0 + y1) / 2, bx, y1], { flick: 0.2, gap: 0.1 });
+          barb(ax, y0, bx - ax + S * 0.1, y1 - y0);
+          barb(bx, y1, ax - bx + S * 0.1, y0 - y1);
+        }
+      }
+    }
+
+    if (e.kind === 'insert') {
+      const q = anchors.get(k);
+      const s = slips.find((v) => v.edit === k);
+      if (d.before.length) {
+        // A wedge driven between two letters, holding the new words up.
+        const tip = q.y - S * (q.wide ? 0.6 : 0.42), top = s.y + S * 0.07;
+        const reach = Math.min(S * 0.3, s.w * 0.5 + S * 0.06);
+        pull([q.x - reach * 0.8 + J(1, S * 0.03), top - S * 0.02, q.x - reach * 0.3, (top + tip) / 2, q.x + J(2, S * 0.015), tip, q.x + reach * 0.35, (top + tip) / 2 - S * 0.03, q.x + reach + J(3, S * 0.05), top - S * 0.09], { flick: 0.8, haste: 0.9 });
+      }
+    }
+
+    for (const s of slips) {
+      if (s.edit !== k) continue;
+      const r = redlineWrite(s.chars, s.spaced, s.x, s.y, s.size, { ...tool, width: hand.width * 0.62 * clamp(s.size / (S * 0.66), 0.45, 1) }, sp.handFont, s.first);
+      if (r.strokes.length && out.length) r.strokes[0].gap = 0.16; // the pencil comes up, the hand moves over
+      const base = marks[k].notes.length;
+      for (const q of r.strokes) q.glyph += base;
+      out.push(...r.strokes);
+      marks[k].notes.push(...r.notes);
+      if (s.ring) pull(redlineRing(s.x + s.w / 2, s.y - s.size * 0.3, s.w * 0.5, s.size * 0.42, loose, tool.seed), { flick: 0.6, gap: 0.07, haste: 1.3 });
+    }
+    redlineSeal(out);
+  });
+  return marks;
+}
+
+/** A little more than once round, never quite meeting itself. */
+function redlineRing(cx, cy, rx, ry, loose, seed) {
+  const pts = [];
+  const start = -1.9 + redlineJit(seed, 1) * 0.3;
+  const turns = 1.12 + 0.1 * loose;
+  const steps = 13;
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const a = start - u * turns * Math.PI * 2;
+    const r = 1.05 - 0.1 * u + redlineJit(seed, 10 + i) * 0.03 * (0.4 + loose) + (u > 0.85 ? (u - 0.85) * 1.1 : 0);
+    pts.push(cx + Math.cos(a) * rx * r, cy + Math.sin(a) * ry * r - Math.cos(a) * ry * 0.06);
+  }
+  return pts;
+}
+
+/** Done: a tick with a long tail. */
+function redlineTick(x, y, size, hand) {
+  return redlineSeal([redlineStroke([x, y - size * 0.3, x + size * 0.1, y - size * 0.16, x + size * 0.2, y, x + size * 0.4, y - size * 0.42, x + size * 0.68, y - size * 0.8, x + size * 1.02, y - size * 1.08], hand, { flick: 1, weight: 1.12, haste: 0.8, scale: size })]);
+}
+
+/* ====================================================================== pieces/redline/setting */
+
+/**
+ * Line breaks a typesetter would choose: never inside a word if it can be helped, gladly after a
+ * comma, no lonely last letter, and closing punctuation may hang a little into the margin.
+ */
+const REDLINE_NOT_FIRST = /^[、。，．・：；？！）〕］｝〉》」』】’”…‥—～ー々!),.:;?\]}%]$/;
+const REDLINE_NOT_LAST = /^[（〔［｛〈《「『【‘“(\[{$]$/;
+const REDLINE_HANG = 0.42; // share of a closing mark's em that may stick out
+
+function redlineBreak(source, font, room) {
+  let cost = 0;
+  let lines = 0;
+  const out = source.split('\n').map((para) => {
+    // Measured at 100 px; `room` is the line width in em.
+    const g = layoutText(para, { font, size: 100 }).glyphs;
+    const n = g.length;
+    if (!n) { lines++; return ''; }
+    const gap = (i) => i > 0 && i < n && !(g[i].cjk && g[i - 1].cjk) && g[i].x - g[i - 1].x - g[i - 1].w > 8;
+    const inside = new Uint8Array(n + 1); // a break here would split a word
+    if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+      let i = 0;
+      for (const w of new Intl.Segmenter('zh-Hant', { granularity: 'word' }).segment(g.map((q) => q.ch).join(''))) {
+        let left = w.segment.length;
+        for (let k = 0; left > 0 && i < n; k++) { if (k) inside[i] = 1; left -= g[i++].ch.length; }
+      }
+    }
+    const legal = (i) => {
+      const a = g[i - 1], b = g[i];
+      if (REDLINE_NOT_FIRST.test(b.ch) || REDLINE_NOT_LAST.test(a.ch)) return false;
+      return gap(i) || a.cjk || b.cjk;
+    };
+    const best = new Float64Array(n + 1).fill(Infinity);
+    const from = new Int32Array(n + 1);
+    const count = new Int32Array(n + 1);
+    best[0] = 0;
+    for (let j = 1; j <= n; j++) {
+      if (j < n && !legal(j)) continue;
+      const end = g[j - 1];
+      const hang = end.cjk && redlineIsPunct(end.ch) ? REDLINE_HANG * end.w : 0;
+      for (let i = 0; i < j; i++) {
+        if (best[i] === Infinity) continue;
+        const w = (end.x + end.w - g[i].x - hang) / 100;
+        if (w > room + 0.01) continue;
+        const slack = 1 - w / room;
+        const last = j === n;
+        let c = 1 + slack * slack * (last ? 0.35 : 1.1); // each line costs one
+        if (last && i && j - i < 2) c += 0.8;
+        if (!last) c += inside[j] && !gap(j) ? 0.9 : redlineIsPunct(end.ch) ? -0.35 : 0;
+        if (best[i] + c < best[j]) { best[j] = best[i] + c; from[j] = i; count[j] = count[i] + 1; }
+      }
+    }
+    if (best[n] === Infinity) { cost += 1e3; lines++; return para; }
+    cost += best[n];
+    lines += count[n];
+    const cuts = new Set();
+    for (let j = from[n]; j > 0; j = from[j]) cuts.add(j);
+    return g.map((q, i) => (cuts.has(i) ? '\n' : gap(i) ? ' ' : '') + q.ch).join('');
+  });
+  return { text: out.join('\n'), cost, lines };
+}
+
+/** Set two versions of a text in one size, as large as they fit but not at the price of ugly breaks. */
+function redlineSetting(texts, o) {
+  const { font, leading, width, height } = o;
+  const fit = Math.min(...texts.map((s) => fitText(s || '　', { font, leading }, { width, height, max: o.max }).size));
+  let size = fit;
+  let set = texts.map((s) => redlineBreak(s, font, width / fit));
+  let top = -Infinity;
+  for (let k = 1.1; k > 0.72; k -= 0.03) {
+    const s = Math.min(o.max, fit * k);
+    const tries = texts.map((q) => redlineBreak(q, font, width / s));
+    if (tries.some((q) => q.cost > 900 || (q.lines - 1) * leading * s + s * 1.1 > height)) continue;
+    const worth = k * 4.2 - tries.reduce((a, q) => a + q.cost - q.lines, 0);
+    if (worth > top) { top = worth; size = s; set = tries; }
+  }
+  size = Math.max(6, size * clamp(o.scale, 0.1, 1));
+  const blocks = set.map(({ text }) => {
+    const b = layoutText(text, { font, size, leading, align: 'left' });
+    for (const l of b.lines) {
+      const end = b.glyphs[l.to - 1];
+      const w = l.w - (end && end.cjk && redlineIsPunct(end.ch) ? REDLINE_HANG * end.w : 0);
+      const dx = o.align === 'left' ? 0 : (width - w) * (o.align === 'center' ? 0.5 : 1);
+      l.x += dx;
+      for (let i = l.from; i < l.to; i++) b.glyphs[i].x += dx;
+    }
+    return b;
+  });
+  return { size, blocks };
+}
+
+/* ======================================================================= pieces/redline/pencil */
+
+/**
+ * The editor's pencil, seen from above: red one end, blue the other, sharpened by hand.
+ * Painted once along the x axis with its tip at (pad, height / 2), then turned and moved as a picture.
+ */
+
+const redlineTone = (css, k) => {
+  const [r, g, b] = rgba(css);
+  const f = (v) => Math.round(255 * (k < 0 ? v * (1 + k) : v + (1 - v) * k));
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
+};
+
+function redlinePencil(red, blue, thick, dpr) {
+  const wide = thick;
+  const long = thick * 21;
+  const pad = thick * 0.5;
+  const make = (h) => {
+    const c = document.createElement('canvas');
+    c.width = Math.ceil((long + pad * 2) * dpr);
+    c.height = Math.ceil(h * dpr);
+    const ctx = c.getContext('2d');
+    ctx.scale(dpr, dpr);
+    ctx.translate(pad, h / 2);
+    return { c, ctx };
+  };
+  const r = wide / 2;
+  const cone = wide * 2.7; // sharpened length
+  const lead = wide * 0.95;
+  const { c: body, ctx } = make(wide * 2);
+  const across = (stops) => { const g = ctx.createLinearGradient(0, -r, 0, r); for (const [o, k] of stops) g.addColorStop(o, k); return g; };
+  const at = (x) => (x / cone) * r;
+
+  // wood
+  ctx.beginPath();
+  ctx.moveTo(lead * 0.7, -at(lead * 0.7));
+  ctx.lineTo(cone * 1.12, -r);
+  ctx.lineTo(cone * 1.12, r);
+  ctx.lineTo(lead * 0.7, at(lead * 0.7));
+  ctx.closePath();
+  ctx.fillStyle = across([[0, '#e9cfa6'], [0.3, '#f0dab6'], [0.62, '#d3ae7d'], [1, '#93693f']]);
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.lineWidth = Math.max(0.4, wide * 0.012);
+  for (let i = 0; i < 9; i++) {
+    const v = (i / 8) * 2 - 1;
+    ctx.strokeStyle = i % 3 ? 'rgba(120,78,40,.13)' : 'rgba(120,78,40,.24)';
+    ctx.beginPath();
+    ctx.moveTo(0, v * r * 0.1);
+    ctx.quadraticCurveTo(cone * 0.6, v * r * 0.55, cone * 1.15, v * r * 1.02 + Math.sin(i * 5) * r * 0.05);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // lacquered barrel: three visible faces of a hexagon, with the scallops the sharpener leaves
+  const edge = [-r, -r * 0.5, r * 0.5, r];
+  const barrel = (from, to, paint, scallop) => {
+    const tones = [0.2, -0.04, -0.42];
+    for (let f = 0; f < 3; f++) {
+      const [y0, y1] = [edge[f], edge[f + 1]];
+      const dip = f === 1 ? wide * 0.34 : wide * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(from, y0);
+      if (scallop) ctx.quadraticCurveTo(from + dip * 1.7, (y0 + y1) / 2, from, y1);
+      else ctx.lineTo(from, y1);
+      ctx.lineTo(to, y1 + 0.2);
+      ctx.lineTo(to, y0);
+      ctx.closePath();
+      const g = ctx.createLinearGradient(0, y0, 0, y1);
+      g.addColorStop(0, redlineTone(paint, tones[f] + 0.05));
+      g.addColorStop(1, redlineTone(paint, tones[f] - 0.08));
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.fillRect(from + wide * 0.15, -r * 0.8, to - from - wide * 0.15, r * 0.1);
+    ctx.fillStyle = 'rgba(255,255,255,.2)';
+    ctx.fillRect(from + wide * 0.1, -r * 0.5, to - from - wide * 0.1, r * 0.05);
+  };
+  const joint = long * 0.56;
+  barrel(cone * 0.94, joint, redlineTone(red, -0.12), true);
+  barrel(joint, long, redlineTone(blue, -0.18), false);
+  ctx.fillStyle = '#d9b667';
+  ctx.fillRect(joint - wide * 0.09, -r, wide * 0.06, wide);
+  ctx.fillRect(joint + wide * 0.04, -r, wide * 0.06, wide);
+  ctx.font = `600 ${wide * 0.34}px Georgia, "Times New Roman", serif`;
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(236,205,132,.95)';
+  let x = cone * 1.75;
+  for (const ch of 'REDLINE  No.7') { ctx.fillText(ch, x, wide * 0.02); x += ctx.measureText(ch).width + wide * 0.07; }
+
+  // the lead itself, worn to a slant
+  ctx.beginPath();
+  ctx.moveTo(lead * 1.02, -at(lead));
+  ctx.quadraticCurveTo(lead * 0.9, 0, lead * 1.02, at(lead));
+  ctx.lineTo(wide * 0.1, r * 0.13);
+  ctx.quadraticCurveTo(-wide * 0.02, r * 0.02, wide * 0.05, -r * 0.13);
+  ctx.closePath();
+  const g = ctx.createLinearGradient(0, -r * 0.36, 0, r * 0.36);
+  g.addColorStop(0, redlineTone(red, 0.28));
+  g.addColorStop(0.45, red);
+  g.addColorStop(1, redlineTone(red, -0.42));
+  ctx.fillStyle = g;
+  ctx.fill();
+
+  // Shadow: sharp where the tip touches, softer and fainter as the barrel rises from the paper.
+  const { c: shade, ctx: s } = make(wide * 5);
+  const layers = 14;
+  for (let k = 0; k < layers; k++) {
+    const v = (k + 0.5) / layers; // from the core outwards
+    s.beginPath();
+    const half = (q) => Math.max(0, Math.min(r, at(q)) + (v * 2 - 1) * (wide * 0.03 + q * 0.085));
+    const stops = 24;
+    for (let i = 0; i <= stops; i++) { const q = (i / stops) ** 1.6 * long; s.lineTo(q, -half(q)); }
+    for (let i = stops; i >= 0; i--) { const q = (i / stops) ** 1.6 * long; s.lineTo(q, half(q)); }
+    s.closePath();
+    s.fillStyle = `rgba(18,24,38,${1 / layers})`;
+    s.fill();
+  }
+  s.globalCompositeOperation = 'destination-in';
+  const f = s.createLinearGradient(0, 0, long, 0);
+  f.addColorStop(0, 'rgba(0,0,0,.62)');
+  f.addColorStop(0.12, 'rgba(0,0,0,.42)');
+  f.addColorStop(0.5, 'rgba(0,0,0,.2)');
+  f.addColorStop(1, 'rgba(0,0,0,.04)');
+  s.fillStyle = f;
+  s.fillRect(-pad, -wide * 2.5, long + pad * 2, wide * 5);
+  return { body, shade, scale: dpr, pad, long, wide };
+}
+
+/* ============================================================================== pieces/redline */
+
+/**
+ * Redline: give it a sentence and its corrected version. It works out which proof marks an editor
+ * would make, makes them with a coloured pencil, then resets the type.
+ *
+ * The headline is live DOM text with real <del> and <ins>; the pencil is drawn on a canvas above it.
+ */
+const params = {
+  before: text('靈感來了，題標自然就寫出來。', '原稿', { multiline: true, hint: '中文逐字比對，英文逐詞比對' }),
+  after: text('死線來了，標題就寫得出來。', '定稿', { multiline: true, hint: '校對符號由兩句的差異決定' }),
+  note: text('今晚截稿！', '藍筆批注', { hint: '一開始就在紙上的旁注，留空則沒有' }),
+  slug: text('標題_最終版_真的最終_v7　三校', '頁眉', { hint: '印在裁切線外的檔名與校次' }),
+  font: font('900 "Noto Serif TC", "Songti TC", "PMingLiU", serif', '標題字體'),
+  hand: font('"Iansui", "Klee One", "Kaiti TC", "BiauKai", "DFKai-SB", cursive', '手寫字體', { hint: '只取骨架，實際筆畫由鉛筆重畫' }),
+  pencil: color('#e3311b', '紅筆顏色'),
+  ink: color('#121417', '油墨顏色'),
+  paper: color('#eceff0', '紙色', { clear: true, hint: '透明時不畫紙與裁切線' }),
+  size: num(1, '字級', { min: 0.4, max: 1, unit: '×', hint: '1 = 放到版面容得下的最大' }),
+  align: pick('left', '對齊', { left: '靠左', center: '置中', right: '靠右' }),
+  neat: num(0.62, '工整度', { min: 0, max: 1, hint: '0 = 火氣很大的主編，1 = 有耐心的校對' }),
+  pressure: num(0.6, '下筆力道', { min: 0, max: 1, hint: '越重，線越粗、紙紋越淺' }),
+  showPencil: flag(true, '顯示鉛筆'),
+  blue: color('#2a5fb4', '藍筆顏色', { hidden: true }),
+};
+
+const REDLINE_LEADING = 1.74; // room between lines for a hand to write in
+
+const REDLINE_PIVOT = [0.2, 1.3]; // the leaving sheet turns round this point, as a share of the stage
+
+/** Timing. Each correction takes as long as its handwriting needs; everything after follows from that. */
+function score(o, n) {
+  const d = redlineDiff(o.before, o.after);
+  const E = d.edits.length;
+  const effort = d.edits.map((e) => redlineEffort(d, e));
+  const sum = effort.reduce((a, b) => a + b, 0);
+  const haste = sum > 5 ? 5 / sum : 1; // long rewrites are written faster, not longer
+  const pen = [];
+  let t = E ? 0.8 : 1.5;
+  let thought = false;
+  d.edits.forEach((e, k) => {
+    if (k) {
+      const writes = e.kind === 'insert' && !thought && k > 1; // stops to think, once
+      thought ||= writes;
+      t += (writes ? 0.54 : 0.31) * Math.max(0.5, haste);
+    }
+    pen.push({ t, v: k, e: 'linear' }, { t: (t += effort[k] * haste), v: k + 1, e: 'hold' });
+  });
+  const done = t;
+  const gone = E ? Math.max(done, 2.7) + 0.35 : 0; // a single quick correction stays up long enough to be seen
+  const tick = E ? gone + 0.95 : t;
+  pen.push({ t: tick, v: E, e: 'linear' }, { t: tick + 0.34, v: E + 1 });
+  const hold = tick + 0.34 + 1.4;
+  const drops = Math.max(1, d.edits.reduce((s, e) => s + (e.kind === 'swap' ? 0 : e.a1 - e.a0), 0));
+  const rush = Math.min(1, 9 / Math.max(1, n)); // long sentences share the same second
+  const fall = Math.min(0.07, 0.5 / drops);
+  const presence = [{ t: 0.05, v: 0, e: curves.settle }, { t: 0.75, v: 1, e: 'hold' }];
+  if (E) presence.push({ t: done + 0.04, v: 1, e: [0.6, 0, 0.7, 0.6] }, { t: done + 0.5, v: 0, e: 'hold' }, { t: tick - 0.42, v: 0, e: [0.2, 0.7, 0.2, 1] }, { t: tick - 0.02, v: 1, e: 'hold' });
+  presence.push({ t: tick + 0.42, v: 1, e: [0.6, 0, 0.8, 0.6] }, { t: tick + 0.95, v: 0 });
+  return {
+    tracks: {
+      pen: { label: '校對', unit: '處', count: 1, keys: pen },
+      hand: { label: '鉛筆進出', count: 1, keys: presence },
+      clear: { label: '收去筆跡', each: Math.min(0.07, 0.4 / Math.max(1, E)), count: Math.max(1, E), keys: [{ t: gone, v: 0, e: [0.6, 0, 0.3, 1] }, { t: gone + 0.42, v: 1 }] },
+      reflow: { label: '重排', unit: '字', each: 0.022 * rush, keys: [{ t: gone + 0.2, v: 0, e: { spring: [1, 0.62] } }, { t: gone + 1.2, v: 1 }] },
+      drop: { label: '補字落位', unit: '字', each: fall, count: drops, keys: [{ t: gone + 0.05, v: 0, e: [0.45, -0.35, 0.75, 0.55] }, { t: gone + 0.5, v: 1.035, e: [0.3, 0, 0.4, 1] }, { t: gone + 0.68, v: 1 }] },
+      ink: { label: '上墨', each: fall, count: drops, keys: [{ t: gone + 0.6, v: 0, e: [0.3, 0, 0.5, 1] }, { t: gone + 1.15, v: 1 }] },
+      light: { label: '窗光', count: 1, keys: [{ t: 0, v: 0, e: 'linear' }, { t: hold, v: 1, e: curves.swing }, { t: hold + 1, v: 0 }] },
+      pull: { label: '抽換校樣', count: 1, keys: [{ t: hold, v: 0, e: [0.5, 0, 0.6, 0.3] }, { t: hold + 0.16, v: -0.012, e: [0.62, 0, 0.5, 0.9] }, { t: hold + 0.82, v: 1 }] },
+    },
+    marks: E ? [{ t: 0.8, label: '下筆' }, { t: done, label: '改完' }, { t: gone + 0.5, label: '補字落定' }, { t: tick, label: '打勾' }] : [{ t: tick, label: '打勾' }],
+    hold,
+    end: hold + 0.95,
+  };
+}
+
+/** First and last moment at which a rising track passes a value. */
+function redlineWhen(keys, v) {
+  let first = keys[keys.length - 1].t;
+  let last = keys[0].t;
+  for (const k of keys) { if (k.v >= v - 1e-6) { first = k.t; break; } }
+  for (const k of keys) if (k.v <= v + 1e-6) last = k.t;
+  return [first, Math.max(first, last)];
+}
+
+const redlineEase = (p) => { const q = clamp(p); return q * q * q * (q * (q * 6 - 15) + 10); };
+
+function mount(host) {
+  const fill = { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%' };
+  const make = (style, tag = 'div') => { const e = document.createElement(tag); Object.assign(e.style, style); return e; };
+
+  // Two sheets: the one being corrected, and the next proof waiting underneath.
+  const sheet = () => {
+    const el = make({ ...fill, transformOrigin: `${REDLINE_PIVOT[0] * 100}% ${REDLINE_PIVOT[1] * 100}%` });
+    const stock = make({ position: 'absolute', inset: '-14%' });
+    const print = make({ ...fill, display: 'block', pointerEvents: 'none' }, 'canvas');
+    const line = make({ position: 'absolute', left: '0', top: '0', margin: '0', padding: '0', whiteSpace: 'pre', width: 'max-content' }, 'p');
+    el.append(stock, print, line);
+    return { el, stock, print, line };
+  };
+  const under = sheet();
+  const top = sheet();
+  const waxLayer = host.canvas();
+  waxLayer.style.pointerEvents = 'none';
+  top.el.append(waxLayer);
+  const light = make({ position: 'absolute', inset: '-30%', pointerEvents: 'none', mixBlendMode: 'multiply' });
+  host.root.append(under.el, top.el, light);
+  const toolLayer = host.canvas();
+  toolLayer.style.pointerEvents = 'none';
+  under.line.setAttribute('aria-hidden', 'true');
+  under.line.style.userSelect = 'none';
+
+  const wctx = waxLayer.getContext('2d');
+  const tctx = toolLayer.getContext('2d');
+  const dry = document.createElement('canvas'); // strokes that are finished and lie still
+  const dctx = dry.getContext('2d');
+  let dried = 0;
+  let dryKey = '';
+
+  let d = redlineDiff('', '');
+  let A;
+  let B;
+  let S = 60;
+  let ox = 0;
+  let oy = 0;
+  let base = 0; // baseline inside a letter's box
+  let grain = 0.5;
+  let crowded = false; // the tick needs the corner where the blue note usually sits
+  let types = [];
+  let marks = [];
+  let queue = [];
+  let tick = [];
+  let red;
+  let blue;
+  let tool = null;
+  let toolKey = '';
+  let version = 0;
+  let rgbInk = '0,0,0';
+  let rgbRed = '0,0,0';
+
+  const bare = () => rgba(host.opts.paper)[3] < 0.02;
+
+  /* ---- building ---- */
+  function letter(ch, w, height, wide) {
+    const el = make({
+      display: 'inline-block', width: `${w.toFixed(2)}px`, marginRight: `${(-w).toFixed(2)}px`, height: `${height}px`,
+      transformOrigin: `${(w / 2).toFixed(2)}px ${(base - S * (wide ? 0.37 : 0.25)).toFixed(2)}px`,
+    }, 'span');
+    el.textContent = ch;
+    return el;
+  }
+
+  function set() {
+    const o = host.opts;
+    const height = Math.ceil(S * 1.5);
+    const m = measurer(o.font, S).measureText('國x');
+    base = (height - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent;
+    for (const line of [top.line, under.line]) {
+      line.replaceChildren();
+      line.style.font = fontAt(o.font, S).replace(`${S}px `, `${S}px/${height}px `);
+      line.style.fontKerning = 'none';
+    }
+    types = [];
+    let written = 0;
+    const put = (into, b, a, edit) => {
+      const g = b >= 0 ? B.glyphs[b] : A.glyphs[a];
+      const el = letter(g.ch, g.w, height, g.cjk);
+      into.append(el);
+      types.push({ el, b, a, edit, rank: b < 0 ? written++ : 0, ch: g.ch, wide: g.cjk, pass: 0, last: '' });
+    };
+    // Reading order is that of the corrected sentence, so selecting and copying gives clean text.
+    const from = new Int32Array(d.after.length).fill(-1);
+    d.to.forEach((a, b) => { if (a >= 0) from[a] = b; });
+    const space = (into) => { const s = make({ fontSize: '0' }, 'span'); s.textContent = ' '; into.append(s); };
+    for (let a = 0; a <= d.after.length; a++) {
+      const k = d.edits.findIndex((e) => e.a0 === a && e.kind !== 'swap');
+      let end = a;
+      d.edits.forEach((e, q) => {
+        if (e.a0 !== a || e.kind === 'swap') return;
+        if (e.b1 > e.b0) {
+          const del = make({ textDecoration: 'none' }, 'del');
+          for (let b = e.b0; b < e.b1; b++) put(del, b, -1, q);
+          top.line.append(del);
+        }
+        if (e.a1 > e.a0) {
+          const ins = make({ textDecoration: 'none' }, 'ins');
+          for (let i = e.a0; i < e.a1; i++) { if (i && d.spaced[i]) space(ins); put(ins, -1, i, q); }
+          top.line.append(ins);
+          end = e.a1;
+        }
+      });
+      if (k >= 0 && end > a) { a = end - 1; continue; }
+      if (a < d.after.length) { if (a && d.spaced[a]) space(top.line); put(top.line, from[a], a, -1); }
+    }
+    let moved = 0;
+    for (const q of types.filter((v) => v.a >= 0 && v.b >= 0).sort((p, r) => p.a - r.a)) {
+      const p = B.glyphs[q.b], r = A.glyphs[q.a];
+      q.rank = Math.hypot(p.x - r.x, p.y - r.y) > 0.5 || moved ? moved++ : 0;
+      d.edits.forEach((e, k) => { if (e.kind === 'swap') { if (q.b >= e.b0 && q.b < e.b1) { q.pass = -1; q.edit = k; } else if (q.b >= e.c0 && q.b < e.c1) { q.pass = 1; q.edit = k; } } });
+    }
+    for (const g of B.glyphs) {
+      const el = letter(g.ch, g.w, height, g.cjk);
+      el.style.transform = `translate(${(ox + g.x).toFixed(2)}px,${(oy + g.y - base).toFixed(2)}px)`;
+      under.line.append(el);
+    }
+  }
+
+  /** The printed parts of a proof: crop marks, registration targets, slug line, and yesterday's blue note. */
+  function printSheet(margin, tail) {
+    const { width: W, height: H, opts: o } = host;
+    const dpr = host.dpr;
+    const c = top.print;
+    c.width = Math.max(1, Math.round(W * dpr));
+    c.height = Math.max(1, Math.round(H * dpr));
+    // Drawn once and then left alone: no need for the GPU, and hairlines come out the same every time.
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.scale(dpr, dpr);
+    const m = margin;
+    const inkAt = (a) => `rgba(${rgbInk},${a})`;
+    if (!bare()) {
+      ctx.lineWidth = Math.max(0.6, S * 0.006);
+      ctx.strokeStyle = inkAt(0.55);
+      const reach = m * 0.52, gap = m * 0.2;
+      for (const [x, y, sx, sy] of [[m, m, -1, -1], [W - m, m, 1, -1], [m, H - m, -1, 1], [W - m, H - m, 1, 1]]) {
+        ctx.beginPath();
+        ctx.moveTo(x + sx * gap, y);
+        ctx.lineTo(x + sx * (gap + reach), y);
+        ctx.moveTo(x, y + sy * gap);
+        ctx.lineTo(x, y + sy * (gap + reach));
+        ctx.stroke();
+      }
+      const r = m * 0.17;
+      const mx = m * 0.5;
+      for (const [x, y] of [[W / 2, H - mx], [mx, H / 2], [W - mx, H / 2]]) {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, 7);
+        ctx.moveTo(x - r * 1.9, y);
+        ctx.lineTo(x + r * 1.9, y);
+        ctx.moveTo(x, y - r * 1.9);
+        ctx.lineTo(x, y + r * 1.9);
+        ctx.stroke();
+      }
+      // A short density wedge, as printed on every sheet for checking the press.
+      const q = m * 0.2;
+      for (let i = 0; i < 5; i++) { ctx.fillStyle = inkAt(1 - i * 0.2); ctx.fillRect(W - m - q * (5 - i), H - mx - q / 2, q, q); }
+      const plain = o.font.replace(/^((?:(?:normal|italic|oblique|bold|[1-9]\d\d)\s+)*)/, '');
+      let px = clamp(m * 0.235, 9, 40);
+      ctx.fillStyle = inkAt(0.72);
+      ctx.textBaseline = 'middle';
+      ctx.font = fontAt(`600 ${plain}`, px);
+      const wide = ctx.measureText(o.slug).width;
+      const room = W - m * 2.6;
+      if (wide > room) { px *= room / wide; ctx.font = fontAt(`600 ${plain}`, px); }
+      ctx.fillText(o.slug, m * 1.3, mx);
+    }
+    if (o.note) {
+      // Someone from production was here first.
+      const size = clamp(S * 0.4, 14, Math.max(14, Math.min(W, H) * 0.085));
+      const chars = Array.from(new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' }).segment(o.note), (q) => q.segment);
+      const solid = chars.filter((q) => q.trim());
+      const spaced = solid.map(() => false);
+      let k = 0;
+      chars.forEach((q, i) => { if (q.trim()) { spaced[k] = i > 0 && !chars[i - 1].trim(); k++; } });
+      const hand = { width: size * 0.085, pressure: 0.55, neat: 0.5, seed: o.seed + 40 };
+      const w = redlineWrite(solid, spaced, 0, 0, size, hand, o.hand).width;
+      const x = tail.left ? W - tail.x : Math.max(margin + size * 0.6, tail.x - w);
+      const r = redlineWrite(solid, spaced, x, tail.y, size, hand, o.hand);
+      ctx.save();
+      ctx.translate(x + w / 2, tail.y);
+      ctx.rotate(-0.055);
+      ctx.translate(-x - w / 2, -tail.y);
+      for (const s of r.strokes) redlineInk(ctx, s, blue, grain, {});
+      const under1 = redlineSeal([redlineStroke([x - size * 0.1, tail.y + size * 0.34, x + w * 0.5, tail.y + size * 0.27, x + w + size * 0.12, tail.y + size * 0.29, x + w * 0.55, tail.y + size * 0.4, x + w * 0.3, tail.y + size * 0.47], hand, { scale: size, flick: 0.9 })]);
+      for (const s of under1) redlineInk(ctx, s, blue, grain, {});
+      ctx.restore();
+    }
+    const copy = under.print;
+    copy.width = c.width;
+    copy.height = c.height;
+    copy.getContext('2d', { willReadFrequently: true }).drawImage(c, 0, 0);
+  }
+
+  function layout(changed) {
+    const o = host.opts;
+    const { width: W, height: H } = host;
+    const has = (...k) => changed.has('*') || k.some((q) => changed.has(q));
+    host.needFont(o.font, o.before + o.after + o.slug + '國x');
+    host.needFont(o.hand, o.after + o.note);
+    if (has('font')) redlineForget();
+    if (has('pencil', 'blue') || !red) { red = new RedlineWax(o.pencil); blue = new RedlineWax(o.blue); }
+    const rgb = (c) => rgba(c).slice(0, 3).map((v) => Math.round(v * 255)).join(',');
+    rgbInk = rgb(o.ink);
+    rgbRed = rgb(o.pencil);
+
+    d = redlineDiff(o.before, o.after);
+    const small = Math.min(W, H);
+    const margin = clamp(small * 0.085, 18, 200);
+    const side = margin * (W > H ? 1.75 : 1.45);
+    if (has('size', 'font', 'before', 'after', 'hand', 'align', 'neat', 'pressure', 'seed')) {
+      const width = Math.max(40, W - side * 2);
+      // The first line needs head room for notes too, hence less than the whole height.
+      const room = Math.max(30, (H - margin * 2.5 - small * 0.09) / 1.22);
+      const made = redlineSetting([o.before, o.after], { font: o.font, leading: REDLINE_LEADING, width, height: room, max: small * 0.36, scale: o.size, align: o.align });
+      S = made.size;
+      [B, A] = made.blocks;
+      const tall = Math.max(A.height, B.height);
+      ox = side;
+      oy = (H - tall) / 2 + S * (tall < H * 0.75 ? 0.1 : 0.2);
+      grain = clamp(small / 600, 0.6, 3) * 0.4;
+      const hand = { width: S * (0.058 + 0.026 * o.pressure + 0.012 * (1 - o.neat)), pressure: o.pressure, neat: o.neat, seed: o.seed };
+      marks = redlineMarks(d, B, { S, x: ox, y: oy, left: margin * 1.15, right: W - margin * 1.15, hand, handFont: o.hand });
+      queue = marks.flatMap((q, k) => q.strokes.map((s) => ({ s, mark: k })));
+      // The tick goes where the last line leaves room, or else under it.
+      const end = A.lines[A.lines.length - 1];
+      const beside = ox + end.x + end.w + S * 1.16 < W - margin && end.w > 0;
+      crowded = !beside && H - margin - (oy + tall) < S * 1.9;
+      const tx = beside ? ox + end.x + end.w + S * 0.24 : W - side - S * 0.9;
+      const ty = beside ? oy + (A.glyphs[A.glyphs.length - 1]?.y ?? S) + S * 0.02 : Math.min(H - margin * 1.2, oy + tall + S * 0.75);
+      const tickSize = beside ? S * 0.8 : clamp((ty - oy - tall) * 0.95, S * 0.4, S * 0.8);
+      tick = redlineTick(tx, ty, tickSize, { ...hand, width: hand.width * 1.25, seed: o.seed + 9 });
+      set();
+    }
+    version++;
+    const body = oy + Math.max(A.height, B.height);
+    printSheet(margin, { x: W - side, y: Math.min(H - margin * 1.35, body + (H - margin - body) * 0.62), left: crowded });
+
+    /* colours */
+    for (const s of [top, under]) {
+      s.line.style.color = o.ink;
+      s.stock.style.background = bare() ? 'none' : `url(${redlineStock()}) 0 0 / ${Math.round(256 * grain * 1.5)}px, ${o.paper}`;
+    }
+    light.style.background = bare() ? 'none' : 'linear-gradient(108deg, #d5d9dd 0%, #e8eaec 22%, #fdfdfc 38%, #ffffff 46%, #eef0f1 49.5%, #fcfcfb 53%, #f9f9f8 64%, #e2e5e8 82%, #ced3d8 100%)';
+    return Math.max(1, types.filter((q) => q.a >= 0 && q.b >= 0).length);
+  }
+
+  /* ---- drawing ---- */
+  const blurShadow = (rgb, dx, dy, alpha, rich) => {
+    const n = clamp(Math.ceil(Math.hypot(dx, dy) / (rich ? 1.6 : 4)), 4, rich ? 24 : 9);
+    // Many thin layers of a nearly black colour round to odd tints; plain black does not.
+    if (rgb.split(',').every((v) => +v < 40)) rgb = '0,0,0';
+    // Dense enough to stay black where all exposures overlap, thin where the letter only passed by.
+    const a = (1 - 0.1 ** (1 / n)) * alpha;
+    let s = '';
+    for (let i = 0; i < n; i++) { const u = i / (n - 1) - 0.5; s += `${i ? ',' : ''}${(dx * u).toFixed(1)}px ${(dy * u).toFixed(1)}px 0 rgba(${rgb},${a.toFixed(3)})`; }
+    return s;
+  };
+
+  /** Where one letter is at time t. */
+  function pose(q, t) {
+    const s = host.score;
+    if (q.b >= 0 && q.a >= 0) {
+      const p = B.glyphs[q.b], r = A.glyphs[q.a];
+      const u = at(s, 'reflow', t, q.rank);
+      const hop = q.pass ? Math.sin(Math.PI * clamp(u)) * S * 0.62 * q.pass : 0;
+      return { x: mix(p.x, r.x, u), y: mix(p.y, r.y, u) - hop, k: 1, sy: 1, turn: q.pass ? Math.sin(2 * Math.PI * clamp(u)) * 0.1 * q.pass : 0, seen: 1 };
+    }
+    if (q.b >= 0) {
+      const p = B.glyphs[q.b];
+      const u = at(s, 'clear', t, q.edit);
+      // Pressed flat into the line that crossed it out.
+      return { x: p.x, y: p.y, k: 1, sy: 1 - 0.97 * smooth(0, 0.62, u), turn: 0, seen: u < 0.62 ? 1 : 0 };
+    }
+    const r = A.glyphs[q.a];
+    const n = notesOf.get(q.a);
+    const u = at(s, 'drop', t, q.rank);
+    if (!n) return { x: r.x, y: r.y, k: 1, sy: 1, turn: 0, seen: u > 0.5 ? 1 : 0 };
+    const k = mix(n.size / S, 1, u);
+    const lead = u > 0 && u < 1 ? 1 - (1 - u) ** 2 : u; // over its place first, then down into it
+    return { x: mix(n.x - ox, r.x, lead), y: mix(n.y - oy, r.y, u), k, sy: 1, turn: mix(n.turn, 0, clamp(u)), seen: smooth(0.42, 0.86, u) };
+  }
+  let notesOf = new Map();
+
+  function placeType(t, still) {
+    const s = host.score;
+    const open = 1 / 48; // a 180° shutter at 24 frames per second
+    for (const q of types) {
+      const p = pose(q, t);
+      const v0 = pose(q, t - open / 2), v1 = pose(q, t + open / 2);
+      const dx = v1.x - v0.x, dy = v1.y - v0.y;
+      const fast = Math.hypot(dx, dy) > S * 0.018;
+      const wet = q.b < 0 ? 1 - at(s, 'ink', t, q.rank) : 0;
+      let rgb = rgbInk;
+      if (wet > 0) { const a = rgbInk.split(',').map(Number), b = rgbRed.split(',').map(Number); rgb = a.map((v, i) => Math.round(mix(v, b[i], wet))).join(','); }
+      const css = `translate(${(ox + p.x).toFixed(2)}px,${(oy + p.y - base).toFixed(2)}px)${p.turn ? ` rotate(${p.turn.toFixed(4)}rad)` : ''}${p.k !== 1 || p.sy !== 1 ? ` scale(${p.k.toFixed(4)},${(p.k * p.sy).toFixed(4)})` : ''}`;
+      const shown = p.seen <= 0.002 ? 'hidden' : 'visible';
+      const paint = fast ? 'transparent' : `rgba(${rgb},${p.seen.toFixed(3)})`;
+      const shadow = fast ? blurShadow(rgb, dx, dy, p.seen, still) : 'none';
+      const key = css + shown + paint + shadow;
+      if (key === q.last) continue;
+      q.last = key;
+      const st = q.el.style;
+      st.transform = css;
+      st.visibility = shown;
+      st.color = paint;
+      st.textShadow = shadow;
+    }
+  }
+
+  /** A stroke at progress `u` of its mark. */
+  const strokeEnd = (s, u) => redlineReach(s, (u - s.from) / Math.max(1e-6, s.to - s.from));
+
+  function drawWax(t, quality) {
+    const s = host.score;
+    const dpr = waxLayer.width / host.width;
+    const E = marks.length;
+    const P = at(s, 'pen', t);
+    const cleared = marks.some((_, k) => at(s, 'clear', t, k) > 0);
+    wctx.setTransform(1, 0, 0, 1, 0, 0);
+    wctx.clearRect(0, 0, waxLayer.width, waxLayer.height);
+    if (!cleared) {
+      const key = `${version}|${waxLayer.width}|${waxLayer.height}`;
+      let full = 0;
+      while (full < queue.length && P >= queue[full].mark + queue[full].s.to - 1e-9) full++;
+      if (key !== dryKey || full < dried) {
+        dry.width = waxLayer.width;
+        dry.height = waxLayer.height;
+        dryKey = key;
+        dried = 0;
+      }
+      dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      while (dried < full) redlineInk(dctx, queue[dried++].s, red, grain);
+      if (full) wctx.drawImage(dry, 0, 0);
+      wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const now = queue[full];
+      if (now && P > now.mark + now.s.from) redlineInk(wctx, now.s, red, grain, { to: strokeEnd(now.s, P - now.mark) });
+    } else {
+      wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const rich = quality > 0.6;
+      marks.forEach((m, k) => {
+        const c = at(s, 'clear', t, k);
+        for (const q of m.strokes) {
+          if (q.glyph < 0) {
+            // Pulled out from the tail, like a thread.
+            const u = smooth(0.18, 1, c);
+            redlineInk(wctx, q, red, grain, { from: u * (q.n - 1), fade: smooth(0.5, 1, c) * 0.6, rich });
+            continue;
+          }
+          const n = m.notes[q.glyph];
+          const type = byAfter.get(n.a);
+          const p = type ? pose(type, t) : null;
+          const u = type ? at(s, 'drop', t, type.rank) : c;
+          const fade = smooth(0.5, 0.95, u);
+          if (fade >= 1) continue;
+          if (p) {
+            const turn = p.turn - n.turn;
+            const g = (p.k * S) / n.size;
+            wctx.save();
+            wctx.translate(ox + p.x, oy + p.y);
+            wctx.rotate(turn);
+            wctx.scale(g, g);
+            wctx.translate(-n.x, -n.y);
+            redlineInk(wctx, q, red, grain, { fade, rich });
+            wctx.restore();
+          } else redlineInk(wctx, q, red, grain, { fade, rich });
+        }
+      });
+    }
+    if (P > E) for (const q of tick) redlineInk(wctx, q, red, grain, { to: strokeEnd(q, P - E) });
+  }
+  let byAfter = new Map();
+
+  /**
+   * The sheet leaves faster than the eye can follow, so for that moment everything on it is one
+   * picture, exposed several times along its path: an exact motion blur, the same for type and pencil.
+   */
+  function drawLeaving(t, still, quality) {
+    const { width: W, height: H, opts: o } = host;
+    const dpr = waxLayer.width / W;
+    const key = `flat|${version}|${waxLayer.width}|${waxLayer.height}`;
+    if (key !== dryKey) {
+      dry.width = waxLayer.width;
+      dry.height = waxLayer.height;
+      dryKey = key;
+      dctx.drawImage(top.print, 0, 0, dry.width, dry.height);
+      dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      dctx.font = fontAt(o.font, S);
+      dctx.fontKerning = 'none';
+      dctx.fillStyle = o.ink;
+      for (const g of A.glyphs) dctx.fillText(g.ch, ox + g.x, oy + g.y);
+      for (const q of tick) redlineInk(dctx, q, red, grain);
+    }
+    const now = slide(at(host.score, 'pull', t));
+    const open = 1 / 48;
+    const edge = slide(at(host.score, 'pull', t + open / 2)), back = slide(at(host.score, 'pull', t - open / 2));
+    const far = Math.hypot(edge.x - back.x, edge.y - back.y);
+    const n = clamp(Math.ceil(far / 2), 1, still ? 36 : 4 + Math.round(8 * quality));
+    wctx.setTransform(1, 0, 0, 1, 0, 0);
+    wctx.clearRect(0, 0, waxLayer.width, waxLayer.height);
+    wctx.globalCompositeOperation = n > 1 ? 'lighter' : 'source-over';
+    wctx.globalAlpha = 1 / n;
+    const px = W * REDLINE_PIVOT[0], py = H * REDLINE_PIVOT[1];
+    const c = Math.cos(-now.turn), q = Math.sin(-now.turn);
+    for (let i = 0; i < n; i++) {
+      const p = slide(at(host.score, 'pull', t + ((i + 0.5) / n - 0.5) * open));
+      const dx = p.x - now.x, dy = p.y - now.y;
+      wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      wctx.translate(px + dx * c - dy * q, py + dx * q + dy * c);
+      wctx.rotate(p.turn - now.turn);
+      wctx.translate(-px, -py);
+      wctx.drawImage(dry, 0, 0, W, H);
+    }
+    wctx.globalAlpha = 1;
+    wctx.globalCompositeOperation = 'source-over';
+  }
+  /** Where the leaving sheet has got to: pulled away to the left, turning round the hand that holds it. */
+  const slide = (v) => {
+    const reach = Math.hypot(host.width, host.height) * 1.35 * v;
+    return { x: -0.94 * reach, y: 0.34 * reach, turn: -0.227 * v };
+  };
+
+  /** Where the pencil is: on the paper while it draws, in the air between marks. */
+  function tip(t) {
+    const s = host.score;
+    const keys = s.tracks.pen.keys;
+    const E = marks.length;
+    const P = at(s, 'pen', t);
+    const all = (k) => (k < E ? marks[k].strokes : tick);
+    const start = (q) => ({ x: q.x[0], y: q.y[0] });
+    const stop = (q) => ({ x: q.x[q.n - 1], y: q.y[q.n - 1] });
+    const fly = (a, b, u, high) => {
+      const e = redlineEase(u);
+      const far = Math.hypot(b.x - a.x, b.y - a.y) / S;
+      const up = Math.min(1, far * 0.55 + 0.12) * high * Math.sin(Math.PI * clamp(u)) ** 0.8;
+      return { x: mix(a.x, b.x, e), y: mix(a.y, b.y, e) - up * S * 0.1, lift: up };
+    };
+    const k = Math.min(E, Math.floor(P + 1e-9));
+    const u = P - k;
+    const list = all(k);
+    if (P > E + 1 - 1e-6 || !list.length) {
+      const q = tick[tick.length - 1];
+      const since = clamp((t - redlineWhen(keys, E + 1)[0]) / 0.3);
+      return { x: q.x[q.n - 1] + since * S * 0.3, y: q.y[q.n - 1] - since * S * 0.2, lift: since };
+    }
+    if (u > 1e-6) {
+      const i = list.findIndex((q) => u <= q.to);
+      const q = list[i < 0 ? list.length - 1 : i];
+      if (u >= q.from) {
+        const e = strokeEnd(q, u);
+        const m = Math.min(q.n - 2, Math.floor(e));
+        return { x: mix(q.x[m], q.x[m + 1], e - m), y: mix(q.y[m], q.y[m + 1], e - m), lift: 0 };
+      }
+      const p = list[i - 1];
+      return fly(stop(p), start(q), (u - p.to) / Math.max(1e-6, q.from - p.to), 0.5);
+    }
+    const [t0, t1] = redlineWhen(keys, k);
+    const to = start(list[0]);
+    if (k === 0) {
+      // Reading: the pencil runs along under the line before it settles on the first mistake.
+      const g = B.glyphs[Math.min(B.glyphs.length - 1, 0)];
+      const from = { x: ox + (g?.x ?? 0) + S * 1.4, y: oy + (g?.y ?? S) + S * 0.32 };
+      const far = clamp(t / Math.max(0.01, t1));
+      const a = fly(from, to, smooth(0.35, 1, far), 0);
+      return { x: a.x + Math.sin(far * Math.PI) * S * 0.9, y: a.y, lift: 0.75 * (1 - smooth(0.8, 1, far)) };
+    }
+    const last = all(k - 1);
+    const from = stop(last[last.length - 1]);
+    const span = t1 - t0;
+    const v = (t - t0) / Math.max(1e-6, span);
+    if (span > 0.42 && k < E) {
+      // Thinking: get there early, hover, tap the air twice, then commit.
+      const go = clamp(v / 0.42);
+      const f = fly(from, { x: to.x + S * 0.1, y: to.y - S * 0.12 }, go, 0.9);
+      const wait = clamp((v - 0.42) / 0.46);
+      const taps = Math.abs(Math.sin(wait * Math.PI * 2)) * 0.22;
+      const land = smooth(0.86, 1, v);
+      return { x: f.x - S * 0.1 * land, y: f.y + S * 0.12 * land, lift: Math.max(f.lift, 0.3 * smooth(0.3, 0.42, v) + taps * (go >= 1 ? 1 : 0)) * (1 - land) };
+    }
+    return fly(from, to, v, 0.9);
+  }
+
+  function drawTool(t, still, quality) {
+    const s = host.score;
+    const { width: W, height: H, opts: o } = host;
+    tctx.setTransform(1, 0, 0, 1, 0, 0);
+    tctx.clearRect(0, 0, toolLayer.width, toolLayer.height);
+    if (!o.showPencil || (at(s, 'hand', t) <= 0.001 && at(s, 'hand', t + 0.02) <= 0.001)) return;
+    const dpr = toolLayer.width / W;
+    const key = `${o.pencil}|${o.blue}|${Math.min(W, H)}|${dpr.toFixed(3)}`;
+    if (!tool || toolKey !== key) { tool = redlinePencil(o.pencil, o.blue, Math.min(W, H) * 0.056, Math.min(3, dpr)); toolKey = key; }
+    // Fingers move the point; the barrel rests in the hand, which follows more slowly. So the pencil
+    // pivots about a steadier spot half way up instead of being waved about with every stroke.
+    const rest = tool.long * 0.5;
+    const steady = (q) => {
+      let x = 0, y = 0, w = 0;
+      for (let i = -3; i <= 3; i++) { const p = tip(q + i * 0.055), k = 4 - Math.abs(i); x += p.x * k; y += p.y * k; w += k; }
+      return [x / w, y / w];
+    };
+    const where = (q, palm) => {
+      const p = tip(q);
+      const e = at(s, 'hand', q);
+      const away = 1 - e;
+      const lean = 0.86 + (palm[0] / W - 0.5) * 0.26 + noise1(q * 1.9, o.seed + 3) * 0.03;
+      const pivot = Math.atan2(palm[1] + Math.sin(lean) * rest - p.y, palm[0] + Math.cos(lean) * rest - p.x);
+      const x = mix(W + S * 0.8, p.x, e), y = mix(H + S * 0.6, p.y, e) + Math.sin(Math.PI * clamp(e)) * -S * 0.3;
+      return { x, y, lift: clamp(p.lift + away * 1.6, 0, 2), turn: pivot + p.lift * 0.05 - away * 0.25 };
+    };
+    const open = 1 / 48;
+    const palm = steady(t - open / 2), palm2 = steady(t + open / 2);
+    const hold = (v) => where(t + v * open, [mix(palm[0], palm2[0], v + 0.5), mix(palm[1], palm2[1], v + 0.5)]);
+    const a = hold(-0.5), b = hold(0.5);
+    const far = Math.hypot(b.x - a.x, b.y - a.y);
+    const n = far < 1.5 ? 1 : Math.min(still ? 40 : 3 + Math.round(5 * quality), Math.ceil(far / 1.5));
+    tctx.globalCompositeOperation = n > 1 ? 'lighter' : 'source-over';
+    const k = tool;
+    const h = k.body.height / k.scale / 2, hs = k.shade.height / k.scale / 2;
+    for (let i = 0; i < n; i++) {
+      const p = hold((i + 0.5) / n - 0.5);
+      const c = Math.cos(p.turn + 0.2), q = Math.sin(p.turn + 0.2);
+      tctx.setTransform(c * dpr, q * dpr, -q * dpr, c * dpr, (p.x + p.lift * S * 0.05) * dpr, (p.y + p.lift * S * 0.2) * dpr);
+      tctx.globalAlpha = (1 / n) * (1 - 0.35 * clamp(p.lift));
+      tctx.drawImage(k.shade, -k.pad, -hs, k.shade.width / k.scale, k.shade.height / k.scale);
+    }
+    // The barrel must cover its own shadow, sample by sample, so it goes on in a second pass.
+    for (let i = 0; i < n; i++) {
+      const p = hold((i + 0.5) / n - 0.5);
+      const c = Math.cos(p.turn), q = Math.sin(p.turn);
+      const near = 1 + p.lift * 0.03;
+      tctx.setTransform(c * dpr * near, q * dpr * near, -q * dpr * near, c * dpr * near, p.x * dpr, p.y * dpr);
+      tctx.globalAlpha = 1 / n;
+      tctx.drawImage(k.body, -k.pad, -h, k.body.width / k.scale, k.body.height / k.scale);
+    }
+    tctx.globalAlpha = 1;
+    tctx.globalCompositeOperation = 'source-over';
+  }
+
+  return {
+    layout(changed) {
+      const n = layout(changed);
+      notesOf = new Map(marks.flatMap((m) => m.notes.map((q) => [q.a, q])));
+      byAfter = new Map(types.filter((q) => q.b < 0).map((q) => [q.a, q]));
+      return n;
+    },
+    draw({ t, still, quality }) {
+      const s = host.score;
+      const { width: W } = host;
+      const pull = at(s, 'pull', t);
+      const going = pull !== 0;
+      const p = slide(pull);
+      top.el.style.transform = going ? `translate(${p.x.toFixed(2)}px,${p.y.toFixed(2)}px) rotate(${p.turn.toFixed(5)}rad)` : 'none';
+      top.el.style.visibility = pull >= 1 ? 'hidden' : 'visible';
+      top.line.style.display = top.print.style.display = going ? 'none' : 'block';
+      const paper = !bare();
+      top.stock.style.boxShadow = going && paper ? `0 0 ${(S * 0.05).toFixed(1)}px rgba(16,24,40,.34),${(S * 0.05).toFixed(1)}px ${(S * 0.14).toFixed(1)}px ${(S * 0.5).toFixed(1)}px rgba(16,24,40,.3)` : 'none';
+      under.el.style.display = going ? 'block' : 'none';
+      // The lower sheet is dragged along a little by friction, then lies still.
+      const drag = Math.sin(Math.PI * clamp(pull * 1.15)) * S * 0.09;
+      under.el.style.transform = drag > 0.01 ? `translate(${(-0.94 * drag).toFixed(2)}px,${(0.34 * drag).toFixed(2)}px) rotate(${(-drag * 0.02).toFixed(3)}deg)` : 'none';
+      under.el.style.opacity = paper ? '1' : clamp(pull * 1.6 - 0.6).toFixed(3); // no paper to hide behind
+      const l = at(s, 'light', t);
+      light.style.transform = `translate(${((l - 0.5) * W * 0.12).toFixed(2)}px,0)`;
+      placeType(t, still);
+      if (going) drawLeaving(t, still, quality);
+      else drawWax(t, quality);
+      drawTool(t, still, quality);
+    },
+  };
+}
+
+/** Fibres and tooth of uncoated stock, as a faint tiling picture that tints any paper colour. */
+let redlineStockUrl = '';
+function redlineStock() {
+  if (redlineStockUrl) return redlineStockUrl;
+  const { data, size: n } = redlineTooth();
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(n, n);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x;
+      // Lit from the upper left: slope of the tooth, plus a little of its height.
+      const slope = data[((y + 1) % n) * n + ((x + 1) % n)] - data[i];
+      const v = slope * 0.6 + (0.5 - data[i]) * 0.25;
+      const o = i * 4;
+      img.data[o] = img.data[o + 1] = img.data[o + 2] = v > 0 ? 255 : 20;
+      img.data[o + 3] = Math.min(255, Math.abs(v) * (v > 0 ? 84 : 26));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return (redlineStockUrl = c.toDataURL());
+}
+
+const redline = define({
+  id: 'redline',
+  params,
+  score,
+  mount,
+  poster: 0.52, // always a marked-up proof, see `gone` above
+  ratio: 0.625,
+  say: (o) => o.after.replace(/\s+/g, ' ').trim(),
+});
+
+export { redline };

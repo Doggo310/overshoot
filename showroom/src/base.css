@@ -1,0 +1,41 @@
+/*
+ The chrome is a neutral mid grey on purpose: it is what colourists surround a picture with, so it
+ never tints the work. One signal colour, used only for "now" (playhead, live state).
+ Past and future follow animation-table convention: blue pencil behind, orange ahead.
+*/
+:root {
+  color-scheme: light;
+  --ground: #b7b7b4; --panel: #c6c6c3; --raised: #d8d8d5; --well: #9d9d9a;
+  --ink: #151514; --ink-2: #41413e; --ink-3: #5d5d59;
+  --line: rgb(0 0 0 / .2); --edge: rgb(255 255 255 / .38);
+  --now: #ff4b12; --now-ink: #151514; --past: #1767b8; --ahead: #c23a06;
+  --ui: "OS B612", "OS Sans TC", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --num: "OS B612 Mono", "OS Sans TC", ui-monospace, monospace;
+  --press: cubic-bezier(.2, .9, .2, 1);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) {
+  color-scheme: dark;
+  --ground: #232322; --panel: #2c2c2b; --raised: #3a3a38; --well: #181817;
+  --ink: #eeede8; --ink-2: #b5b4ae; --ink-3: #8f8e88;
+  --line: rgb(0 0 0 / .5); --edge: rgb(255 255 255 / .09);
+  --past: #6db3f5; --ahead: #ff8a5c;
+} }
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --ground: #232322; --panel: #2c2c2b; --raised: #3a3a38; --well: #181817;
+  --ink: #eeede8; --ink-2: #b5b4ae; --ink-3: #8f8e88;
+  --line: rgb(0 0 0 / .5); --edge: rgb(255 255 255 / .09);
+  --past: #6db3f5; --ahead: #ff8a5c;
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--ground); color: var(--ink);
+  font: 400 14px/1.5 var(--ui); font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+  text-spacing-trim: normal; overflow-x: clip;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; } }
