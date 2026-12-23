@@ -310,14 +310,32 @@ function prevEnd(file, s) {
 
 /* ------------------------------------------------------------------ the words at the top */
 
-/** Name and description from the showroom entry, when there is one. */
+/**
+ * What to show first, per piece: the options that make the point, in a font everyone can load.
+ * `fonts` are Google Fonts families with the weights the example uses. A piece without an entry
+ * here gets its own defaults and the first text option.
+ */
+const EXAMPLES = {
+  ambiform: { options: { front: '光陰', side: '似箭' }, fonts: ['Noto Sans TC:900'] },
+  bokeh: { options: { text: '回首' }, fonts: ['Noto Sans TC:700'] },
+  carry: { options: { from: 0, to: 2680000, decimals: 0, prefix: 'NT$', suffix: '元', font: '600 "Barlow Condensed", "Noto Sans TC", sans-serif' }, fonts: ['Barlow Condensed:600', 'Noto Sans TC:600'] },
+  mochi: { options: { text: '軟Q麻糬', font: '900 "Chiron GoRound TC", sans-serif' }, fonts: ['Chiron GoRound TC:900'] },
+  redline: { options: { before: '先交稿，再改稿。', after: '先改稿，再交稿。', note: '每次都這樣' }, fonts: ['Noto Serif TC:900', 'Iansui'] },
+  slitscan: { options: { front: '過去', back: '現在' }, fonts: ['Noto Sans TC:900'] },
+  stitch: { options: { text: '慢慢來', font: '800 "Chiron GoRound TC", sans-serif' }, fonts: ['Chiron GoRound TC:800'] },
+  stretch: { options: { text: '寸土\nINCH●\n必爭', font: '400 "WDXL Lubrifont TC", sans-serif' }, fonts: ['WDXL Lubrifont TC'] },
+};
+const fontLink = (fonts) => `https://fonts.googleapis.com/css2?${fonts.map((f) => { const [family, weight] = f.split(':'); return `family=${family.replaceAll(' ', '+')}${weight ? `:wght@${weight}` : ''}`; }).join('&')}&display=swap`;
+
+/** Name, description and notes from the showroom entry, when there is one. */
 async function describe(id) {
   const path = join(ROOT, `showroom/src/entries/${id}.ts`);
-  const out = {};
+  const out = { notes: [] };
   if (!(await exists(path))) return out;
   const file = ts.createSourceFile(path, await readFile(path, 'utf8'), ts.ScriptTarget.ES2022, true);
   const walk = (n) => {
     if (ts.isPropertyAssignment(n) && ['name', 'latin', 'line'].includes(n.name.text) && ts.isStringLiteralLike(n.initializer)) out[n.name.text] ??= n.initializer.text;
+    if (ts.isPropertyAssignment(n) && n.name.text === 'notes' && ts.isArrayLiteralExpression(n.initializer)) out.notes = n.initializer.elements.filter(ts.isStringLiteralLike).map((e) => e.text);
     // Presets have names of their own; only the entry object itself counts.
     if (!ts.isArrayLiteralExpression(n)) ts.forEachChild(n, walk);
   };
@@ -325,47 +343,81 @@ async function describe(id) {
   return out;
 }
 
-const show = (v) => (typeof v === 'string' ? `'${v.replace(/\n/g, '\\n')}'` : Array.isArray(v) ? `[${v.map(show).join(', ')}]` : String(v));
+/** The options every piece shares, from the one place they are declared. */
+async function commonOptions() {
+  const { code } = await transform(await readFile(join(ROOT, 'src/core/params.ts'), 'utf8'), { loader: 'ts', format: 'esm' });
+  return (await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)).commonParams;
+}
+
+const show = (v) => (typeof v === 'string' ? `'${v.replace(/'/g, "\\'").replace(/\n/g, '\\n')}'` : Array.isArray(v) ? `[${v.map(show).join(', ')}]` : String(v));
 const wide = (s) => [...s].reduce((n, c) => n + (c.codePointAt(0) > 0x2e7f ? 2 : 1), 0);
 const fit = (s, n) => s + ' '.repeat(Math.max(2, n - wide(s)));
-const COMMON = {
-  speed: [1, '0.1–3', 'playback rate'], loop: [false, 'true | false', 'start again at the end'], rest: [0.6, '0–4 s', 'pause between loops'],
-  exit: [false, 'true | false', 'play the exit instead of resting on the finished frame'],
-  trigger: ["'visible'", 'visible | hover | click | manual', 'what starts it'], seed: [1, '1–99', 'same number, same motion'], quality: [0, '0–1', '0 = adapt to the device, 1 = always full'],
-};
 function range(p) {
   if (p.kind === 'num') return `${p.min}–${p.max}${p.unit ? ` ${p.unit}` : ''}`;
   if (p.kind === 'pick') return Object.keys(p.of).join(' | ');
   if (p.kind === 'flag') return 'true | false';
-  if (p.kind === 'text') return p.max ? `text, up to ${p.max}` : 'text';
-  if (p.kind === 'color') return p.clear ? "color or 'transparent'" : 'color';
-  return { colors: 'list of colors', font: 'CSS font without a size' }[p.kind] ?? p.kind;
+  if (p.kind === 'text') return p.max ? `文字，最多 ${p.max} 字` : '文字';
+  if (p.kind === 'color') return p.clear ? "顏色或 'transparent'" : '顏色';
+  return { colors: '顏色陣列', font: '字重與字體名稱' }[p.kind] ?? p.kind;
 }
-function header(id, about, def, js) {
-  const rows = Object.entries(def.params).map(([k, p]) => [k, show(p.default), range(p), p.label + (p.hint ? `：${p.hint}` : '')]);
-  const w0 = Math.max(...rows.map((r) => r[0].length), 7) + 2;
-  const short = (s) => (wide(s) > 46 ? null : s);
-  const line = (r) => (short(r[1]) ? ` *   ${fit(r[0], w0)}${fit(r[1], 24)}${fit(r[2], 26)}${r[3]}` : ` *   ${fit(r[0], w0)}${fit(r[2], 26)}${r[3]}\n *   ${' '.repeat(w0)}${r[1]}`).trimEnd();
-  const first = rows.find((r) => /^'/.test(r[1]) && def.params[r[0]].kind === 'text') ?? rows[0];
-  return `/**
- * ${[about.latin ?? id, about.name].filter(Boolean).join('  ')}${about.line ? `\n * ${about.line}` : ''}
- *
- * Overshoot, MIT licence. One file, no dependencies.
- *
- *   import { ${id} } from './${id}${js ? '.js' : ''}';
- *   const piece = ${id}('#stage', { ${first[0]}: ${first[1]} });   // a selector or an element
- *
- * piece.play() pause() replay() seek(seconds) set({ option: value }) on('end', fn) destroy()
- * piece.score lists every keyframe; pass { score: { tracks: { … } } } to retime it.
- * It fills its container. A container without a height gets ${+(1 / (def.ratio ?? 0.5625)).toFixed(3)}:1.
- *
- * Options
-${rows.map(line).join('\n')}
- *
- * Options every piece has
-${Object.entries(COMMON).map(([k, [d, r, w]]) => line([k, String(d), r, w])).join('\n')}
+
+/**
+ * What a stranger needs, in the file itself, because the file is all they took. Kept free of closing
+ * script tags: the text may be pasted straight into a page.
  */
-`;
+function header(id, about, def, { common, webgl, seeded, js }) {
+  const table = (params) => {
+    const rows = Object.entries(params).map(([k, p]) => [k, show(p.default), range(p), p.label + (p.hint ? `：${p.hint}` : '')]);
+    const w = Math.max(...rows.map((r) => r[0].length), 11) + 2;
+    return rows.map((r) => (wide(r[1]) > 36 ? ` *   ${fit(r[0], w)}${fit(r[2], 48)}${r[3]}\n *   ${' '.repeat(w)}${r[1]}` : ` *   ${fit(r[0], w)}${fit(r[1], 22)}${fit(r[2], 26)}${r[3]}`).trimEnd());
+  };
+  const shared = Object.fromEntries(Object.entries(common).filter(([k]) => (seeded || k !== 'seed') && (def.interactive || !['interactive', 'keepTake'].includes(k))));
+  const first = Object.entries(def.params).find(([, p]) => p.kind === 'text') ?? Object.entries(def.params)[0];
+  const sample = EXAMPLES[id] ?? { options: { [first[0]]: first[1].default }, fonts: [] };
+  for (const k of Object.keys(sample.options)) if (!(k in def.params)) throw new BundleError(`tools/bundle.mjs  the example for ${id} uses "${k}", which is not an option any more`);
+  const pairs = Object.entries(sample.options);
+  const inline = `{ ${pairs.map(([k, v]) => `${k}: ${show(v)}`).join(', ')} }`;
+  // One line when it fits, otherwise as few lines as read well.
+  const rows = pairs.reduce((list, [k, v]) => {
+    const next = `${k}: ${show(v)},`;
+    const last = list.at(-1);
+    if (last && wide(last) + wide(next) < 76) list[list.length - 1] = `${last} ${next}`;
+    else list.push(next);
+    return list;
+  }, []);
+  const args = wide(inline) < 72 ? inline : `{\n${rows.map((l) => ` *     ${l}`).join('\n')}\n *   }`;
+  const fontKeys = Object.entries(def.params).filter(([, p]) => p.kind === 'font').map(([k]) => `\`${k}\``).join(' 和 ');
+  let tracks = [];
+  try {
+    const base = Object.fromEntries(Object.entries({ ...common, ...def.params }).map(([k, p]) => [k, p.default]));
+    tracks = Object.entries(def.score(base, 4).tracks).map(([k, t]) => `${k} ${t.label}`);
+  } catch { /* a score that needs a real stage: the list is left out */ }
+  const lines = [
+    [about.name, about.latin ?? id].filter(Boolean).join('  '), about.line, '',
+    `Overshoot，MIT 授權，Copyright (c) Overshoot contributors。${js ? '單一檔案' : '單一檔案（TypeScript）'}，沒有相依套件。`, '',
+    sample.fonts.length && `  <link rel="stylesheet" href="${fontLink(sample.fonts)}">`,
+    `  <div id="stage" style="height: 480px"></div>`, '',
+    `  import { ${id} } from './${id}${js ? ".js';   // 寫在 type=\"module\" 的 script 裡" : "';"}`,
+    `  const piece = ${id}('#stage', ${args});`, '',
+    js ? '網頁　要經過 http 伺服器（例如 npx serve）；直接點兩下 HTML 檔，瀏覽器會擋下 import。' : `網頁　這個檔案要經過 Vite 之類的建置工具；沒有建置工具就改用 ${id}.js。`,
+    'React　用同一批檔案裡的 react.tsx：<Overshoot of={' + id + '} style={{ height: 480 }} />，選項寫成屬性。',
+    `高度　作品填滿容器，請給容器 height。沒有高度，或只寫 min-height 時，舞台維持 ${+(1 / (def.ratio ?? 0.5625)).toFixed(2)}:1。`,
+    fontKeys && `字體　${fontKeys} 只寫字重與字體名稱，不寫字級。字體要由頁面載入，沒載入就用系統字體。`,
+    webgl ? '環境　需要 WebGL2。沒有時改為直接顯示文字，piece.failed 是 true，不會丟出錯誤。一頁最好不超過八件。' : '環境　只用 Canvas 2D 與 DOM，不需要 WebGL。',
+    def.interactive && `手勢　${def.interactive === 'hover' ? '滑過、' : ''}拖曳與輕點會錄進時間軸，循環時回到示範動作；${def.touch === 'none' || about.notes.some((n) => n.includes('捲動頁面')) ? '' : '手指直向滑動仍是捲動頁面。'}不要互動就設 interactive: false。`,
+    '無障礙　系統開了「減少動態效果」時不自動播放，停在代表畫面；程式呼叫 play() 仍然會播。', '',
+    '方法　play() pause() replay() seek(秒) set({ 選項 }) destroy()　seek(秒, true) 會立刻畫完才返回',
+    '讀取　time duration playing score failed　rate 可寫　await piece.ready 等到字體與第一格就緒',
+    "事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change",
+    '輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出',
+    "時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'",
+    tracks.length && `軌道　${tracks.join('、')}`,
+    '拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。',
+    ...(about.notes.length ? ['', ...about.notes.map((n) => `· ${n}`)] : []),
+  ].filter((l) => l !== undefined && l !== false && l !== 0);
+  const text = `/**\n${lines.map((l) => ` * ${l}`.trimEnd()).join('\n')}\n *\n * 選項\n${table(def.params).join('\n')}\n *\n * 每件作品都有的選項\n${table(shared).join('\n')}\n */\n`;
+  if (text.slice(0, -3).includes('*/')) throw new BundleError(`${id}: a text in the header closes the comment`);
+  return text;
 }
 
 /* ------------------------------------------------------------------ run */
@@ -401,6 +453,7 @@ export async function bundle(ids, { check = true, examples = true, out = OUT, lo
     { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, lib: ['lib.es2023.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'], jsx: ts.JsxEmit.ReactJSX, strict: true, skipLibCheck: true, noEmit: true, types: [] },
   );
   const g = graph(program);
+  const common = await commonOptions();
 
   for (const id of want) {
     try {
@@ -438,9 +491,12 @@ export async function bundle(ids, { check = true, examples = true, out = OUT, lo
       const { def } = mod[name];
       if (def?.id !== id) throw new BundleError(`src/pieces/${id}/index.ts  define({ id: '${def?.id}' }) does not match the folder "${id}"`);
       const about = await describe(id);
-      const files = { ts: header(id, about, def, false) + '\n' + tsBody + tsEnd, js: header(id, about, def, true) + '\n' + jsBody + jsEnd };
+      const core = lean.files.filter((f) => rel(f.fileName).startsWith('src/core/')).map((f) => basename(f.fileName, '.ts'));
+      const facts = { common, webgl: core.includes('gl'), seeded: lean.files.some((f) => !rel(f.fileName).startsWith('src/core/') && /\bseed\b/.test(f.text)) };
+      const files = { ts: header(id, about, def, { ...facts, js: false }) + '\n' + tsBody + tsEnd, js: header(id, about, def, { ...facts, js: true }) + '\n' + jsBody + jsEnd };
       for (const [ext, text] of Object.entries(files)) await writeFile(join(out, `${id}.${ext}`), text);
-      manifest.pieces[id] = { export: name, ...about, ts: sizes(`${id}.ts`, files.ts), js: sizes(`${id}.js`, files.js), core: lean.files.filter((f) => rel(f.fileName).startsWith('src/core/')).map((f) => basename(f.fileName, '.ts')) };
+      const { notes: _, ...card } = about;
+      manifest.pieces[id] = { export: name, ...card, webgl2: facts.webgl, ts: sizes(`${id}.ts`, files.ts), js: sizes(`${id}.js`, files.js), core };
     } catch (e) {
       if (!(e instanceof BundleError)) throw e;
       errors.push(e.message);
@@ -480,10 +536,11 @@ export async function bundle(ids, { check = true, examples = true, out = OUT, lo
       if (bad) errors.push(`${f}  ${ts.flattenDiagnosticMessageText(bad.messageText, ' ')}`);
       if (f !== 'react.js' && parsed.statements.some((s) => ts.isImportDeclaration(s))) errors.push(`${f}  still has an import`);
     }
-    // A stricter reader than most projects: unused declarations would show up here as well.
+    // The options of a new Vite react-ts project (create-vite, December 2026), and a little stricter:
+    // what fails here would fail in the first build of whoever pastes the file.
     const dir = await mkdtemp(join(tmpdir(), 'overshoot-'));
     const compilerOptions = {
-      strict: true, noUnusedLocals: true, noImplicitReturns: true, noImplicitOverride: true, noFallthroughCasesInSwitch: true, isolatedModules: true, verbatimModuleSyntax: true,
+      strict: true, erasableSyntaxOnly: true, noUnusedLocals: true, noUnusedParameters: true, noUncheckedSideEffectImports: true, moduleDetection: 'force', noImplicitReturns: true, noImplicitOverride: true, noFallthroughCasesInSwitch: true, isolatedModules: true, verbatimModuleSyntax: true,
       noEmit: true, skipLibCheck: true, target: 'es2022', module: 'esnext', moduleResolution: 'bundler', jsx: 'react-jsx', lib: ['es2023', 'dom', 'dom.iterable'], typeRoots: [join(ROOT, 'node_modules/@types')], types: ['react'],
     };
     await writeFile(join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions, files: files.map((f) => join(out, f)) }));

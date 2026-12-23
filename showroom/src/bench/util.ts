@@ -1,18 +1,18 @@
 import type { Key } from '../../../src/core';
 import type { Session } from '../session';
 import { spring } from '../lib/dom';
+import { signal, type Signal } from '../lib/signal';
 
 /* ---- time ---- */
 export const FPS = 60;
 export const toFrame = (t: number) => Math.round(t * FPS);
 /** Nearest whole frame, short enough to read in copied code. */
 export const onFrame = (t: number) => +(Math.round(t * FPS) / FPS).toFixed(4);
-const two = (n: number) => String(n).padStart(2, '0');
-/** 3.45 s → 03:27, seconds and frames. */
-export const timecode = (t: number) => {
-  const f = Math.max(0, toFrame(t));
-  return `${two(Math.floor(f / FPS))}:${two(f % FPS)}`;
-};
+/** Time is said one way everywhere: seconds with two decimals. Frames are counted separately, 60 to a second. */
+export const clock = (t: number) => (Math.max(0, toFrame(t)) / FPS).toFixed(2);
+export const seconds = (t: number) => `${clock(t)} 秒`;
+/** The spacing chart draws every second frame, like a chart drawn "on twos". */
+export const TWOS = 2;
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 export const num = (v: number, digits = 2) => {
   const s = v.toFixed(digits);
@@ -36,6 +36,85 @@ export function onTime(session: Session, fn: () => void): () => void {
     offs.forEach((o) => o());
   };
 }
+
+/**
+ See what you did. After an edit the segment it touched plays once, with a breath either side; with
+ `loop` on it goes round until told otherwise. Any other hand on the transport takes over at once.
+*/
+const BREATH = 0.2;
+interface Run { a: number; z: number; rest: number | null }
+export interface Audition {
+  /** 循環此段 */
+  readonly loop: Signal<boolean>;
+  /** Show the segment that was just edited; the open one when nothing else is named. */
+  show(at?: { track: string; index: number; whole?: boolean }): void;
+  cancel(): void;
+}
+const auditions = new WeakMap<Session, Audition>();
+export function audition(session: Session): Audition {
+  const known = auditions.get(session);
+  if (known) return known;
+  const { piece } = session;
+  const loop = signal(false);
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let run: Run | null = null;
+  let own = false; // these seeks and pauses are ours
+  const mine = (fn: () => void) => { own = true; try { fn(); } finally { own = false; } };
+
+  /** From the first unit's start to the last unit's end. */
+  function span(at?: { track: string; index: number; whole?: boolean }): { from: number; to: number } | null {
+    const open = openSegment(session);
+    const track = at?.track ?? open?.id;
+    const t = track !== undefined ? piece.score.tracks[track] : undefined;
+    if (!t || t.keys.length < 2) return null;
+    const i = clamp(at?.index ?? open!.index, 0, t.keys.length - 2);
+    const lag = (t.each ?? 0) * (Math.max(1, t.count ?? piece.units) - 1);
+    const [first, last] = at?.whole ? [t.keys[0], t.keys[t.keys.length - 1]] : [t.keys[i], t.keys[i + 1]];
+    const top = piece.duration - 1 / FPS;
+    return { from: clamp(first.t, 0, top), to: clamp(last.t + Math.max(0, lag), 0, top) };
+  }
+  function start(s: { from: number; to: number }, rest: number | null) {
+    const top = piece.duration - 1 / FPS;
+    run = { a: Math.max(0, s.from - BREATH), z: Math.min(top, Math.max(s.to + BREATH, s.from + 0.35)), rest };
+    mine(() => { piece.seek(run!.a); piece.play(); });
+  }
+  const api: Audition = {
+    loop,
+    show(at) {
+      const s = span(at);
+      if (!s) return;
+      const ours = run !== null && run.rest !== null; // the last replay is still going
+      const going = piece.playing && !ours;
+      if (calm.matches) { seek(session, onFrame((s.from + s.to) / 2)); return; }
+      if (loop()) return start(s, null);
+      // Someone studying one frame of the segment gets that frame back; otherwise it rests where the move ends.
+      const kept = ours ? run!.rest! : piece.time;
+      if (going) { run = null; mine(() => { piece.seek(Math.max(0, s.from - BREATH)); piece.play(); }); return; }
+      start(s, onFrame(kept > s.from && kept < s.to ? kept : s.to));
+    },
+    cancel() { run = null; },
+  };
+  piece.on('tick', () => {
+    if (!run || own || !piece.playing) return;
+    if (piece.time < run.z && piece.time > run.a - 0.1) return;
+    const { rest, a } = run;
+    if (rest === null) mine(() => { piece.seek(a); piece.play(); });
+    else { run = null; mine(() => { piece.pause(); seek(session, rest); }); }
+  });
+  piece.on('pause', () => { if (!own && run) { if (run.rest !== null) run = null; } });
+  loop.watch((on) => {
+    if (on) { const s = span(); if (s && !calm.matches) start(s, null); else loop.set(false); } else run = null;
+  }, false);
+  // Another segment, another loop; an undo may have moved the edges.
+  session.segment.watch(() => { if (loop()) { const s = span(); if (s) start(s, null); } }, false);
+  session.version.watch(() => {
+    const s = run && run.rest === null ? span() : null;
+    if (s && run) { run.a = Math.max(0, s.from - BREATH); run.z = Math.min(piece.duration - 1 / FPS, s.to + BREATH); }
+  }, false);
+  auditions.set(session, api);
+  return api;
+}
+
 /** Pausing lands on a whole frame, so the timecode is always the truth. */
 export function halt(session: Session) {
   session.piece.pause();
@@ -50,14 +129,16 @@ export function openSegment(session: Session): { id: string; index: number; keys
   if (!s || !track || track.keys.length < 2) return null;
   return { id: s.track, index: clamp(s.index, 0, track.keys.length - 2), keys: track.keys };
 }
-/** Something worth looking at before anyone chose: the longest segment that is not a plain drift. */
+/** Nothing to bend: it waits, or it goes from a value to the same value. */
+export const flat = (keys: readonly Key[], i: number) => keys[i].e === 'hold' || keys[i].v === keys[i + 1].v;
+/** Something worth looking at before anyone chose: the longest segment that has a shape. */
 export function openDefault(session: Session) {
   if (openSegment(session)) return;
   let best = -1;
   for (const [track, { keys }] of Object.entries(session.piece.score.tracks)) {
     for (let i = 0; i < keys.length - 1; i++) {
-      const shaped = keys[i].e && keys[i].e !== 'linear' && keys[i].e !== 'hold';
-      const len = (keys[i + 1].t - keys[i].t) * (shaped ? 1 : 0.1);
+      const shaped = keys[i].e && keys[i].e !== 'linear';
+      const len = flat(keys, i) ? 0 : (keys[i + 1].t - keys[i].t) * (shaped ? 1 : 0.1);
       if (len > best) { best = len; session.segment.set({ track, index: i }); }
     }
   }
@@ -85,23 +166,26 @@ export function perFrame(b: Bag, fn: () => void) {
   return () => { id ||= requestAnimationFrame(() => { id = 0; fn(); }); };
 }
 
-/**
- * One drag = one undo step. The session joins edits less than a second apart, so a hand that rests
- * mid-drag repeats its last value to keep the step open.
- */
-export function stroke(b: Bag) {
+/** One drag: edits at most once a frame, one undo step, and the segment replays when the hand lets go. */
+export function stroke(b: Bag, session: Session) {
   let last: (() => void) | null = null;
-  let timer = 0;
   const flush = perFrame(b, () => { last?.(); });
-  const end = () => { clearInterval(timer); timer = 0; last = null; };
+  const end = () => {
+    if (!last) return false;
+    last();
+    last = null;
+    session.commit();
+    return true;
+  };
   b.add(end);
   return {
     move(fn: () => void) {
+      if (!last) session.begin();
       last = fn;
       flush();
-      timer ||= setInterval(() => last?.(), 350) as unknown as number;
     },
-    end() { last?.(); end(); },
+    /** True when something was edited. */
+    end,
   };
 }
 

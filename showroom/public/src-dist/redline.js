@@ -1,43 +1,64 @@
 /**
- * Redline  改稿
+ * 改稿  Redline
  * 給原稿與定稿兩句話，紅筆當場改給你看，鉛字再重排。
  *
- * Overshoot, MIT licence. One file, no dependencies.
+ * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案，沒有相依套件。
  *
- *   import { redline } from './redline.js';
- *   const piece = redline('#stage', { before: '靈感來了，題標自然就寫出來。' });   // a selector or an element
+ *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@900&family=Iansui&display=swap">
+ *   <div id="stage" style="height: 480px"></div>
  *
- * piece.play() pause() replay() seek(seconds) set({ option: value }) on('end', fn) destroy()
- * piece.score lists every keyframe; pass { score: { tracks: { … } } } to retime it.
- * It fills its container. A container without a height gets 1.6:1.
+ *   import { redline } from './redline.js';   // 寫在 type="module" 的 script 裡
+ *   const piece = redline('#stage', {
+ *     before: '先交稿，再改稿。', after: '先改稿，再交稿。', note: '每次都這樣',
+ *   });
  *
- * Options
- *   before      '靈感來了，題標自然就寫出來。'  text                      原稿：中文逐字比對，英文逐詞比對
- *   after       '死線來了，標題就寫得出來。'  text                      定稿：校對符號由兩句的差異決定
- *   note        '今晚截稿！'            text                      藍筆批注：一開始就在紙上的旁注，留空則沒有
- *   slug        '標題_最終版_真的最終_v7　三校'  text                      頁眉：印在裁切線外的檔名與校次
- *   font        CSS font without a size   標題字體
- *               '900 "Noto Serif TC", "Songti TC", "PMingLiU", serif'
- *   hand        CSS font without a size   手寫字體：只取骨架，實際筆畫由鉛筆重畫
- *               '"Iansui", "Klee One", "Kaiti TC", "BiauKai", "DFKai-SB", cursive'
- *   pencil      '#e3311b'               color                     紅筆顏色
- *   ink         '#121417'               color                     油墨顏色
- *   paper       '#eceff0'               color or 'transparent'    紙色：透明時不畫紙與裁切線
- *   size        1                       0.4–1 ×                   字級：1 = 放到版面容得下的最大
- *   align       'left'                  left | center | right     對齊
- *   neat        0.62                    0–1                       工整度：0 = 火氣很大的主編，1 = 有耐心的校對
- *   pressure    0.6                     0–1                       下筆力道：越重，線越粗、紙紋越淺
- *   showPencil  true                    true | false              顯示鉛筆
- *   blue        '#2a5fb4'               color                     藍筆顏色
+ * 網頁　要經過 http 伺服器（例如 npx serve）；直接點兩下 HTML 檔，瀏覽器會擋下 import。
+ * React　用同一批檔案裡的 react.tsx：<Overshoot of={redline} style={{ height: 480 }} />，選項寫成屬性。
+ * 高度　作品填滿容器，請給容器 height。沒有高度，或只寫 min-height 時，舞台維持 1.6:1。
+ * 字體　`font` 和 `hand` 只寫字重與字體名稱，不寫字級。字體要由頁面載入，沒載入就用系統字體。
+ * 環境　只用 Canvas 2D 與 DOM，不需要 WebGL。
+ * 無障礙　系統開了「減少動態效果」時不自動播放，停在代表畫面；程式呼叫 play() 仍然會播。
  *
- * Options every piece has
- *   speed       1                       0.1–3                     playback rate
- *   loop        false                   true | false              start again at the end
- *   rest        0.6                     0–4 s                     pause between loops
- *   exit        false                   true | false              play the exit instead of resting on the finished frame
- *   trigger     'visible'               visible | hover | click | manual  what starts it
- *   seed        1                       1–99                      same number, same motion
- *   quality     0                       0–1                       0 = adapt to the device, 1 = always full
+ * 方法　play() pause() replay() seek(秒) set({ 選項 }) destroy()　seek(秒, true) 會立刻畫完才返回
+ * 讀取　time duration playing score failed　rate 可寫　await piece.ready 等到字體與第一格就緒
+ * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change
+ * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
+ * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
+ * 軌道　pen 校對、hand 鉛筆進出、clear 收去筆跡、reflow 重排、drop 補字落位、ink 上墨、light 窗光、pull 抽換校樣
+ * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
+ *
+ * · 標題是真的 DOM 文字，選取複製得到定稿；報讀器只會唸一次定稿。
+ * · 改動三到五處、全句 30 字以內最好看；差異太大時會整行劃掉重寫。
+ * · 手寫字體只用來取骨架，任何楷體、硬筆體都可以換上。
+ * · 紙色設為透明，就能疊在自己的版面上。
+ *
+ * 選項
+ *   before       '靈感來了，題標自然就寫出來。'  文字，最多 120 字         原稿：中文逐字比對，英文逐詞比對
+ *   after        '死線來了，標題就寫得出來。'  文字，最多 120 字         定稿：校對符號由兩句的差異決定
+ *   note         '今晚截稿！'          文字，最多 24 字          藍筆批注：一開始就在紙上的旁注，留空則沒有
+ *   slug         '標題_最終版_真的最終_v7　三校'  文字，最多 60 字          頁眉：印在裁切線外的檔名與校次
+ *   font         字重與字體名稱                                  標題字體
+ *                '900 "Noto Serif TC", "Songti TC", "PMingLiU", serif'
+ *   hand         字重與字體名稱                                  手寫字體：只取骨架，實際筆畫由鉛筆重畫
+ *                '"Iansui", "Klee One", "Kaiti TC", "BiauKai", "DFKai-SB", cursive'
+ *   pencil       '#e3311b'             顏色                      紅筆顏色
+ *   ink          '#121417'             顏色                      油墨顏色
+ *   paper        '#eceff0'             顏色或 'transparent'      紙色：透明時不畫紙與裁切線
+ *   size         1                     0.4–1 ×                   字級：1 = 放到版面容得下的最大
+ *   align        'left'                left | center | right     對齊
+ *   neat         0.62                  0–1                       工整度：0 = 火氣很大的主編，1 = 有耐心的校對
+ *   pressure     0.6                   0–1                       下筆力道：越重，線越粗、紙紋越淺
+ *   showPencil   true                  true | false              顯示鉛筆
+ *   blue         '#2a5fb4'             顏色                      藍筆顏色
+ *
+ * 每件作品都有的選項
+ *   speed        1                     0.1–3 ×                   速度：播放速率，不影響曲線形狀
+ *   loop         false                 true | false              循環：播完後從頭再來
+ *   rest         0.6                   0–4 秒                    循環間隔：每次循環之間停多久
+ *   exit         false                 true | false              含退場：關閉時停在完成畫面，適合標題；開啟時會演完退場
+ *   trigger      'visible'             visible | hover | click | manual  觸發方式
+ *   seed         1                     1–99                      隨機種子：同一個數字永遠得到同一段動作
+ *   quality      0                     0–1                       畫質：0 = 依裝置自動調整，1 = 固定最高
  */
 
 /* ================================================================================= core/params */
@@ -62,6 +83,8 @@ const commonParams = {
   rest: num(0.6, '循環間隔', { min: 0, max: 4, step: 0.1, unit: '秒', hint: '每次循環之間停多久' }),
   exit: flag(false, '含退場', { hint: '關閉時停在完成畫面，適合標題；開啟時會演完退場' }),
   trigger: pick('visible', '觸發方式', { visible: '進入畫面', hover: '滑過', click: '點擊', manual: '手動' }),
+  interactive: flag(true, '可以拖曳', { hidden: true, hint: '關閉後不理會滑鼠和手指' }),
+  keepTake: flag(false, '保留手勢', { hidden: true, hint: '循環時重播剛才的手勢，而不是回到示範' }),
   seed: num(1, '隨機種子', { min: 1, max: 99, step: 1, hint: '同一個數字永遠得到同一段動作' }),
   quality: num(0, '畫質', { min: 0, max: 1, step: 0.05, hidden: true, hint: '0 = 依裝置自動調整，1 = 固定最高' }),
 };
@@ -220,13 +243,12 @@ function at(score, id, t, i = 0) {
 
 /* ================================================================================== core/piece */
 
-/* One requestAnimationFrame for the whole page. It stops when nothing is moving. */
+/* One requestAnimationFrame for every piece made from this file. It stops when nothing is moving. */
 const running = new Set();
 let raf = 0;
 const beat = (now) => {
-  raf = 0;
+  raf = running.size ? requestAnimationFrame(beat) : 0;
   for (const fn of [...running]) fn(now);
-  if (running.size && !raf) raf = requestAnimationFrame(beat);
 };
 const start = (fn) => {
   running.add(fn);
@@ -234,18 +256,34 @@ const start = (fn) => {
 };
 
 const steps = [1, 0.7, 0.48, 0.3, 0.18];
+/** Options that never change a picture: no layout needed. */
+const clockOnly = new Set(['speed', 'loop', 'rest', 'trigger', 'quality', 'interactive', 'keepTake']);
+/** How long autoplay and `ready` wait for web fonts before going on without them. */
+const patience = 2500;
+const within = (ms, ...all) => Promise.race([Promise.all(all), new Promise((r) => setTimeout(r, ms))]);
 
 /** Turn a definition into something you call with an element. */
 function define(def) {
   const defaults = {};
   for (const [k, p] of Object.entries({ ...commonParams, ...def.params })) defaults[k] = p.default;
 
+  /** Drop undefined, turn '500' into 500, and say so when a name is wrong. */
+  const tidy = (o) => {
+    const out = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (v === undefined) continue;
+      if (!(k in defaults)) { console.warn(`overshoot: ${def.id} has no option "${k}". It knows: ${Object.keys(defaults).join(', ')}`); continue; }
+      out[k] = typeof defaults[k] === 'number' ? (Number.isFinite(Number(v)) ? Number(v) : defaults[k]) : v;
+    }
+    return out;
+  };
+
   const create = (target, options = {}) => {
     const el = typeof target === 'string' ? document.querySelector(target) : target;
     if (!el) throw new Error(`overshoot: nothing matches "${target}"`);
 
     let { score: edit, ...given } = options;
-    let opts = { ...defaults, ...clean(given) };
+    let opts = { ...defaults, ...tidy(given) };
 
     /* ---- stage ---- */
     const root = document.createElement('div');
@@ -255,15 +293,20 @@ function define(def) {
     voice.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap;';
     const art = document.createElement('div');
     art.setAttribute('aria-hidden', 'true');
-    art.style.cssText = 'position:absolute;inset:0;';
+    // Text styles of the page around it must not reach what the piece measured for itself.
+    art.style.cssText = 'position:absolute;inset:0;text-transform:none;text-indent:0;letter-spacing:normal;word-spacing:normal;direction:ltr;';
     root.append(voice, art);
+    // Only counts when the container gives no height of its own.
+    root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
     el.append(root);
-    if (el.clientHeight < 2) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const canvases = [];
     const listeners = new Map();
-    const emit = (e) => listeners.get(e)?.forEach((fn) => fn());
+    const emit = (e) => listeners.get(e)?.forEach((fn) => {
+      // A mistake in somebody's callback must not stop the clock.
+      try { fn(); } catch (err) { reportError(err); }
+    });
 
     let width = 0;
     let height = 0;
@@ -277,6 +320,10 @@ function define(def) {
     let playing = false;
     let visible = false;
     let begun = false;
+    let held = false; // paused or seeked on purpose: autoplay keeps its hands off
+    let posing = false; // `time` is the poster frame, not a place to continue from
+    let failed = false;
+    let loaded = false; // the take came from loadTake()
     let dirty = true;
     let dead = false;
     let resting = 0;
@@ -289,7 +336,7 @@ function define(def) {
     const input = new InputTrack();
     const quality = () => opts.quality || (still ? 1 : steps[tier]);
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
-    const length = () => Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd);
+    const length = () => (score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host = {
       root: art,
@@ -310,6 +357,7 @@ function define(def) {
       },
       needFont(spec, sample) {
         const css = fontAt(spec, 64);
+        wanted.add(spec);
         // check() is true when the fonts are loaded or are not web fonts at all.
         let have = true;
         try { have = document.fonts.check(css, sample); } catch { return; }
@@ -319,13 +367,33 @@ function define(def) {
       invalidate: () => wake(),
     };
     const fonts = [];
+    const wanted = new Set();
+    // A stylesheet may bring the font after the piece exists.
+    const lateFont = (e) => {
+      const names = e.fontfaces.map((f) => f.family.replace(/["']/g, ''));
+      if (names.some((n) => [...wanted].some((w) => w.includes(n)))) mark('font');
+    };
+    document.fonts?.addEventListener('loadingdone', lateFont);
 
-    let renderer = def.mount(host);
+    /* The renderer is made when the piece first gets near the screen, or when someone asks for it. */
+    let renderer = null;
+    const mount = () => {
+      try {
+        renderer = def.mount(host);
+      } catch (err) {
+        failed = true;
+        console.warn(`overshoot: ${def.id} cannot run here, showing its text instead.`, err);
+        art.replaceChildren();
+        canvases.length = 0;
+        voice.style.cssText = 'position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:1em;font-size:clamp(20px,6vmin,56px);white-space:pre-wrap;';
+        voice.textContent = def.say(opts);
+      }
+    };
     const remount = () => {
-      renderer.dispose?.();
+      renderer?.dispose?.();
       canvases.length = 0;
       art.replaceChildren();
-      renderer = def.mount(host);
+      mount();
       mark('*');
     };
 
@@ -335,11 +403,12 @@ function define(def) {
       wake();
     }
     function relayout() {
+      if (!renderer && !failed) mount();
       if (!pending.size) return;
       const what = pending;
       pending = new Set();
       score ??= def.score(opts, 1);
-      units = Math.max(1, renderer.layout(what));
+      units = Math.max(1, renderer ? renderer.layout(what) : 1);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) input.touches = def.demo ? def.demo(opts, score) : [];
       voice.textContent = def.say(opts);
@@ -347,6 +416,7 @@ function define(def) {
     }
     function paint(t) {
       relayout();
+      if (!renderer) return;
       const w = Math.max(1, Math.round(width * host.dpr));
       const h = Math.max(1, Math.round(height * host.dpr));
       for (const c of canvases) {
@@ -361,8 +431,6 @@ function define(def) {
 
     /* ---- clock ---- */
     let before = 0;
-    let slow = 0;
-    let quick = 0;
     function frame(now) {
       const gap = before ? now - before : 0;
       before = now;
@@ -378,11 +446,12 @@ function define(def) {
         const end = length();
         if (time >= end) {
           time = end;
-          if (opts.loop && !takeEnd) {
+          if (opts.loop) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
               time = 0;
+              if (takeEnd && !opts.keepTake && !loaded) dropTake();
               emit('loop');
             }
           } else {
@@ -401,11 +470,31 @@ function define(def) {
       }
       if (!playing && !dirty && !pending.size) sleep();
     }
+    /**
+     * Fewer pixels when frames come late. Judged by effect: a browser that caps itself at 30 fps does not
+     * get faster by drawing less, so a step that did not help is taken back and not tried again.
+     */
+    let sum = 0;
+    let count = 0;
+    let prior = 0; // average gap before the last step down
+    let calmRuns = 0;
+    let climbs = 1; // every climb waits longer, so quality does not flicker
+    let capped = 0; // the gap that turned out to be the browser's own pace
     function govern(gap) {
       if (opts.quality || !gap || gap > 250) return;
-      if (gap > 24) { slow++; quick = 0; } else { quick++; if (slow) slow -= 0.25; }
-      if (slow > 14 && tier < steps.length - 1) { tier++; slow = 0; quick = 0; }
-      if (quick > 600 && tier > 0) { tier--; quick = -3000; slow = 0; }
+      sum += gap;
+      if (++count < 24) return;
+      const avg = sum / count;
+      sum = count = 0;
+      if (prior) {
+        if (avg > prior * 0.88) { capped = avg; tier = Math.max(0, tier - 1); }
+        prior = 0;
+        return;
+      }
+      if (capped && avg < capped * 1.25) return;
+      if (avg > 23 && tier < steps.length - 1) { prior = avg; tier++; calmRuns = 0; capped = 0; }
+      else if (avg < 18.5 && tier > 0 && ++calmRuns > 12 * climbs) { tier--; climbs *= 3; calmRuns = 0; }
+      else if (avg >= 18.5) calmRuns = 0;
     }
     const wake = () => {
       dirty = true;
@@ -420,35 +509,53 @@ function define(def) {
     const play = () => {
       if (dead || playing) return;
       begun = true;
-      if (score && time >= length() - 1e-3) { time = 0; resting = 0; }
+      held = false;
+      if (posing || (score && time >= length() - 1e-3)) { time = 0; resting = 0; }
+      posing = false;
       playing = true;
       before = 0;
       if (visible) start(frame);
       emit('play');
     };
     const pause = () => {
+      begun = held = true;
       if (!playing) return;
       playing = false;
       wake();
       emit('pause');
     };
-    const seek = (t) => {
-      begun = true;
+    const seek = (t, at = false) => {
+      begun = held = true;
+      posing = false;
       const was = playing;
       playing = false;
       relayoutIfSized();
       time = Math.max(0, Math.min(score ? length() : t, t));
       resting = 0;
       const now = performance.now();
-      draft = now - lastSeek < 90;
+      draft = !at && now - lastSeek < 90;
       lastSeek = now;
       clearTimeout(refine);
+      if (at && roomy() && !fixed) { still = true; paint(time); }
       if (draft) refine = setTimeout(() => { draft = false; wake(); }, 130);
       wake();
       if (was) emit('pause');
     };
     const relayoutIfSized = () => { if (roomy()) relayout(); };
-    const replay = () => { time = 0; resting = 0; playing = false; play(); };
+    const replay = () => {
+      if (takeEnd && !opts.keepTake && !loaded) dropTake();
+      time = 0;
+      resting = 0;
+      playing = false;
+      play();
+    };
+    const dropTake = () => {
+      takeEnd = 0;
+      loaded = false;
+      pending.add('take'); // brings the demo pass back
+      renderer?.onInput?.(0);
+      wake();
+    };
 
     /* ---- gestures become recordings ---- */
     const off = [];
@@ -456,58 +563,96 @@ function define(def) {
       root.addEventListener(type, fn, o);
       off.push(() => root.removeEventListener(type, fn, o));
     };
-    if (def.interactive) {
-      root.style.touchAction = def.touch ?? 'pan-y';
-      let held = -1;
-      const record = (e, down, over) => {
+    if (def.interactive && opts.interactive) {
+      const touch = def.touch ?? 'pan-y';
+      root.style.touchAction = touch;
+      let finger = -1;
+      let fresh = null; // how things were before this finger began a take
+      let maybe = null; // a touch that may still turn out to be a scroll
+      const spot = (e) => {
         const r = root.getBoundingClientRect();
-        if (!r.width) return;
+        return r.width ? { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height } : null;
+      };
+      const record = (e, down, over) => {
+        const at = spot(e);
+        if (!at || !renderer || !opts.interactive) return;
         const first = !takeEnd;
         if (first) {
           // First contact: the demo pass is kept up to now, the visitor owns the rest.
           if (score) time = Math.min(time, score.hold);
           input.touches = input.touches.filter((q) => q.t < time);
         }
+        loaded = false;
+        resting = 0;
+        posing = false;
         takeEnd = time + (def.settle ?? 2);
         if (first) emit('take');
-        input.record({ t: time + 1e-4, x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, down, over });
+        input.record({ t: time + 1e-4, ...at, down, over });
         renderer.onInput?.(time);
-        if (!playing) { playing = true; before = 0; begun = true; emit('play'); }
+        if (!playing) { playing = true; before = 0; begun = true; held = false; emit('play'); }
         wake();
       };
-      listen('pointerdown', (e) => {
-        if (e.button || held >= 0) return;
-        held = e.pointerId;
-        root.setPointerCapture(e.pointerId);
+      const press = (e) => {
+        maybe = null;
+        finger = e.pointerId;
+        fresh = takeEnd ? null : { playing, time };
+        try { root.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
         record(e, true, true);
+      };
+      const drop = () => { if (maybe) clearTimeout(maybe.timer); maybe = null; };
+      listen('pointerdown', (e) => {
+        const at = spot(e);
+        if (e.button || finger >= 0 || !at || !renderer || (renderer.grab && !renderer.grab(at.x, at.y))) return;
+        if (e.pointerType === 'mouse' || touch === 'none') return press(e);
+        drop();
+        maybe = { e, timer: setTimeout(() => press(e), 160) };
       });
       listen('pointermove', (e) => {
-        if (held === e.pointerId) record(e, true, true);
-        else if (held < 0 && def.interactive === 'hover' && e.pointerType === 'mouse') record(e, false, true);
+        if (maybe && maybe.e.pointerId === e.pointerId) {
+          const dx = Math.abs(e.clientX - maybe.e.clientX);
+          const dy = Math.abs(e.clientY - maybe.e.clientY);
+          if (Math.max(dx, dy) < 5) return;
+          const scrolls = touch === 'pan-y' ? dy > dx : dx > dy;
+          const from = maybe.e;
+          drop();
+          if (!scrolls) press(from);
+        }
+        if (finger === e.pointerId) record(e, true, true);
+        else if (finger < 0 && def.interactive === 'hover' && e.pointerType === 'mouse') record(e, false, true);
       });
-      const up = (e) => {
-        if (held !== e.pointerId) return;
-        held = -1;
+      listen('pointerup', (e) => {
+        if (maybe && maybe.e.pointerId === e.pointerId) { const from = maybe.e; drop(); press(from); } // a tap
+        if (finger !== e.pointerId) return;
+        finger = -1;
         record(e, false, e.pointerType === 'mouse');
-      };
-      listen('pointerup', up);
-      listen('pointercancel', up);
-      if (def.interactive === 'hover') listen('pointerleave', (e) => { if (held < 0 && takeEnd) record(e, false, false); });
+      });
+      listen('pointercancel', (e) => {
+        drop();
+        if (finger !== e.pointerId) return;
+        finger = -1;
+        if (!fresh) return record(e, false, false);
+        // The browser took the finger away to scroll the page: as if it had never touched the piece.
+        dropTake();
+        time = fresh.time;
+        if (!fresh.playing) pause();
+      });
+      off.push(drop);
+      if (def.interactive === 'hover') listen('pointerleave', (e) => { if (finger < 0 && takeEnd && e.pointerType === 'mouse') record(e, false, false); });
     }
-    listen('pointerenter', (e) => { if (opts.trigger === 'hover' && e.pointerType === 'mouse' && !playing) replay(); });
+    listen('pointerenter', (e) => { if (opts.trigger === 'hover' && e.pointerType === 'mouse' && !playing && !reduced.matches) replay(); });
     listen('click', () => { if (opts.trigger === 'click' || (opts.trigger === 'hover' && matchMedia('(hover: none)').matches)) replay(); });
 
     /* ---- the outside world ---- */
     const poster = () => (score ? score.hold : 0) * (def.poster ?? 1);
+    const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
-      if (begun || !visible || !roomy() || opts.trigger === 'manual') return;
+      if (begun || !visible || !roomy()) return;
       relayout();
-      if (reduced.matches) { begun = true; time = poster(); wake(); return; }
-      if (opts.trigger !== 'visible') { time = poster(); wake(); return; }
+      if (reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
-      const go = () => { if (!dead && !playing && time === 0) play(); };
-      if (fonts.length) void Promise.race([Promise.all(fonts), new Promise((r) => setTimeout(r, 2500))]).then(go);
+      const go = () => { if (!dead && !playing && !held && opts.trigger === 'visible' && (posing || time === 0)) play(); };
+      if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
     const sizes = new ResizeObserver(() => {
@@ -521,10 +666,18 @@ function define(def) {
       if (w === width && h === height) return false;
       width = w;
       height = h;
+      if (roomy()) { sized.forEach((fn) => fn()); sized.length = 0; }
       return true;
     }
+    const sized = [];
+    let warned = false;
+    const near = new IntersectionObserver((list) => { if (list[list.length - 1].isIntersecting) { near.disconnect(); void boot(); } }, { rootMargin: '600px' });
     const seen = new IntersectionObserver((list) => {
       visible = list[list.length - 1].isIntersecting;
+      if (visible && !roomy() && !warned) {
+        warned = true;
+        console.warn(`overshoot: ${def.id} has no room (${root.clientWidth}×${root.clientHeight} px). Give its container a width and a height.`, el);
+      }
       if (!visible) return sleep();
       before = 0;
       wake();
@@ -533,22 +686,27 @@ function define(def) {
     measure();
     sizes.observe(root);
     seen.observe(root);
+    near.observe(root);
 
-    const ready = (async () => {
-      while (!dead && !roomy()) await new Promise((r) => setTimeout(r, 30));
+    let booting = null;
+    const boot = () => (booting ??= (async () => {
+      if (!roomy()) await new Promise((r) => sized.push(r));
       if (dead) return;
       relayout();
-      for (let i = 0; i < fonts.length; i++) await fonts[i]; // the list may grow while waiting
+      // The list may grow while waiting: new text can need another slice of the font.
+      const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
+      await within(patience, all());
       if (dead) return;
-      if (!begun && opts.trigger !== 'visible') time = poster();
-      paint(time);
+      if (!begun && (opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!fixed) paint(time);
       emit('ready');
-    })();
+    })());
+    let queue = Promise.resolve();
 
     const piece = {
       el,
       root,
-      get duration() { relayoutIfSized(); return score ? length() : 0; },
+      get duration() { relayoutIfSized(); return length(); },
       get time() { return time; },
       get playing() { return playing; },
       get taken() { return takeEnd > 0; },
@@ -557,38 +715,41 @@ function define(def) {
       get options() { return { ...opts, score: edit }; },
       input,
       get rate() { return rate; },
-      set rate(r) { rate = r; },
+      set rate(r) { rate = Math.max(0, r); },
       play,
       pause,
       replay,
       seek,
-      ready,
+      get ready() { return boot(); },
+      get failed() { return failed; },
       set(next) {
         const { score: s, ...rest } = next;
         if ('score' in next) { edit = s; pending.add('score'); }
-        for (const [k, v] of Object.entries(clean(rest))) {
+        for (const [k, v] of Object.entries(tidy(rest))) {
           if (opts[k] === v) continue;
           opts = { ...opts, [k]: v };
+          if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if ('trigger' in next) wantStart();
         if (!pending.size) return;
         relayoutIfSized();
         pending.size || (dirty = true);
         time = Math.min(time, score ? length() : time);
+        if (posing) time = poster();
         wake();
       },
       clearTake() {
         if (!takeEnd) return;
-        takeEnd = 0;
-        mark('take');
-        renderer.onInput?.(0);
+        dropTake();
         replay();
       },
       loadTake(touches) {
         if (!touches.length) return;
         input.touches = touches.slice();
         takeEnd = input.last + (def.settle ?? 2);
-        renderer.onInput?.(0);
+        loaded = true;
+        renderer?.onInput?.(0);
         emit('take');
         wake();
       },
@@ -613,8 +774,12 @@ function define(def) {
         wake();
         return copy;
       },
-      async capture(o, each) {
-        await ready;
+      capture(o, each) {
+        const run = async () => {
+        await boot();
+        if (dead) return;
+        const hold = el.style.minHeight;
+        el.style.minHeight = `${el.offsetHeight}px`; // the stage leaves the flow for a while
         const css = root.style.cssText;
         const [w, h] = [width, height];
         fixed = { width: o.width, height: o.height, scale: o.scale ?? 1 };
@@ -626,7 +791,7 @@ function define(def) {
         pending.add('size');
         try {
           relayout();
-          for (let i = 0; i < fonts.length; i++) await fonts[i];
+          await within(patience, ...fonts);
           const from = o.from ?? 0;
           const n = Math.max(1, Math.round(((o.to ?? length()) - from) * o.fps));
           for (let i = 0; i < n && !dead; i++) {
@@ -638,11 +803,17 @@ function define(def) {
           fixed = null;
           still = was;
           root.style.cssText = css;
+          el.style.minHeight = hold;
           width = w;
           height = h;
           measure();
           mark('size');
         }
+        };
+        // One at a time: two exports would fight over the same stage.
+        const job = queue.then(run);
+        queue = job.catch(() => {});
+        return job;
       },
       destroy() {
         if (dead) return;
@@ -652,18 +823,16 @@ function define(def) {
         off.forEach((fn) => fn());
         sizes.disconnect();
         seen.disconnect();
+        near.disconnect();
+        document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
-        renderer.dispose?.();
+        renderer?.dispose?.();
         root.remove();
       },
     };
     return piece;
   };
   return Object.assign(create, { def });
-}
-
-function clean(o) {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 }
 
 /* ================================================================================== core/glyph */
@@ -947,14 +1116,18 @@ function redlineMerge(a, list) {
   return out;
 }
 
+/** An editor corrects a sentence, not a chapter: more than this is cut off. */
+const REDLINE_MAX = 120;
+const redlineCrop = (s, max) => (s.length <= max ? s : graphemes(s).slice(0, max).join(''));
+
 const redlineMemo = { key: '', diff: null };
 
 /** Compare two texts the way a copy editor would mark them. */
 function redlineDiff(from, into) {
   const key = `${from}\u0000${into}`;
   if (redlineMemo.diff && redlineMemo.key === key) return redlineMemo.diff;
-  const x = redlineSplit(from);
-  const y = redlineSplit(into);
+  const x = redlineSplit(redlineCrop(from, REDLINE_MAX));
+  const y = redlineSplit(redlineCrop(into, REDLINE_MAX));
   const a = redlineTokens(x.chars, x.gaps);
   const b = redlineTokens(y.chars, y.gaps);
   const list = redlineMerge(a, redlineSwaps(a, b, redlineCompare(a, b)));
@@ -1203,33 +1376,50 @@ function redlineTooth() {
   return { data: redlineToothMap, size: N };
 }
 
+/** Where wax sticks at each amount of pressure (white), and where it piles up (black): the same for every colour. */
+let redlineMoulds = null;
+function redlineMould() {
+  if (redlineMoulds) return redlineMoulds;
+  const { data, size } = redlineTooth();
+  const picture = (tone, alpha) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    const img = ctx.createImageData(size, size);
+    const px = new Uint32Array(img.data.buffer);
+    for (let i = 0; i < px.length; i++) px[i] = (Math.round(255 * alpha(data[i])) << 24) | tone;
+    ctx.putImageData(img, 0, 0);
+    return c;
+  };
+  redlineMoulds = Array.from({ length: REDLINE_LEVELS }, (_, l) => {
+    const cover = 0.1 + (0.88 * l) / (REDLINE_LEVELS - 1);
+    return {
+      lit: picture(0xffffff, (h) => 0.94 * clamp((cover - h) / 0.2 + 0.5)), // 1 on the peaks, 0 in the valleys
+      deep: picture(0, (h) => 0.12 * clamp((cover - h) * 1.4)), // a little darker and glossier
+    };
+  });
+  return redlineMoulds;
+}
+
 /** A coloured pencil: one tooth texture per amount of pressure, fixed to the paper. */
 class RedlineWax {
   color;
-  tiles = [];
+  tiles;
   fills = new WeakMap();
   constructor(color) {
     this.color = color;
-    const { data, size } = redlineTooth();
-    const [r, g, b] = rgba(color).map((v) => Math.round(v * 255));
-    for (let l = 0; l < REDLINE_LEVELS; l++) {
-      const cover = 0.1 + (0.88 * l) / (REDLINE_LEVELS - 1);
+    this.tiles = redlineMould().map(({ lit, deep }) => {
       const c = document.createElement('canvas');
-      c.width = c.height = size;
+      c.width = c.height = lit.width;
       const ctx = c.getContext('2d', { willReadFrequently: true }); // kept in main memory: used by CPU and GPU canvases
-      const img = ctx.createImageData(size, size);
-      for (let i = 0; i < data.length; i++) {
-        const lit = clamp((cover - data[i]) / 0.2 + 0.5); // 1 on the peaks, 0 in the valleys
-        // Where wax piles up it is a little darker and glossier.
-        const deep = 1 - 0.12 * clamp((cover - data[i]) * 1.4);
-        img.data[i * 4] = r * deep;
-        img.data[i * 4 + 1] = g * deep;
-        img.data[i * 4 + 2] = b * deep;
-        img.data[i * 4 + 3] = 255 * lit * 0.94;
-      }
-      ctx.putImageData(img, 0, 0);
-      this.tiles.push(c);
-    }
+      ctx.drawImage(lit, 0, 0);
+      ctx.globalCompositeOperation = 'source-in';
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.drawImage(deep, 0, 0);
+      return c;
+    });
   }
   /** Tooth size in px per texel; the pattern stays put on the paper whatever the stroke does. */
   patterns(ctx, grain) {
@@ -1824,18 +2014,28 @@ const redlineForget = () => redlineGlyphs.clear();
 
 /* ======================================================================== pieces/redline/marks */
 
-/** With only a thing or two to fix, an editor rings the word first and thinks about it. */
-const redlineDoubts = (d, e) => e.kind === 'replace' && d.edits.length <= 2 && e.b1 - e.b0 <= (isCjk(d.before[e.b0]) ? 4 : 11) && !redlineIsPunct(d.before[e.b0]);
+const REDLINE_ANGRY = 0.35; // below this the editor crosses things out more than once
 
-/** Seconds an editor needs for a correction: judged from the text alone, so the score can be written first. */
-function redlineEffort(d, e) {
-  let write = 0;
-  for (const ch of d.after.slice(e.a0, e.a1)) write += redlineIsPunct(ch) ? 0.16 : isCjk(ch) ? 0.49 : 0.18;
-  const cross = 0.24 + Math.min(0.95, (e.b1 - e.b0) * 0.05);
-  if (e.kind === 'swap') return 0.52 + (e.c0 - e.b1 > 0 ? 0.35 : 0);
-  if (e.kind === 'delete') return cross + 0.12;
-  return (e.kind === 'replace' ? cross + 0.12 : 0.24) + (redlineDoubts(d, e) ? 0.75 : 0) + write;
+/** How long an editor needs: judged from the text alone, so the score can be written first. */
+function redlinePace(d, neat) {
+  const mark = d.edits.map((e) => {
+    if (e.kind === 'swap') return e.c0 > e.b1 ? 1.05 : 0.6;
+    if (e.kind === 'insert') return 0.26;
+    return Math.min(2.4, neat < REDLINE_ANGRY ? 0.34 + (e.b1 - e.b0) * 0.072 : 0.34 + (e.b1 - e.b0) * 0.055);
+  });
+  const write = d.edits.map((e) => (e.kind === 'swap' ? 0 : d.after.slice(e.a0, e.a1).reduce((t, ch) => t + (redlineIsPunct(ch) ? 0.16 : isCjk(ch) ? 0.46 : 0.18), e.a1 > e.a0 ? 0.08 : 0)));
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  const m = sum(mark), w = sum(write);
+  // A long rewrite is written faster, though never crossed out faster than an arm can swing;
+  // with a single small thing to fix, the editor takes the time to do it well.
+  const slow = m + w > 0 && m + w < 1.7 ? Math.min(1.9, 1.7 / (m + w)) : 1;
+  const rush = w > 0 ? clamp((4.4 - m) / w, 0.3, 1) : 1;
+  return { mark: mark.map((v) => v * slow), write: write.map((v) => v * slow * rush) };
 }
+
+/** What may not begin a line, or a piece of a handwritten line. */
+const REDLINE_NOT_FIRST = /^[、。，．・：；？！）〕］｝〉》」』】’”…‥—～ー々!),.:;?\]}%]$/;
+const REDLINE_DOT = /^[，、。．；：]$/;
 
 /** Put a mark's strokes on one clock, 0..1. */
 function redlineSeal(strokes) {
@@ -1864,6 +2064,13 @@ function redlineWrite(chars, spaced, x, y, size, hand, font, first = 0) {
     const by = y + J(4) * size * (0.02 + 0.07 * loose);
     const cos = Math.cos(turn), sin = Math.sin(turn);
     const mid = wide ? 0.38 : 0.25;
+    // Small marks get lost beside big characters: a hand makes them larger, and sets them mid-cell as in Taiwan.
+    let dot = null;
+    if (REDLINE_DOT.test(ch) && g.strokes.length) {
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (const q of g.strokes) for (let i = 0; i < q.length; i += 3) { x0 = Math.min(x0, q[i]); x1 = Math.max(x1, q[i]); y0 = Math.min(y0, q[i + 1]); y1 = Math.max(y1, q[i + 1]); }
+      dot = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, k: clamp(0.34 / Math.max(0.05, x1 - x0, y1 - y0), 1, 2.4) };
+    }
     let last = null;
     g.strokes.forEach((q, n) => {
       const pts = [];
@@ -1877,8 +2084,9 @@ function redlineWrite(chars, spaced, x, y, size, hand, font, first = 0) {
         const u = i / Math.max(1, count - 1);
         // Straight strokes bow a little, and run slightly past where the font would stop.
         const arc = Math.sin(Math.PI * u) * bow;
-        const gx = ax + (q[i * 3] - ax) * grow + ox - ((bnd - ay) / l) * arc;
-        const gy = ay + (q[i * 3 + 1] - ay) * grow + oy + ((bx - ax) / l) * arc;
+        let gx = ax + (q[i * 3] - ax) * grow + ox - ((bnd - ay) / l) * arc;
+        let gy = ay + (q[i * 3 + 1] - ay) * grow + oy + ((bx - ax) / l) * arc;
+        if (dot) { gx = g.w / 2 + (gx - dot.x) * dot.k; gy = -0.3 + (gy - dot.y) * dot.k; }
         const lx = (gx - g.w / 2 - (gy + mid) * lean) * s, ly = (gy + mid) * s;
         pts.push(pen + (g.w * s) / 2 + lx * cos - ly * sin, by - mid * s + lx * sin + ly * cos, 0.72 + 0.28 * q[i * 3 + 2]);
       }
@@ -1918,7 +2126,7 @@ function redlineSpans(block, from, to, sp) {
 function redlineMarks(d, block, sp) {
   const { S, hand } = sp;
   const loose = 1 - hand.neat;
-  const angry = hand.neat < 0.35;
+  const angry = hand.neat < REDLINE_ANGRY;
   const marks = d.edits.map(() => ({ strokes: [], notes: [] }));
   const slips = [];
   const anchors = new Map();
@@ -1939,15 +2147,20 @@ function redlineMarks(d, block, sp) {
       anchors.set(k, at);
       spans = [{ line: at.line, x0: at.x, x1: at.x, y: at.y, wide: at.wide }];
     } else spans = redlineSpans(block, e.b0, e.b1, sp);
-    // A rewrite of several lines is written above each of them, in proportion.
-    const total = spans.reduce((s, q) => s + q.x1 - q.x0, 0);
+    // A rewrite too long for one line goes above as many of the crossed-out lines as it needs, in proportion.
     const whole = redlineWidth(chars, spaced, size, sp.handFont);
     const widest = spans.reduce((a, b) => (b.x1 - b.x0 > a.x1 - a.x0 ? b : a));
-    const use = spans.length > 1 && whole > (sp.right - sp.left) * 0.6 ? spans : [widest];
+    const lines = Math.min(spans.length, Math.ceil(whole / ((sp.right - sp.left) * 0.85)));
+    const use = lines > 1 ? spans.slice(0, lines) : [widest];
+    const total = use.reduce((s, q) => s + q.x1 - q.x0, 0);
     let from = 0;
     use.forEach((q, n) => {
       let to = n === use.length - 1 ? chars.length : Math.round(((from / chars.length) + (q.x1 - q.x0) / total) * chars.length);
-      while (to < chars.length && to > from && !isCjk(chars[to]) && !spaced[to]) to++;
+      if (to < chars.length) {
+        // Best right after a comma; never inside a word, never with a comma at the front.
+        for (const k of [0, 1, -1, 2, -2]) if (to + k > from && to + k <= chars.length && redlineIsPunct(chars[to + k - 1])) { to += k; break; }
+        while (to < chars.length && to > from && ((!isCjk(chars[to]) && !spaced[to]) || REDLINE_NOT_FIRST.test(chars[to]))) to++;
+      }
       if (to <= from) return;
       const part = chars.slice(from, to), gaps = spaced.slice(from, to);
       slips.push({ edit: k, line: q.line, chars: part, spaced: gaps, first: e.a0 + from, at: (q.x0 + q.x1) / 2, y: d.before.length ? q.y - S * (q.wide ? 1.0 : 0.86) : q.y, w: redlineWidth(part, gaps, size, sp.handFont), x: 0, size, ring });
@@ -1975,8 +2188,6 @@ function redlineMarks(d, block, sp) {
 
     if (e.kind === 'delete' || e.kind === 'replace') {
       const spans = redlineSpans(block, e.b0, e.b1, sp);
-      const doubt = spans.length === 1 && redlineDoubts(d, e);
-      if (doubt) { const q = spans[0]; pull(redlineRing((q.x0 + q.x1) / 2, q.y - S * (q.wide ? 0.37 : 0.27), (q.x1 - q.x0) / 2 + S * 0.12, S * (q.wide ? 0.6 : 0.52), loose, tool.seed), { flick: 0.8, weight: 0.62, haste: 1.1 }); }
       spans.forEach((q, n) => {
         const y = q.y - S * (q.wide ? 0.37 : 0.25);
         const l = q.x0 - S * 0.07 + J(1 + n, S * 0.05), r = q.x1 + S * 0.05 + J(5 + n, S * 0.05);
@@ -1984,16 +2195,21 @@ function redlineMarks(d, block, sp) {
         const m = (l + r) / 2;
         const w = r - l;
         if (angry) {
-          // Back and forth without lifting.
-          const turns = w > S * 2.6 ? 2 : 3;
-          const tall = S * (q.wide ? 0.2 : 0.14);
-          const pts = [l, y + tall * 0.9];
-          for (let i = 0; i < turns; i++) {
-            const v = (i / turns) * 1.5 - 0.75;
-            pts.push(m + J(20 + i, w * 0.1), y + tall * (0.2 - v) * 0.6 + J(24 + i, S * 0.05), r + J(28 + i, S * 0.1), y - tall * (0.9 - i * 0.5) + J(30 + i, S * 0.05), m + J(34 + i, w * 0.12), y + tall * v * 0.5 + J(38 + i, S * 0.05), l + J(40 + i, S * 0.1), y + tall * (0.1 + i * 0.55) + J(44 + i, S * 0.05));
+          // Back and forth without lifting: every pass takes its own way, so the type still shows between them.
+          const passes = w > S * 4 ? 3 : w > S * 1.6 ? 4 : 5;
+          const tall = S * (q.wide ? 0.3 : 0.2);
+          const swing = [0.7, -0.75, 0.25, -1.15, 1.05, -0.2];
+          const pts = [];
+          for (let i = 0; i <= passes; i++) {
+            const right = i % 2 === 1;
+            const v = y + tall * (swing[i] + J(24 + i, 0.45));
+            pts.push((right ? r : l) + (right ? 1 : -1) * S * (0.03 + 0.24 * Math.abs(J(28 + i))), v);
+            if (i < passes) {
+              const next = y + tall * swing[i + 1];
+              pts.push(m + (right ? 1 : -1) * w * (0.1 + J(20 + i, 0.12)), mix(v, next, 0.4) + J(34 + i, S * 0.1));
+            }
           }
-          pts.push(r + S * 0.16, y + tilt * 2);
-          pull(pts, { flick: 0.9, haste: 1.7, gap: doubt ? 0.3 : 0.08 }, 0.8);
+          pull(pts, { flick: 0.9, weight: 0.86, gap: 0.08 }, 0.66);
           return;
         }
         const pts = [l, y + J(12, S * 0.03) - tilt, l + w * 0.3, y + S * 0.018 + J(13, S * 0.02), m + w * 0.12, y - S * 0.012 + tilt * 0.4, r, y + tilt];
@@ -2001,7 +2217,7 @@ function redlineMarks(d, block, sp) {
           // The dele: the line runs on into a loop, "take this out".
           pts.push(r + S * 0.13, y + tilt - S * 0.09, r + S * 0.17, y + tilt - S * 0.26, r + S * 0.07, y + tilt - S * 0.33, r + S * 0.0, y + tilt - S * 0.22, r + S * 0.06, y + tilt - S * 0.06, r + S * 0.24, y + tilt + S * 0.07);
         }
-        pull(pts, { flick: 0.85, gap: doubt ? 0.34 : 0.1, haste: 1.15 });
+        pull(pts, { flick: 0.85, gap: 0.1, haste: 1.15 });
       });
     }
 
@@ -2055,9 +2271,10 @@ function redlineMarks(d, block, sp) {
       }
     }
 
+    const crossed = out.length;
     for (const s of slips) {
       if (s.edit !== k) continue;
-      const r = redlineWrite(s.chars, s.spaced, s.x, s.y, s.size, { ...tool, width: hand.width * 0.62 * clamp(s.size / (S * 0.66), 0.45, 1) }, sp.handFont, s.first);
+      const r = redlineWrite(s.chars, s.spaced, s.x, s.y, s.size, { ...tool, width: Math.max(1.5, hand.width * 0.62 * clamp(s.size / (S * 0.66), 0.45, 1)) }, sp.handFont, s.first);
       if (r.strokes.length && out.length) r.strokes[0].gap = 0.16; // the pencil comes up, the hand moves over
       const base = marks[k].notes.length;
       for (const q of r.strokes) q.glyph += base;
@@ -2065,6 +2282,13 @@ function redlineMarks(d, block, sp) {
       marks[k].notes.push(...r.notes);
       if (s.ring) pull(redlineRing(s.x + s.w / 2, s.y - s.size * 0.3, s.w * 0.5, s.size * 0.42, loose, tool.seed), { flick: 0.6, gap: 0.07, haste: 1.3 });
     }
+    // Crossing out and writing each get the time the score has set aside for them.
+    const fill = (list, seconds) => {
+      const own = list.reduce((t, q) => t + q.dur + q.gap, 0);
+      for (const q of list) { q.dur *= seconds / own; q.gap *= seconds / own; }
+    };
+    fill(out.slice(0, crossed), sp.pace.mark[k]);
+    fill(out.slice(crossed), sp.pace.write[k]);
     redlineSeal(out);
   });
   return marks;
@@ -2096,7 +2320,6 @@ function redlineTick(x, y, size, hand) {
  * Line breaks a typesetter would choose: never inside a word if it can be helped, gladly after a
  * comma, no lonely last letter, and closing punctuation may hang a little into the margin.
  */
-const REDLINE_NOT_FIRST = /^[、。，．・：；？！）〕］｝〉》」』】’”…‥—～ー々!),.:;?\]}%]$/;
 const REDLINE_NOT_LAST = /^[（〔［｛〈《「『【‘“(\[{$]$/;
 const REDLINE_HANG = 0.42; // share of a closing mark's em that may stick out
 
@@ -2152,8 +2375,8 @@ function redlineBreak(source, font, room) {
   return { text: out.join('\n'), cost, lines };
 }
 
-/** Set two versions of a text in one size, as large as they fit but not at the price of ugly breaks. */
-function redlineSetting(texts, o) {
+/** One size for all these texts, as large as they fit but not at the price of ugly breaks. */
+function redlineSize(texts, o) {
   const { font, leading, width, height } = o;
   const fit = Math.min(...texts.map((s) => fitText(s || '　', { font, leading }, { width, height, max: o.max }).size));
   let size = fit;
@@ -2166,9 +2389,22 @@ function redlineSetting(texts, o) {
     const worth = k * 4.2 - tries.reduce((a, q) => a + q.cost - q.lines, 0);
     if (worth > top) { top = worth; size = s; set = tries; }
   }
-  size = Math.max(6, size * clamp(o.scale, 0.1, 1));
-  const blocks = set.map(({ text }) => {
-    const b = layoutText(text, { font, size, leading, align: 'left' });
+  return { size, set: set.map((q) => q.text) };
+}
+
+/**
+ * Set the two versions. They share a size, so that a small correction leaves the page as it was; a sentence
+ * that came out much shorter is set again in a larger one, as a typesetter would to fill the sheet.
+ */
+function redlineSetting(before, after, o) {
+  const { font, leading, width } = o;
+  const both = redlineSize([before, after], o);
+  const own = redlineSize([after], { ...o, max: Math.min(o.max, both.size * 1.6) });
+  const large = after.trim() !== '' && own.size > both.size * 1.16;
+  const scale = clamp(o.scale, 0.1, 1);
+  const sizes = [both.size, large ? own.size : both.size].map((v) => Math.max(6, v * scale));
+  const blocks = [both.set[0], large ? own.set[0] : both.set[1]].map((text, k) => {
+    const b = layoutText(text, { font, size: sizes[k], leading, align: 'left' });
     for (const l of b.lines) {
       const end = b.glyphs[l.to - 1];
       const w = l.w - (end && end.cjk && redlineIsPunct(end.ch) ? REDLINE_HANG * end.w : 0);
@@ -2178,7 +2414,14 @@ function redlineSetting(texts, o) {
     }
     return b;
   });
-  return { size, blocks };
+  // Each version stands in the middle of the sheet by itself: a sentence that got shorter does not stay up at the top.
+  const tall = Math.max(...blocks.map((b) => b.height));
+  for (const b of blocks) {
+    const down = (tall - b.height) / 2;
+    for (const l of b.lines) l.y += down;
+    for (const g of b.glyphs) g.y += down;
+  }
+  return blocks;
 }
 
 /* ======================================================================= pieces/redline/pencil */
@@ -2196,7 +2439,7 @@ const redlineTone = (css, k) => {
 
 function redlinePencil(red, blue, thick, dpr) {
   const wide = thick;
-  const long = thick * 21;
+  const long = thick * 25;
   const pad = thick * 0.5;
   const make = (h) => {
     const c = document.createElement('canvas');
@@ -2261,7 +2504,7 @@ function redlinePencil(red, blue, thick, dpr) {
     ctx.fillStyle = 'rgba(255,255,255,.2)';
     ctx.fillRect(from + wide * 0.1, -r * 0.5, to - from - wide * 0.1, r * 0.05);
   };
-  const joint = long * 0.56;
+  const joint = long * 0.5;
   barrel(cone * 0.94, joint, redlineTone(red, -0.12), true);
   barrel(joint, long, redlineTone(blue, -0.18), false);
   ctx.fillStyle = '#d9b667';
@@ -2321,10 +2564,10 @@ function redlinePencil(red, blue, thick, dpr) {
  * The headline is live DOM text with real <del> and <ins>; the pencil is drawn on a canvas above it.
  */
 const params = {
-  before: text('靈感來了，題標自然就寫出來。', '原稿', { multiline: true, hint: '中文逐字比對，英文逐詞比對' }),
-  after: text('死線來了，標題就寫得出來。', '定稿', { multiline: true, hint: '校對符號由兩句的差異決定' }),
-  note: text('今晚截稿！', '藍筆批注', { hint: '一開始就在紙上的旁注，留空則沒有' }),
-  slug: text('標題_最終版_真的最終_v7　三校', '頁眉', { hint: '印在裁切線外的檔名與校次' }),
+  before: text('靈感來了，題標自然就寫出來。', '原稿', { multiline: true, max: REDLINE_MAX, hint: '中文逐字比對，英文逐詞比對' }),
+  after: text('死線來了，標題就寫得出來。', '定稿', { multiline: true, max: REDLINE_MAX, hint: '校對符號由兩句的差異決定' }),
+  note: text('今晚截稿！', '藍筆批注', { max: 24, hint: '一開始就在紙上的旁注，留空則沒有' }),
+  slug: text('標題_最終版_真的最終_v7　三校', '頁眉', { max: 60, hint: '印在裁切線外的檔名與校次' }),
   font: font('900 "Noto Serif TC", "Songti TC", "PMingLiU", serif', '標題字體'),
   hand: font('"Iansui", "Klee One", "Kaiti TC", "BiauKai", "DFKai-SB", cursive', '手寫字體', { hint: '只取骨架，實際筆畫由鉛筆重畫' }),
   pencil: color('#e3311b', '紅筆顏色'),
@@ -2342,13 +2585,18 @@ const REDLINE_LEADING = 1.74; // room between lines for a hand to write in
 
 const REDLINE_PIVOT = [0.2, 1.3]; // the leaving sheet turns round this point, as a share of the stage
 
+// Not `all: initial`: browsers write that out as four hundred properties on every letter.
+const REDLINE_PLAIN = 'display:inline;position:static;float:none;margin:0;padding:0;border:0;min-width:0;max-width:none;min-height:0;max-height:none;box-sizing:content-box;background:none;box-shadow:none;opacity:1;filter:none;transition:none;animation:none;'
+  + 'font:inherit;color:inherit;white-space:inherit;letter-spacing:inherit;word-spacing:inherit;text-transform:inherit;text-indent:0;text-align:left;text-decoration:none;vertical-align:baseline;';
+
+const REDLINE_SPARE = 0.14; // the leaving sheet is larger than the stage by this much on every side
+
 /** Timing. Each correction takes as long as its handwriting needs; everything after follows from that. */
 function score(o, n) {
   const d = redlineDiff(o.before, o.after);
   const E = d.edits.length;
-  const effort = d.edits.map((e) => redlineEffort(d, e));
-  const sum = effort.reduce((a, b) => a + b, 0);
-  const haste = sum > 5 ? 5 / sum : 1; // long rewrites are written faster, not longer
+  const pace = redlinePace(d, o.neat);
+  const crowd = Math.min(1, 6 / Math.max(1, E)); // many corrections: shorter ways between them
   const pen = [];
   let t = E ? 0.8 : 1.5;
   let thought = false;
@@ -2356,15 +2604,15 @@ function score(o, n) {
     if (k) {
       const writes = e.kind === 'insert' && !thought && k > 1; // stops to think, once
       thought ||= writes;
-      t += (writes ? 0.54 : 0.31) * Math.max(0.5, haste);
+      t += (writes ? 0.54 : 0.31) * Math.max(0.4, crowd);
     }
-    pen.push({ t, v: k, e: 'linear' }, { t: (t += effort[k] * haste), v: k + 1, e: 'hold' });
+    pen.push({ t, v: k, e: 'linear' }, { t: (t += pace.mark[k] + pace.write[k]), v: k + 1, e: 'hold' });
   });
   const done = t;
-  const gone = E ? Math.max(done, 2.7) + 0.35 : 0; // a single quick correction stays up long enough to be seen
-  const tick = E ? gone + 0.95 : t;
+  const gone = E ? Math.max(done, 2.5) + 0.32 : 0; // a single quick correction stays up long enough to be seen
+  const tick = E ? gone + 0.9 : t;
   pen.push({ t: tick, v: E, e: 'linear' }, { t: tick + 0.34, v: E + 1 });
-  const hold = tick + 0.34 + 1.4;
+  const hold = tick + 0.34 + 1.3;
   const drops = Math.max(1, d.edits.reduce((s, e) => s + (e.kind === 'swap' ? 0 : e.a1 - e.a0), 0));
   const rush = Math.min(1, 9 / Math.max(1, n)); // long sentences share the same second
   const fall = Math.min(0.07, 0.5 / drops);
@@ -2401,12 +2649,18 @@ const redlineEase = (p) => { const q = clamp(p); return q * q * q * (q * (q * 6 
 
 function mount(host) {
   const fill = { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%' };
-  const make = (style, tag = 'div') => { const e = document.createElement(tag); Object.assign(e.style, style); return e; };
+  // Rules the page has for p, span, del, ins or canvas must not reach this type: everything starts from zero.
+  const make = (style, tag = 'div') => {
+    const e = document.createElement(tag);
+    e.style.cssText = REDLINE_PLAIN;
+    Object.assign(e.style, style);
+    return e;
+  };
 
   // Two sheets: the one being corrected, and the next proof waiting underneath.
   const sheet = () => {
     const el = make({ ...fill, transformOrigin: `${REDLINE_PIVOT[0] * 100}% ${REDLINE_PIVOT[1] * 100}%` });
-    const stock = make({ position: 'absolute', inset: '-14%' });
+    const stock = make({ position: 'absolute', inset: `${-REDLINE_SPARE * 100}%` });
     const print = make({ ...fill, display: 'block', pointerEvents: 'none' }, 'canvas');
     const line = make({ position: 'absolute', left: '0', top: '0', margin: '0', padding: '0', whiteSpace: 'pre', width: 'max-content' }, 'p');
     el.append(stock, print, line);
@@ -2424,10 +2678,17 @@ function mount(host) {
   under.line.setAttribute('aria-hidden', 'true');
   under.line.style.userSelect = 'none';
 
+  for (const c of [waxLayer, toolLayer]) c.style.maxWidth = c.style.maxHeight = 'none';
+
   const wctx = waxLayer.getContext('2d');
   const tctx = toolLayer.getContext('2d');
   const dry = document.createElement('canvas'); // strokes that are finished and lie still
   const dctx = dry.getContext('2d');
+  const mist = document.createElement('canvas'); // where one colour of a blurred picture is added up
+  const mctx = mist.getContext('2d');
+  let note = null;
+  let tickArt = null;
+  let printed = ''; // what is on the upper sheet right now: everything, or bare paper while its print is a blur
   let dried = 0;
   let dryKey = '';
 
@@ -2435,6 +2696,10 @@ function mount(host) {
   let A;
   let B;
   let S = 60;
+  let grown = 1; // size of the corrected version, relative to S
+  let seats = [];
+  let margin = 18;
+  let sheetDpr = 1; // both sheets are printed at this resolution, whatever the quality while playing
   let ox = 0;
   let oy = 0;
   let base = 0; // baseline inside a letter's box
@@ -2478,7 +2743,7 @@ function mount(host) {
     let written = 0;
     const put = (into, b, a, edit) => {
       const g = b >= 0 ? B.glyphs[b] : A.glyphs[a];
-      const el = letter(g.ch, g.w, height, g.cjk);
+      const el = letter(g.ch, b >= 0 ? g.w : seats[a].w, height, g.cjk);
       into.append(el);
       types.push({ el, b, a, edit, rank: b < 0 ? written++ : 0, ch: g.ch, wide: g.cjk, pass: 0, last: '' });
     };
@@ -2492,12 +2757,12 @@ function mount(host) {
       d.edits.forEach((e, q) => {
         if (e.a0 !== a || e.kind === 'swap') return;
         if (e.b1 > e.b0) {
-          const del = make({ textDecoration: 'none' }, 'del');
+          const del = make({}, 'del');
           for (let b = e.b0; b < e.b1; b++) put(del, b, -1, q);
           top.line.append(del);
         }
         if (e.a1 > e.a0) {
-          const ins = make({ textDecoration: 'none' }, 'ins');
+          const ins = make({}, 'ins');
           for (let i = e.a0; i < e.a1; i++) { if (i && d.spaced[i]) space(ins); put(ins, -1, i, q); }
           top.line.append(ins);
           end = e.a1;
@@ -2508,8 +2773,8 @@ function mount(host) {
     }
     let moved = 0;
     for (const q of types.filter((v) => v.a >= 0 && v.b >= 0).sort((p, r) => p.a - r.a)) {
-      const p = B.glyphs[q.b], r = A.glyphs[q.a];
-      q.rank = Math.hypot(p.x - r.x, p.y - r.y) > 0.5 || moved ? moved++ : 0;
+      const p = B.glyphs[q.b], r = seats[q.a];
+      q.rank = grown !== 1 || Math.hypot(p.x - r.x, p.y - r.y) > 0.5 || moved ? moved++ : 0;
       d.edits.forEach((e, k) => { if (e.kind === 'swap') { if (q.b >= e.b0 && q.b < e.b1) { q.pass = -1; q.edit = k; } else if (q.b >= e.c0 && q.b < e.c1) { q.pass = 1; q.edit = k; } } });
     }
     for (const g of B.glyphs) {
@@ -2519,79 +2784,111 @@ function mount(host) {
     }
   }
 
-  /** The printed parts of a proof: crop marks, registration targets, slug line, and yesterday's blue note. */
-  function printSheet(margin, tail) {
+  /** Draw something into a canvas just big enough for it. Coordinates are those of the stage. */
+  function sprite(x, y, w, h, paint) {
+    const art = document.createElement('canvas');
+    const k = host.dpr;
+    art.width = Math.max(1, Math.ceil(w * k));
+    art.height = Math.max(1, Math.ceil(h * k));
+    const ctx = art.getContext('2d', { willReadFrequently: true });
+    ctx.setTransform(k, 0, 0, k, -x * k, -y * k);
+    paint(ctx);
+    return { art, x, y, w: art.width / k, h: art.height / k };
+  }
+
+  /** The printed parts of a proof, in one ink: crop marks, registration targets, density wedge, slug line. */
+  function printMarks(ctx, ink) {
     const { width: W, height: H, opts: o } = host;
-    const dpr = host.dpr;
-    const c = top.print;
-    c.width = Math.max(1, Math.round(W * dpr));
-    c.height = Math.max(1, Math.round(H * dpr));
-    // Drawn once and then left alone: no need for the GPU, and hairlines come out the same every time.
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.scale(dpr, dpr);
+    if (bare()) return;
     const m = margin;
-    const inkAt = (a) => `rgba(${rgbInk},${a})`;
-    if (!bare()) {
-      ctx.lineWidth = Math.max(0.6, S * 0.006);
-      ctx.strokeStyle = inkAt(0.55);
-      const reach = m * 0.52, gap = m * 0.2;
-      for (const [x, y, sx, sy] of [[m, m, -1, -1], [W - m, m, 1, -1], [m, H - m, -1, 1], [W - m, H - m, 1, 1]]) {
-        ctx.beginPath();
-        ctx.moveTo(x + sx * gap, y);
-        ctx.lineTo(x + sx * (gap + reach), y);
-        ctx.moveTo(x, y + sy * gap);
-        ctx.lineTo(x, y + sy * (gap + reach));
-        ctx.stroke();
-      }
-      const r = m * 0.17;
-      const mx = m * 0.5;
-      for (const [x, y] of [[W / 2, H - mx], [mx, H / 2], [W - mx, H / 2]]) {
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, 7);
-        ctx.moveTo(x - r * 1.9, y);
-        ctx.lineTo(x + r * 1.9, y);
-        ctx.moveTo(x, y - r * 1.9);
-        ctx.lineTo(x, y + r * 1.9);
-        ctx.stroke();
-      }
-      // A short density wedge, as printed on every sheet for checking the press.
-      const q = m * 0.2;
-      for (let i = 0; i < 5; i++) { ctx.fillStyle = inkAt(1 - i * 0.2); ctx.fillRect(W - m - q * (5 - i), H - mx - q / 2, q, q); }
-      const plain = o.font.replace(/^((?:(?:normal|italic|oblique|bold|[1-9]\d\d)\s+)*)/, '');
-      let px = clamp(m * 0.235, 9, 40);
-      ctx.fillStyle = inkAt(0.72);
-      ctx.textBaseline = 'middle';
-      ctx.font = fontAt(`600 ${plain}`, px);
-      const wide = ctx.measureText(o.slug).width;
-      const room = W - m * 2.6;
-      if (wide > room) { px *= room / wide; ctx.font = fontAt(`600 ${plain}`, px); }
-      ctx.fillText(o.slug, m * 1.3, mx);
+    ctx.lineWidth = Math.max(0.6, S * 0.006);
+    ctx.strokeStyle = ctx.fillStyle = ink;
+    ctx.globalAlpha = 0.55;
+    const reach = m * 0.52, gap = m * 0.2;
+    for (const [x, y, sx, sy] of [[m, m, -1, -1], [W - m, m, 1, -1], [m, H - m, -1, 1], [W - m, H - m, 1, 1]]) {
+      ctx.beginPath();
+      ctx.moveTo(x + sx * gap, y);
+      ctx.lineTo(x + sx * (gap + reach), y);
+      ctx.moveTo(x, y + sy * gap);
+      ctx.lineTo(x, y + sy * (gap + reach));
+      ctx.stroke();
     }
-    if (o.note) {
-      // Someone from production was here first.
-      const size = clamp(S * 0.4, 14, Math.max(14, Math.min(W, H) * 0.085));
-      const chars = Array.from(new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' }).segment(o.note), (q) => q.segment);
-      const solid = chars.filter((q) => q.trim());
-      const spaced = solid.map(() => false);
-      let k = 0;
-      chars.forEach((q, i) => { if (q.trim()) { spaced[k] = i > 0 && !chars[i - 1].trim(); k++; } });
-      const hand = { width: size * 0.085, pressure: 0.55, neat: 0.5, seed: o.seed + 40 };
-      const w = redlineWrite(solid, spaced, 0, 0, size, hand, o.hand).width;
-      const x = tail.left ? W - tail.x : Math.max(margin + size * 0.6, tail.x - w);
-      const r = redlineWrite(solid, spaced, x, tail.y, size, hand, o.hand);
-      ctx.save();
+    const r = m * 0.17;
+    const mx = m * 0.5;
+    for (const [x, y] of [[W / 2, H - mx], [mx, H / 2], [W - mx, H / 2]]) {
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, 7);
+      ctx.moveTo(x - r * 1.9, y);
+      ctx.lineTo(x + r * 1.9, y);
+      ctx.moveTo(x, y - r * 1.9);
+      ctx.lineTo(x, y + r * 1.9);
+      ctx.stroke();
+    }
+    // A short density wedge, as printed on every sheet for checking the press.
+    const q = m * 0.2;
+    for (let i = 0; i < 5; i++) { ctx.globalAlpha = 1 - i * 0.2; ctx.fillRect(W - m - q * (5 - i), H - mx - q / 2, q, q); }
+    const plain = o.font.replace(/^((?:(?:normal|italic|oblique|bold|[1-9]\d\d)\s+)*)/, '');
+    const slug = redlineCrop(o.slug, 60);
+    let px = clamp(m * 0.235, 9, 40);
+    ctx.globalAlpha = 0.72;
+    ctx.textBaseline = 'middle';
+    ctx.font = fontAt(`600 ${plain}`, px);
+    const wide = ctx.measureText(slug).width;
+    const room = W - m * 2.6;
+    if (wide > room) { px *= room / wide; ctx.font = fontAt(`600 ${plain}`, px); }
+    ctx.fillText(slug, m * 1.3, mx);
+    ctx.textBaseline = 'alphabetic';
+    ctx.globalAlpha = 1;
+  }
+
+  /** Someone from production was here first, with a blue pencil. */
+  function writeNote(tail) {
+    const { width: W, height: H, opts: o } = host;
+    const chars = graphemes(redlineCrop(o.note, 24));
+    const solid = chars.filter((q) => q.trim());
+    if (!solid.length) return null;
+    const spaced = solid.map(() => false);
+    let k = 0;
+    chars.forEach((q, i) => { if (q.trim()) { spaced[k] = i > 0 && !chars[i - 1].trim(); k++; } });
+    let size = clamp(S * 0.4, 14, Math.max(14, Math.min(W, H) * 0.085));
+    const hand = { width: size * 0.085, pressure: 0.55, neat: 0.5, seed: o.seed + 40 };
+    const room = W - margin * 2 - size * 1.2;
+    let w = redlineWrite(solid, spaced, 0, 0, size, hand, o.hand).width;
+    if (w > room) { size *= room / w; hand.width = Math.max(1, size * 0.085); w = room; }
+    const x = tail.left ? W - tail.x : Math.max(margin + size * 0.6, tail.x - w);
+    const { strokes } = redlineWrite(solid, spaced, x, tail.y, size, hand, o.hand);
+    strokes.push(...redlineSeal([redlineStroke([x - size * 0.1, tail.y + size * 0.34, x + w * 0.5, tail.y + size * 0.27, x + w + size * 0.12, tail.y + size * 0.29, x + w * 0.55, tail.y + size * 0.4, x + w * 0.3, tail.y + size * 0.47], hand, { scale: size, flick: 0.9 })]));
+    const pad = size * 0.6 + w * 0.03;
+    return sprite(x - pad, tail.y - size * 1.1 - pad, w + pad * 2, size * 1.7 + pad * 2, (ctx) => {
       ctx.translate(x + w / 2, tail.y);
       ctx.rotate(-0.055);
       ctx.translate(-x - w / 2, -tail.y);
-      for (const s of r.strokes) redlineInk(ctx, s, blue, grain, {});
-      const under1 = redlineSeal([redlineStroke([x - size * 0.1, tail.y + size * 0.34, x + w * 0.5, tail.y + size * 0.27, x + w + size * 0.12, tail.y + size * 0.29, x + w * 0.55, tail.y + size * 0.4, x + w * 0.3, tail.y + size * 0.47], hand, { scale: size, flick: 0.9 })]);
-      for (const s of under1) redlineInk(ctx, s, blue, grain, {});
-      ctx.restore();
+      for (const s of strokes) redlineInk(ctx, s, blue, grain, {});
+    });
+  }
+
+  /** Paper, and unless it is wanted bare, everything that was on it before the red pencil came. */
+  function printSheet(into, full) {
+    const k = sheetDpr;
+    // Bare paper is only seen on its way out, when it shows more of itself than the stage did.
+    const over = full ? 0 : REDLINE_SPARE;
+    into.style.left = into.style.top = `${-over * 100}%`;
+    into.style.width = into.style.height = `${(1 + 2 * over) * 100}%`;
+    into.width = Math.max(1, Math.round(host.width * (1 + 2 * over) * k));
+    into.height = Math.max(1, Math.round(host.height * (1 + 2 * over) * k));
+    // Drawn once and then left alone: no need for the GPU, and hairlines come out the same every time.
+    const ctx = into.getContext('2d', { willReadFrequently: true });
+    if (!bare()) {
+      const tooth = ctx.createPattern(redlineStock(), 'repeat');
+      const size = (Math.round(256 * grain * 1.5) / 256) * k;
+      tooth.setTransform({ a: size, b: 0, c: 0, d: size, e: host.width * over * k, f: host.height * over * k });
+      ctx.fillStyle = tooth;
+      ctx.fillRect(0, 0, into.width, into.height);
     }
-    const copy = under.print;
-    copy.width = c.width;
-    copy.height = c.height;
-    copy.getContext('2d', { willReadFrequently: true }).drawImage(c, 0, 0);
+    if (!full) return;
+    ctx.scale(k, k);
+    printMarks(ctx, host.opts.ink);
+    if (note) ctx.drawImage(note.art, note.x, note.y, note.w, note.h);
   }
 
   function layout(changed) {
@@ -2601,47 +2898,61 @@ function mount(host) {
     host.needFont(o.font, o.before + o.after + o.slug + '國x');
     host.needFont(o.hand, o.after + o.note);
     if (has('font')) redlineForget();
-    if (has('pencil', 'blue') || !red) { red = new RedlineWax(o.pencil); blue = new RedlineWax(o.blue); }
+    if (red?.color !== o.pencil) red = new RedlineWax(o.pencil);
+    if (blue?.color !== o.blue) blue = new RedlineWax(o.blue);
     const rgb = (c) => rgba(c).slice(0, 3).map((v) => Math.round(v * 255)).join(',');
     rgbInk = rgb(o.ink);
     rgbRed = rgb(o.pencil);
 
     d = redlineDiff(o.before, o.after);
     const small = Math.min(W, H);
-    const margin = clamp(small * 0.085, 18, 200);
-    const side = margin * (W > H ? 1.75 : 1.45);
-    if (has('size', 'font', 'before', 'after', 'hand', 'align', 'neat', 'pressure', 'seed')) {
+    margin = clamp(small * 0.085, 18, 200);
+    const side = margin * (W > H ? 1.75 : 1.3);
+    // Colours come last and never set type or plan marks again.
+    const planned = has('size', 'font', 'before', 'after', 'hand', 'align', 'neat', 'pressure', 'seed');
+    if (planned) {
+      if (graphemes(o.before).length > REDLINE_MAX || graphemes(o.after).length > REDLINE_MAX) console.warn(`overshoot: redline sets the first ${REDLINE_MAX} characters of a text`);
       const width = Math.max(40, W - side * 2);
       // The first line needs head room for notes too, hence less than the whole height.
       const room = Math.max(30, (H - margin * 2.5 - small * 0.09) / 1.22);
-      const made = redlineSetting([o.before, o.after], { font: o.font, leading: REDLINE_LEADING, width, height: room, max: small * 0.36, scale: o.size, align: o.align });
-      S = made.size;
-      [B, A] = made.blocks;
+      [B, A] = redlineSetting(redlineCrop(o.before, REDLINE_MAX), redlineCrop(o.after, REDLINE_MAX), { font: o.font, leading: REDLINE_LEADING, width, height: room, max: small * 0.36, scale: o.size, align: o.align });
+      S = B.size;
+      const L = A.size; // em of the corrected version
+      grown = L / S;
+      // Letters keep the box they were made in and are scaled about the middle of their ink: where that box goes.
+      seats = A.glyphs.map((g) => ({ x: g.x + (g.w - g.w / grown) / 2, y: g.y - (L - S) * (g.cjk ? 0.37 : 0.25), w: g.w / grown }));
       const tall = Math.max(A.height, B.height);
       ox = side;
       oy = (H - tall) / 2 + S * (tall < H * 0.75 ? 0.1 : 0.2);
       grain = clamp(small / 600, 0.6, 3) * 0.4;
       const hand = { width: S * (0.058 + 0.026 * o.pressure + 0.012 * (1 - o.neat)), pressure: o.pressure, neat: o.neat, seed: o.seed };
-      marks = redlineMarks(d, B, { S, x: ox, y: oy, left: margin * 1.15, right: W - margin * 1.15, hand, handFont: o.hand });
+      marks = redlineMarks(d, B, { S, x: ox, y: oy, left: margin * 1.15, right: W - margin * 1.15, hand, handFont: o.hand, pace: redlinePace(d, o.neat) });
       queue = marks.flatMap((q, k) => q.strokes.map((s) => ({ s, mark: k })));
       // The tick goes where the last line leaves room, or else under it.
       const end = A.lines[A.lines.length - 1];
-      const beside = ox + end.x + end.w + S * 1.16 < W - margin && end.w > 0;
+      const foot = oy + (tall + A.height) / 2;
+      const beside = ox + end.x + end.w + L * 1.3 < W - margin && end.w > 0;
       crowded = !beside && H - margin - (oy + tall) < S * 1.9;
-      const tx = beside ? ox + end.x + end.w + S * 0.24 : W - side - S * 0.9;
-      const ty = beside ? oy + (A.glyphs[A.glyphs.length - 1]?.y ?? S) + S * 0.02 : Math.min(H - margin * 1.2, oy + tall + S * 0.75);
-      const tickSize = beside ? S * 0.8 : clamp((ty - oy - tall) * 0.95, S * 0.4, S * 0.8);
-      tick = redlineTick(tx, ty, tickSize, { ...hand, width: hand.width * 1.25, seed: o.seed + 9 });
+      const tx = beside ? ox + end.x + end.w + L * 0.4 : W - side - S * 0.9;
+      const ty = beside ? oy + (A.glyphs[A.glyphs.length - 1]?.y ?? S) + L * 0.02 : Math.min(H - margin * 1.2, foot + S * 0.75);
+      const tickSize = beside ? L * 0.8 : clamp((ty - foot) * 0.95, S * 0.4, S * 0.8);
+      tick = redlineTick(tx, ty, tickSize, { ...hand, width: hand.width * 1.25 * Math.sqrt(beside ? grown : 1), seed: o.seed + 9 });
       set();
     }
-    version++;
-    const body = oy + Math.max(A.height, B.height);
-    printSheet(margin, { x: W - side, y: Math.min(H - margin * 1.35, body + (H - margin - body) * 0.62), left: crowded });
+    if (planned || has('pencil')) version++;
 
-    /* colours */
+    if (planned || has('note', 'blue')) {
+      const body = oy + Math.max(A.height, B.height);
+      note = writeNote({ x: W - side, y: Math.min(H - margin * 1.35, body + (H - margin - body) * 0.62), left: crowded });
+    }
+    if (planned || has('note', 'blue', 'ink', 'slug', 'paper')) {
+      sheetDpr = host.dpr;
+      printSheet(under.print, true);
+      printed = '';
+    }
     for (const s of [top, under]) {
       s.line.style.color = o.ink;
-      s.stock.style.background = bare() ? 'none' : `url(${redlineStock()}) 0 0 / ${Math.round(256 * grain * 1.5)}px, ${o.paper}`;
+      s.stock.style.background = bare() ? 'none' : o.paper;
     }
     light.style.background = bare() ? 'none' : 'linear-gradient(108deg, #d5d9dd 0%, #e8eaec 22%, #fdfdfc 38%, #ffffff 46%, #eef0f1 49.5%, #fcfcfb 53%, #f9f9f8 64%, #e2e5e8 82%, #ced3d8 100%)';
     return Math.max(1, types.filter((q) => q.a >= 0 && q.b >= 0).length);
@@ -2651,7 +2962,7 @@ function mount(host) {
   const blurShadow = (rgb, dx, dy, alpha, rich) => {
     const n = clamp(Math.ceil(Math.hypot(dx, dy) / (rich ? 1.6 : 4)), 4, rich ? 24 : 9);
     // Many thin layers of a nearly black colour round to odd tints; plain black does not.
-    if (rgb.split(',').every((v) => +v < 40)) rgb = '0,0,0';
+    if (rgb.split(',').every((v) => +v < 50)) rgb = '0,0,0';
     // Dense enough to stay black where all exposures overlap, thin where the letter only passed by.
     const a = (1 - 0.1 ** (1 / n)) * alpha;
     let s = '';
@@ -2663,10 +2974,10 @@ function mount(host) {
   function pose(q, t) {
     const s = host.score;
     if (q.b >= 0 && q.a >= 0) {
-      const p = B.glyphs[q.b], r = A.glyphs[q.a];
+      const p = B.glyphs[q.b], r = seats[q.a];
       const u = at(s, 'reflow', t, q.rank);
       const hop = q.pass ? Math.sin(Math.PI * clamp(u)) * S * 0.62 * q.pass : 0;
-      return { x: mix(p.x, r.x, u), y: mix(p.y, r.y, u) - hop, k: 1, sy: 1, turn: q.pass ? Math.sin(2 * Math.PI * clamp(u)) * 0.1 * q.pass : 0, seen: 1 };
+      return { x: mix(p.x, r.x, u), y: mix(p.y, r.y, u) - hop, k: mix(1, grown, u), sy: 1, turn: q.pass ? Math.sin(2 * Math.PI * clamp(u)) * 0.1 * q.pass : 0, seen: 1 };
     }
     if (q.b >= 0) {
       const p = B.glyphs[q.b];
@@ -2674,11 +2985,11 @@ function mount(host) {
       // Pressed flat into the line that crossed it out.
       return { x: p.x, y: p.y, k: 1, sy: 1 - 0.97 * smooth(0, 0.62, u), turn: 0, seen: u < 0.62 ? 1 : 0 };
     }
-    const r = A.glyphs[q.a];
+    const r = seats[q.a];
     const n = notesOf.get(q.a);
     const u = at(s, 'drop', t, q.rank);
-    if (!n) return { x: r.x, y: r.y, k: 1, sy: 1, turn: 0, seen: u > 0.5 ? 1 : 0 };
-    const k = mix(n.size / S, 1, u);
+    if (!n) return { x: r.x, y: r.y, k: grown, sy: 1, turn: 0, seen: u > 0.5 ? 1 : 0 };
+    const k = mix(n.size / S, grown, u);
     const lead = u > 0 && u < 1 ? 1 - (1 - u) ** 2 : u; // over its place first, then down into it
     return { x: mix(n.x - ox, r.x, lead), y: mix(n.y - oy, r.y, u), k, sy: 1, turn: mix(n.turn, 0, clamp(u)), seen: smooth(0.42, 0.86, u) };
   }
@@ -2698,7 +3009,7 @@ function mount(host) {
       const css = `translate(${(ox + p.x).toFixed(2)}px,${(oy + p.y - base).toFixed(2)}px)${p.turn ? ` rotate(${p.turn.toFixed(4)}rad)` : ''}${p.k !== 1 || p.sy !== 1 ? ` scale(${p.k.toFixed(4)},${(p.k * p.sy).toFixed(4)})` : ''}`;
       const shown = p.seen <= 0.002 ? 'hidden' : 'visible';
       const paint = fast ? 'transparent' : `rgba(${rgb},${p.seen.toFixed(3)})`;
-      const shadow = fast ? blurShadow(rgb, dx, dy, p.seen, still) : 'none';
+      const shadow = fast ? blurShadow(rgb, dx / p.k, dy / p.k, p.seen, still) : 'none';
       const key = css + shown + paint + shadow;
       if (key === q.last) continue;
       q.last = key;
@@ -2776,45 +3087,64 @@ function mount(host) {
   /**
    * The sheet leaves faster than the eye can follow, so for that moment everything on it is one
    * picture, exposed several times along its path: an exact motion blur, the same for type and pencil.
+   * Each colour is added up as plain coverage and tinted afterwards. Adding up thirty faint layers of
+   * the colour itself would round red, green and blue differently and turn black type brown or violet.
    */
   function drawLeaving(t, still, quality) {
     const { width: W, height: H, opts: o } = host;
     const dpr = waxLayer.width / W;
-    const key = `flat|${version}|${waxLayer.width}|${waxLayer.height}`;
+    const key = `flat|${version}|${waxLayer.width}|${waxLayer.height}|${o.slug}|${bare()}`;
     if (key !== dryKey) {
       dry.width = waxLayer.width;
       dry.height = waxLayer.height;
       dryKey = key;
-      dctx.drawImage(top.print, 0, 0, dry.width, dry.height);
       dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      dctx.font = fontAt(o.font, S);
+      printMarks(dctx, '#fff');
+      dctx.font = fontAt(o.font, A.size);
       dctx.fontKerning = 'none';
-      dctx.fillStyle = o.ink;
+      dctx.fillStyle = '#fff';
       for (const g of A.glyphs) dctx.fillText(g.ch, ox + g.x, oy + g.y);
-      for (const q of tick) redlineInk(dctx, q, red, grain);
+      const q = tick[0];
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (let i = 0; i < q.n; i++) { x0 = Math.min(x0, q.x[i]); x1 = Math.max(x1, q.x[i]); y0 = Math.min(y0, q.y[i]); y1 = Math.max(y1, q.y[i]); }
+      const pad = S * 0.12;
+      tickArt = sprite(x0 - pad, y0 - pad, x1 - x0 + pad * 2, y1 - y0 + pad * 2, (ctx) => redlineInk(ctx, q, red, grain));
     }
     const now = slide(at(host.score, 'pull', t));
     const open = 1 / 48;
     const edge = slide(at(host.score, 'pull', t + open / 2)), back = slide(at(host.score, 'pull', t - open / 2));
     const far = Math.hypot(edge.x - back.x, edge.y - back.y);
     const n = clamp(Math.ceil(far / 2), 1, still ? 36 : 4 + Math.round(8 * quality));
-    wctx.setTransform(1, 0, 0, 1, 0, 0);
-    wctx.clearRect(0, 0, waxLayer.width, waxLayer.height);
-    wctx.globalCompositeOperation = n > 1 ? 'lighter' : 'source-over';
-    wctx.globalAlpha = 1 / n;
+    if (mist.width !== dry.width || mist.height !== dry.height) { mist.width = dry.width; mist.height = dry.height; }
     const px = W * REDLINE_PIVOT[0], py = H * REDLINE_PIVOT[1];
     const c = Math.cos(-now.turn), q = Math.sin(-now.turn);
-    for (let i = 0; i < n; i++) {
-      const p = slide(at(host.score, 'pull', t + ((i + 0.5) / n - 0.5) * open));
-      const dx = p.x - now.x, dy = p.y - now.y;
-      wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      wctx.translate(px + dx * c - dy * q, py + dx * q + dy * c);
-      wctx.rotate(p.turn - now.turn);
-      wctx.translate(-px, -py);
-      wctx.drawImage(dry, 0, 0, W, H);
-    }
-    wctx.globalAlpha = 1;
-    wctx.globalCompositeOperation = 'source-over';
+    wctx.setTransform(1, 0, 0, 1, 0, 0);
+    wctx.clearRect(0, 0, waxLayer.width, waxLayer.height);
+    const smear = (art, css) => {
+      mctx.setTransform(1, 0, 0, 1, 0, 0);
+      mctx.globalCompositeOperation = 'source-over';
+      mctx.clearRect(0, 0, mist.width, mist.height);
+      mctx.globalCompositeOperation = 'lighter';
+      mctx.globalAlpha = 1 / n;
+      for (let i = 0; i < n; i++) {
+        const p = slide(at(host.score, 'pull', t + ((i + 0.5) / n - 0.5) * open));
+        const dx = p.x - now.x, dy = p.y - now.y;
+        mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        mctx.translate(px + dx * c - dy * q, py + dx * q + dy * c);
+        mctx.rotate(p.turn - now.turn);
+        mctx.translate(-px, -py);
+        mctx.drawImage(art.art, art.x, art.y, art.w, art.h);
+      }
+      mctx.setTransform(1, 0, 0, 1, 0, 0);
+      mctx.globalAlpha = 1;
+      mctx.globalCompositeOperation = 'source-in';
+      mctx.fillStyle = css;
+      mctx.fillRect(0, 0, mist.width, mist.height);
+      wctx.drawImage(mist, 0, 0);
+    };
+    smear({ art: dry, x: 0, y: 0, w: W, h: H }, o.ink);
+    if (note) smear(note, o.blue);
+    if (tickArt) smear(tickArt, o.pencil);
   }
   /** Where the leaving sheet has got to: pulled away to the left, turning round the hand that holds it. */
   const slide = (v) => {
@@ -2908,7 +3238,7 @@ function mount(host) {
       const x = mix(W + S * 0.8, p.x, e), y = mix(H + S * 0.6, p.y, e) + Math.sin(Math.PI * clamp(e)) * -S * 0.3;
       return { x, y, lift: clamp(p.lift + away * 1.6, 0, 2), turn: pivot + p.lift * 0.05 - away * 0.25 };
     };
-    const open = 1 / 48;
+    const open = 1 / 72; // shorter than the type's shutter: the point has to stay readable
     const palm = steady(t - open / 2), palm2 = steady(t + open / 2);
     const hold = (v) => where(t + v * open, [mix(palm[0], palm2[0], v + 0.5), mix(palm[1], palm2[1], v + 0.5)]);
     const a = hold(-0.5), b = hold(0.5);
@@ -2952,7 +3282,8 @@ function mount(host) {
       const p = slide(pull);
       top.el.style.transform = going ? `translate(${p.x.toFixed(2)}px,${p.y.toFixed(2)}px) rotate(${p.turn.toFixed(5)}rad)` : 'none';
       top.el.style.visibility = pull >= 1 ? 'hidden' : 'visible';
-      top.line.style.display = top.print.style.display = going ? 'none' : 'block';
+      top.line.style.display = going ? 'none' : 'block';
+      if (printed !== (going ? 'bare' : 'full')) { printSheet(top.print, !going); printed = going ? 'bare' : 'full'; }
       const paper = !bare();
       top.stock.style.boxShadow = going && paper ? `0 0 ${(S * 0.05).toFixed(1)}px rgba(16,24,40,.34),${(S * 0.05).toFixed(1)}px ${(S * 0.14).toFixed(1)}px ${(S * 0.5).toFixed(1)}px rgba(16,24,40,.3)` : 'none';
       under.el.style.display = going ? 'block' : 'none';
@@ -2970,14 +3301,14 @@ function mount(host) {
   };
 }
 
-/** Fibres and tooth of uncoated stock, as a faint tiling picture that tints any paper colour. */
-let redlineStockUrl = '';
+/** Fibres and tooth of uncoated stock, as a faint tiling picture that suits any paper colour. */
+let redlineStockArt = null;
 function redlineStock() {
-  if (redlineStockUrl) return redlineStockUrl;
+  if (redlineStockArt) return redlineStockArt;
   const { data, size: n } = redlineTooth();
   const c = document.createElement('canvas');
   c.width = c.height = n;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   const img = ctx.createImageData(n, n);
   for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
@@ -2991,7 +3322,7 @@ function redlineStock() {
     }
   }
   ctx.putImageData(img, 0, 0);
-  return (redlineStockUrl = c.toDataURL());
+  return (redlineStockArt = c);
 }
 
 const redline = define({
@@ -3001,7 +3332,7 @@ const redline = define({
   mount,
   poster: 0.52, // always a marked-up proof, see `gone` above
   ratio: 0.625,
-  say: (o) => o.after.replace(/\s+/g, ' ').trim(),
+  say: (o) => redlineCrop(o.after, REDLINE_MAX).replace(/\s+/g, ' ').trim(),
 });
 
 export { redline };

@@ -9,6 +9,25 @@ export function key(b: Bag, label: string, kid: Kid, act: () => void, cls = '') 
   pressable(el, b);
   return el;
 }
+/** Holding it down keeps going, after a pause long enough for a single tap. */
+export function repeats(b: Bag, el: HTMLElement, act: () => void) {
+  let wait = 0;
+  let going = 0;
+  let ran = false;
+  const stop = () => { clearTimeout(wait); clearInterval(going); };
+  b.on<PointerEvent>(el, 'pointerdown', (e) => {
+    if (e.button) return;
+    stop();
+    ran = false;
+    wait = setTimeout(() => { ran = true; act(); going = setInterval(act, 80) as unknown as number; }, 350) as unknown as number;
+  });
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.on(el, t, stop);
+  b.on(el, 'contextmenu', (e) => e.preventDefault());
+  // The click that ends a hold is not one more step.
+  b.on<MouseEvent>(el, 'click', (e) => { if (ran) { ran = false; e.stopImmediatePropagation(); } }, { capture: true });
+  b.add(stop);
+  return el;
+}
 export const lamp = (el: HTMLElement, on: boolean) => {
   if (el.getAttribute('aria-pressed') !== String(on)) el.setAttribute('aria-pressed', String(on));
 };
@@ -132,7 +151,7 @@ export function notches(b: Bag, o: { label: string; max: number; value: number; 
 }
 
 /** An exact value: type it, nudge it with the arrows, or drag across it. */
-export function field(b: Bag, o: { label: string; name: string; step: number; min?: number; max?: number; change: (v: number) => void; done?: () => void }) {
+export function field(b: Bag, o: { label: string; name: string; step: number; min?: number; max?: number; change: (v: number) => void; begin?: () => void; done?: () => void }) {
   const input = h('input', { type: 'text', inputmode: 'decimal', 'aria-label': o.name, title: o.name, autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'done' });
   const tag = h('span', { 'aria-hidden': 'true' }, o.label);
   const el = h('label.bn-field', null, tag, input);
@@ -180,6 +199,7 @@ export function field(b: Bag, o: { label: string; name: string; step: number; mi
     if (!moved) {
       if (Math.abs(e.clientX - x0) < 5) return;
       moved = true;
+      o.begin?.();
       x0 = e.clientX;
       el.setPointerCapture(held);
       el.classList.add('held');

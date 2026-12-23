@@ -15,13 +15,16 @@ export interface MochiBody {
   /** Lattice nodes, x y pairs, with their masses. */
   nodes: Float64Array;
   mass: Float64Array;
-  /** Springs: node, node. Then their rest length and relative stiffness. */
-  springs: Uint16Array;
-  length: Float64Array;
-  stiff: Float64Array;
-  /** Lattice cells, four corners counter-clockwise, and the area each one keeps. */
+  /** Lattice cells, four corners counter-clockwise, all of one size, and how firm each one is (0..1). */
   cells: Uint16Array;
-  area: Float64Array;
+  cellWidth: number;
+  cellHeight: number;
+  firm: Float64Array;
+  /** Outline seen from the sides and from above and below, one sample every MOCHI_BIN em. Empty = ±1e3. */
+  left: Float32Array;
+  right: Float32Array;
+  top: Float32Array;
+  under: Float32Array;
   /** Discs that stand for the outer skin when bodies touch: four nodes, four weights, a radius. */
   discNode: Uint16Array;
   discWeight: Float64Array;
@@ -37,6 +40,8 @@ export interface MochiBody {
   tileWidth: number;
   tileHeight: number;
 }
+
+export const MOCHI_BIN = 0.02;
 
 /** Solve ∇²u = -2 inside the ink, u = 0 on its outline. √u is then a round, crease-free puff. */
 function swellField(sd: Float32Array, w: number, h: number): Float32Array {
@@ -146,7 +151,7 @@ export function mochiBody(ch: string, font: string, px: number, cell: number, fi
   // Thin typefaces are fattened, heavy ones hardly at all.
   const depths = sd.filter((v) => v < 0).sort();
   const heavy = depths.length ? -depths[(depths.length * 0.12) | 0] / px : 0;
-  sd = plump(sd, w, h, Math.min(0.032, Math.max(0.004, 0.078 - heavy)) * px, 0.016 * px);
+  sd = plump(sd, w, h, Math.min(0.032, Math.max(0.004, 0.078 - heavy)) * px, 0.026 * px);
   sd = soften(sd, w, h, 3);
   let x0 = w, x1 = -1, y0 = h, y1 = -1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (sd[y * w + x] < 0) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
@@ -203,12 +208,7 @@ export function mochiBody(ch: string, font: string, px: number, cell: number, fi
   const nodes: number[] = [];
   const mass: number[] = [];
   const cells: number[] = [];
-  const area: number[] = [];
-  const spring = new Map<number, number>();
-  const link = (a: number, b: number, k: number) => {
-    const key = Math.min(a, b) * 65536 + Math.max(a, b);
-    spring.set(key, Math.max(spring.get(key) ?? 0, k));
-  };
+  const firm: number[] = [];
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
       const k = live[j * nx + i];
@@ -220,22 +220,25 @@ export function mochiBody(ch: string, font: string, px: number, cell: number, fi
         return id[s];
       });
       cells.push(...q);
-      area.push(sx * sy);
-      const s = k * (0.55 + 0.45 * Math.min(1, ink[j * nx + i] * 1.6));
-      for (let e = 0; e < 4; e++) link(q[e], q[(e + 1) % 4], s);
-      link(q[0], q[2], s * 0.8);
-      link(q[1], q[3], s * 0.8);
+      firm.push(k * (0.55 + 0.45 * Math.min(1, ink[j * nx + i] * 1.6)));
     }
   }
-  const springs: number[] = [];
-  const length: number[] = [];
-  const stiff: number[] = [];
-  for (const [key, k] of spring) {
-    const a = Math.floor(key / 65536);
-    const b = key % 65536;
-    springs.push(a, b);
-    length.push(Math.hypot(nodes[a * 2] - nodes[b * 2], nodes[a * 2 + 1] - nodes[b * 2 + 1]));
-    stiff.push(k);
+
+  /* ---- silhouettes, for even gaps and for standing on each other ---- */
+  const left = new Float32Array(Math.ceil(H / MOCHI_BIN)).fill(1e3);
+  const right = new Float32Array(left.length).fill(-1e3);
+  const under = new Float32Array(Math.ceil(W / MOCHI_BIN)).fill(1e3);
+  const top = new Float32Array(under.length).fill(-1e3);
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (sd[y * w + x] >= 0) continue;
+      const X = (x + 0.5 - cx) / px, Y = (base - y - 0.5) / px;
+      const j = Math.min(left.length - 1, (Y / MOCHI_BIN) | 0), i = Math.min(top.length - 1, ((X + W / 2) / MOCHI_BIN) | 0);
+      left[j] = Math.min(left[j], X);
+      right[j] = Math.max(right[j], X);
+      under[i] = Math.min(under[i], Y);
+      top[i] = Math.max(top[i], Y);
+    }
   }
 
   /* ---- skin discs: big ones first, then whatever they leave uncovered ---- */
@@ -387,8 +390,8 @@ export function mochiBody(ch: string, font: string, px: number, cell: number, fi
   return {
     width: W, height: H, rise: (r.oy - base) / px, shift: (cx - r.ox) / px,
     nodes: Float64Array.from(nodes), mass: Float64Array.from(mass),
-    springs: Uint16Array.from(springs), length: Float64Array.from(length), stiff: Float64Array.from(stiff),
-    cells: Uint16Array.from(cells), area: Float64Array.from(area),
+    cells: Uint16Array.from(cells), cellWidth: sx, cellHeight: sy, firm: Float64Array.from(firm),
+    left, right, top, under,
     discNode: Uint16Array.from(discNode), discWeight: Float64Array.from(discWeight), discRadius: Float64Array.from(discRadius),
     surface: Float32Array.from(surface), pixel: Float32Array.from(pixel), node8, weight8, index: Uint32Array.from(index),
     tile, tileWidth: w, tileHeight: h,
@@ -418,4 +421,29 @@ export function mochiOrder(weight: readonly number[], row: readonly number[], se
   const rank = new Array<number>(who.length);
   order.forEach((i, k) => { rank[i] = k; });
   return rank;
+}
+
+/**
+ * How far apart the middles of two neighbours have to be for their outlines to just touch, `a` on the left.
+ * Shapes may lean into each other (A after V), but only a little: a word is read by its rhythm.
+ */
+export function mochiNest(a: MochiBody, ka: number, b: MochiBody, kb: number): number {
+  let need = -1e3;
+  const slack = 3; // bins above and below that count as the same height
+  for (let i = 0; i < a.right.length; i++) {
+    const j = Math.round((i * ka) / kb);
+    for (let q = Math.max(0, j - slack); q <= Math.min(b.left.length - 1, j + slack); q++) need = Math.max(need, a.right[i] * ka - b.left[q] * kb);
+  }
+  return Math.max(need, (a.width * ka + b.width * kb) / 2 - 0.14);
+}
+
+/** Height at which `b` comes to stand on `a`, `dx` to the right of it. Below zero when it misses. */
+export function mochiStand(a: MochiBody, ka: number, b: MochiBody, kb: number, dx: number): number {
+  let high = -1e3;
+  for (let i = 0; i < b.under.length; i++) {
+    const x = (((i + 0.5) * MOCHI_BIN - b.width / 2) * kb + dx) / ka;
+    const j = Math.floor((x + a.width / 2) / MOCHI_BIN);
+    if (j >= 0 && j < a.top.length) high = Math.max(high, a.top[j] * ka - b.under[i] * kb);
+  }
+  return high;
 }

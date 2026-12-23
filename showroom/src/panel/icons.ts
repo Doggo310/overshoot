@@ -8,5 +8,7 @@ export const icons = {
   prev: icon('M12.5 4 6.5 10l6 6'),
   next: icon('M7.5 4l6 6-6 6'),
   plus: icon('M10 4v12M4 10h12'),
+  close: icon('M4.5 4.5l11 11M15.5 4.5l-11 11'),
+  arrow: icon('M3 10h13M11 5l5 5-5 5'),
   down: icon('M5 8l5 5 5-5'),
 };

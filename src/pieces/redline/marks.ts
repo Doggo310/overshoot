@@ -1,24 +1,40 @@
-import { clamp, isCjk, type Glyph, type TextBlock } from '../../core';
-import { redlineIsPunct, type RedlineDiff, type RedlineEdit } from './diff';
+import { clamp, isCjk, mix, type Glyph, type TextBlock } from '../../core';
+import { redlineIsPunct, type RedlineDiff } from './diff';
 import { redlineGlyph } from './hand';
 import { redlineJit, redlineStroke, type RedlineHand, type RedlineStroke } from './brush';
 
-/** With only a thing or two to fix, an editor rings the word first and thinks about it. */
-const redlineDoubts = (d: RedlineDiff, e: RedlineEdit) => e.kind === 'replace' && d.edits.length <= 2 && e.b1 - e.b0 <= (isCjk(d.before[e.b0]) ? 4 : 11) && !redlineIsPunct(d.before[e.b0]);
+export interface RedlinePace {
+  /** Seconds each correction spends on its proof mark, and on the words written in. */
+  mark: number[];
+  write: number[];
+}
 
-/** Seconds an editor needs for a correction: judged from the text alone, so the score can be written first. */
-export function redlineEffort(d: RedlineDiff, e: RedlineEdit): number {
-  let write = 0;
-  for (const ch of d.after.slice(e.a0, e.a1)) write += redlineIsPunct(ch) ? 0.16 : isCjk(ch) ? 0.49 : 0.18;
-  const cross = 0.24 + Math.min(0.95, (e.b1 - e.b0) * 0.05);
-  if (e.kind === 'swap') return 0.52 + (e.c0 - e.b1 > 0 ? 0.35 : 0);
-  if (e.kind === 'delete') return cross + 0.12;
-  return (e.kind === 'replace' ? cross + 0.12 : 0.24) + (redlineDoubts(d, e) ? 0.75 : 0) + write;
+const REDLINE_ANGRY = 0.35; // below this the editor crosses things out more than once
+
+/** How long an editor needs: judged from the text alone, so the score can be written first. */
+export function redlinePace(d: RedlineDiff, neat: number): RedlinePace {
+  const mark = d.edits.map((e) => {
+    if (e.kind === 'swap') return e.c0 > e.b1 ? 1.05 : 0.6;
+    if (e.kind === 'insert') return 0.26;
+    return Math.min(2.4, neat < REDLINE_ANGRY ? 0.34 + (e.b1 - e.b0) * 0.072 : 0.34 + (e.b1 - e.b0) * 0.055);
+  });
+  const write = d.edits.map((e) => (e.kind === 'swap' ? 0 : d.after.slice(e.a0, e.a1).reduce((t, ch) => t + (redlineIsPunct(ch) ? 0.16 : isCjk(ch) ? 0.46 : 0.18), e.a1 > e.a0 ? 0.08 : 0)));
+  const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+  const m = sum(mark), w = sum(write);
+  // A long rewrite is written faster, though never crossed out faster than an arm can swing;
+  // with a single small thing to fix, the editor takes the time to do it well.
+  const slow = m + w > 0 && m + w < 1.7 ? Math.min(1.9, 1.7 / (m + w)) : 1;
+  const rush = w > 0 ? clamp((4.4 - m) / w, 0.3, 1) : 1;
+  return { mark: mark.map((v) => v * slow), write: write.map((v) => v * slow * rush) };
 }
 
 /** A handwritten glyph on the proof, and the place in the corrected text it is meant for. */
 export interface RedlineNoteGlyph { a: number; x: number; y: number; size: number; turn: number }
 export interface RedlineMark { strokes: RedlineStroke[]; notes: RedlineNoteGlyph[] }
+
+/** What may not begin a line, or a piece of a handwritten line. */
+export const REDLINE_NOT_FIRST = /^[、。，．・：；？！）〕］｝〉》」』】’”…‥—～ー々!),.:;?\]}%]$/;
+const REDLINE_DOT = /^[，、。．；：]$/;
 
 export interface RedlineSpace {
   /** Em of the headline and the block's place on the stage. */
@@ -30,6 +46,7 @@ export interface RedlineSpace {
   right: number;
   hand: RedlineHand;
   handFont: string;
+  pace: RedlinePace;
 }
 
 /** Put a mark's strokes on one clock, 0..1. */
@@ -59,6 +76,13 @@ export function redlineWrite(chars: string[], spaced: boolean[], x: number, y: n
     const by = y + J(4) * size * (0.02 + 0.07 * loose);
     const cos = Math.cos(turn), sin = Math.sin(turn);
     const mid = wide ? 0.38 : 0.25;
+    // Small marks get lost beside big characters: a hand makes them larger, and sets them mid-cell as in Taiwan.
+    let dot: { x: number; y: number; k: number } | null = null;
+    if (REDLINE_DOT.test(ch) && g.strokes.length) {
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (const q of g.strokes) for (let i = 0; i < q.length; i += 3) { x0 = Math.min(x0, q[i]); x1 = Math.max(x1, q[i]); y0 = Math.min(y0, q[i + 1]); y1 = Math.max(y1, q[i + 1]); }
+      dot = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, k: clamp(0.34 / Math.max(0.05, x1 - x0, y1 - y0), 1, 2.4) };
+    }
     let last: number[] | null = null;
     g.strokes.forEach((q, n) => {
       const pts: number[] = [];
@@ -72,8 +96,9 @@ export function redlineWrite(chars: string[], spaced: boolean[], x: number, y: n
         const u = i / Math.max(1, count - 1);
         // Straight strokes bow a little, and run slightly past where the font would stop.
         const arc = Math.sin(Math.PI * u) * bow;
-        const gx = ax + (q[i * 3] - ax) * grow + ox - ((bnd - ay) / l) * arc;
-        const gy = ay + (q[i * 3 + 1] - ay) * grow + oy + ((bx - ax) / l) * arc;
+        let gx = ax + (q[i * 3] - ax) * grow + ox - ((bnd - ay) / l) * arc;
+        let gy = ay + (q[i * 3 + 1] - ay) * grow + oy + ((bx - ax) / l) * arc;
+        if (dot) { gx = g.w / 2 + (gx - dot.x) * dot.k; gy = -0.3 + (gy - dot.y) * dot.k; }
         const lx = (gx - g.w / 2 - (gy + mid) * lean) * s, ly = (gy + mid) * s;
         pts.push(pen + (g.w * s) / 2 + lx * cos - ly * sin, by - mid * s + lx * sin + ly * cos, 0.72 + 0.28 * q[i * 3 + 2]);
       }
@@ -115,7 +140,7 @@ function redlineSpans(block: TextBlock, from: number, to: number, sp: RedlineSpa
 export function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace): RedlineMark[] {
   const { S, hand } = sp;
   const loose = 1 - hand.neat;
-  const angry = hand.neat < 0.35;
+  const angry = hand.neat < REDLINE_ANGRY;
   const marks: RedlineMark[] = d.edits.map(() => ({ strokes: [], notes: [] }));
 
   /* 1. Where the written words go: above their place, pushed apart when they would touch. */
@@ -139,15 +164,20 @@ export function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace)
       anchors.set(k, at);
       spans = [{ line: at.line, x0: at.x, x1: at.x, y: at.y, wide: at.wide }];
     } else spans = redlineSpans(block, e.b0, e.b1, sp);
-    // A rewrite of several lines is written above each of them, in proportion.
-    const total = spans.reduce((s, q) => s + q.x1 - q.x0, 0);
+    // A rewrite too long for one line goes above as many of the crossed-out lines as it needs, in proportion.
     const whole = redlineWidth(chars, spaced, size, sp.handFont);
     const widest = spans.reduce((a, b) => (b.x1 - b.x0 > a.x1 - a.x0 ? b : a));
-    const use = spans.length > 1 && whole > (sp.right - sp.left) * 0.6 ? spans : [widest];
+    const lines = Math.min(spans.length, Math.ceil(whole / ((sp.right - sp.left) * 0.85)));
+    const use = lines > 1 ? spans.slice(0, lines) : [widest];
+    const total = use.reduce((s, q) => s + q.x1 - q.x0, 0);
     let from = 0;
     use.forEach((q, n) => {
       let to = n === use.length - 1 ? chars.length : Math.round(((from / chars.length) + (q.x1 - q.x0) / total) * chars.length);
-      while (to < chars.length && to > from && !isCjk(chars[to]) && !spaced[to]) to++;
+      if (to < chars.length) {
+        // Best right after a comma; never inside a word, never with a comma at the front.
+        for (const k of [0, 1, -1, 2, -2]) if (to + k > from && to + k <= chars.length && redlineIsPunct(chars[to + k - 1])) { to += k; break; }
+        while (to < chars.length && to > from && ((!isCjk(chars[to]) && !spaced[to]) || REDLINE_NOT_FIRST.test(chars[to]))) to++;
+      }
       if (to <= from) return;
       const part = chars.slice(from, to), gaps = spaced.slice(from, to);
       slips.push({ edit: k, line: q.line, chars: part, spaced: gaps, first: e.a0 + from, at: (q.x0 + q.x1) / 2, y: d.before.length ? q.y - S * (q.wide ? 1.0 : 0.86) : q.y, w: redlineWidth(part, gaps, size, sp.handFont), x: 0, size, ring });
@@ -175,8 +205,6 @@ export function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace)
 
     if (e.kind === 'delete' || e.kind === 'replace') {
       const spans = redlineSpans(block, e.b0, e.b1, sp);
-      const doubt = spans.length === 1 && redlineDoubts(d, e);
-      if (doubt) { const q = spans[0]; pull(redlineRing((q.x0 + q.x1) / 2, q.y - S * (q.wide ? 0.37 : 0.27), (q.x1 - q.x0) / 2 + S * 0.12, S * (q.wide ? 0.6 : 0.52), loose, tool.seed), { flick: 0.8, weight: 0.62, haste: 1.1 }); }
       spans.forEach((q, n) => {
         const y = q.y - S * (q.wide ? 0.37 : 0.25);
         const l = q.x0 - S * 0.07 + J(1 + n, S * 0.05), r = q.x1 + S * 0.05 + J(5 + n, S * 0.05);
@@ -184,16 +212,21 @@ export function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace)
         const m = (l + r) / 2;
         const w = r - l;
         if (angry) {
-          // Back and forth without lifting.
-          const turns = w > S * 2.6 ? 2 : 3;
-          const tall = S * (q.wide ? 0.2 : 0.14);
-          const pts = [l, y + tall * 0.9];
-          for (let i = 0; i < turns; i++) {
-            const v = (i / turns) * 1.5 - 0.75;
-            pts.push(m + J(20 + i, w * 0.1), y + tall * (0.2 - v) * 0.6 + J(24 + i, S * 0.05), r + J(28 + i, S * 0.1), y - tall * (0.9 - i * 0.5) + J(30 + i, S * 0.05), m + J(34 + i, w * 0.12), y + tall * v * 0.5 + J(38 + i, S * 0.05), l + J(40 + i, S * 0.1), y + tall * (0.1 + i * 0.55) + J(44 + i, S * 0.05));
+          // Back and forth without lifting: every pass takes its own way, so the type still shows between them.
+          const passes = w > S * 4 ? 3 : w > S * 1.6 ? 4 : 5;
+          const tall = S * (q.wide ? 0.3 : 0.2);
+          const swing = [0.7, -0.75, 0.25, -1.15, 1.05, -0.2];
+          const pts: number[] = [];
+          for (let i = 0; i <= passes; i++) {
+            const right = i % 2 === 1;
+            const v = y + tall * (swing[i] + J(24 + i, 0.45));
+            pts.push((right ? r : l) + (right ? 1 : -1) * S * (0.03 + 0.24 * Math.abs(J(28 + i))), v);
+            if (i < passes) {
+              const next = y + tall * swing[i + 1];
+              pts.push(m + (right ? 1 : -1) * w * (0.1 + J(20 + i, 0.12)), mix(v, next, 0.4) + J(34 + i, S * 0.1));
+            }
           }
-          pts.push(r + S * 0.16, y + tilt * 2);
-          pull(pts, { flick: 0.9, haste: 1.7, gap: doubt ? 0.3 : 0.08 }, 0.8);
+          pull(pts, { flick: 0.9, weight: 0.86, gap: 0.08 }, 0.66);
           return;
         }
         const pts = [l, y + J(12, S * 0.03) - tilt, l + w * 0.3, y + S * 0.018 + J(13, S * 0.02), m + w * 0.12, y - S * 0.012 + tilt * 0.4, r, y + tilt];
@@ -201,7 +234,7 @@ export function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace)
           // The dele: the line runs on into a loop, "take this out".
           pts.push(r + S * 0.13, y + tilt - S * 0.09, r + S * 0.17, y + tilt - S * 0.26, r + S * 0.07, y + tilt - S * 0.33, r + S * 0.0, y + tilt - S * 0.22, r + S * 0.06, y + tilt - S * 0.06, r + S * 0.24, y + tilt + S * 0.07);
         }
-        pull(pts, { flick: 0.85, gap: doubt ? 0.34 : 0.1, haste: 1.15 });
+        pull(pts, { flick: 0.85, gap: 0.1, haste: 1.15 });
       });
     }
 
@@ -255,9 +288,10 @@ export function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace)
       }
     }
 
+    const crossed = out.length;
     for (const s of slips) {
       if (s.edit !== k) continue;
-      const r = redlineWrite(s.chars, s.spaced, s.x, s.y, s.size, { ...tool, width: hand.width * 0.62 * clamp(s.size / (S * 0.66), 0.45, 1) }, sp.handFont, s.first);
+      const r = redlineWrite(s.chars, s.spaced, s.x, s.y, s.size, { ...tool, width: Math.max(1.5, hand.width * 0.62 * clamp(s.size / (S * 0.66), 0.45, 1)) }, sp.handFont, s.first);
       if (r.strokes.length && out.length) r.strokes[0].gap = 0.16; // the pencil comes up, the hand moves over
       const base = marks[k].notes.length;
       for (const q of r.strokes) q.glyph += base;
@@ -265,6 +299,13 @@ export function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace)
       marks[k].notes.push(...r.notes);
       if (s.ring) pull(redlineRing(s.x + s.w / 2, s.y - s.size * 0.3, s.w * 0.5, s.size * 0.42, loose, tool.seed), { flick: 0.6, gap: 0.07, haste: 1.3 });
     }
+    // Crossing out and writing each get the time the score has set aside for them.
+    const fill = (list: RedlineStroke[], seconds: number) => {
+      const own = list.reduce((t, q) => t + q.dur + q.gap, 0);
+      for (const q of list) { q.dur *= seconds / own; q.gap *= seconds / own; }
+    };
+    fill(out.slice(0, crossed), sp.pace.mark[k]);
+    fill(out.slice(crossed), sp.pace.write[k]);
     redlineSeal(out);
   });
   return marks;

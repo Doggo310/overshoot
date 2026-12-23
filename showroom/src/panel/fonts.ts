@@ -32,15 +32,25 @@ export const faceOf = (font: string) => faces.find((f) => f.family && font.inclu
 const weightOf = (font: string) => Number(/(?:^|\s)([1-9]00)(?=\s)/.exec(font)?.[1] ?? (/\bbold\b/.test(font) ? 700 : 400));
 const write = (f: Face, weight: number) => `${Math.min(f.weights[1], Math.max(f.weights[0], weight))} ${f.family ? `"${f.family}", ` : ''}${f.after}`;
 
+export interface Used { family: string; weight: number }
 /** Swap the showroom's font names for the public ones, for code that leaves this page. */
-export function publish(font: string): { font: string; from: string[] } {
-  const from: string[] = [];
+export function publish(font: string): { font: string; from: Used[] } {
+  const from: Used[] = [];
+  const weight = weightOf(font);
   for (const f of faces) {
-    if (!f.family || !font.includes(`"${f.family}"`)) continue;
+    if (!f.family || !(font.includes(`"${f.family}"`) || font.includes(`"${f.public}"`))) continue;
     font = font.replaceAll(`"${f.family}"`, `"${f.public}"`);
-    from.push(f.public);
+    const [min, max, step] = f.weights;
+    from.push({ family: f.public, weight: Math.min(max, min + Math.max(0, Math.round((weight - min) / step)) * step) });
   }
   return { font, from };
+}
+/** One stylesheet for every family and weight in use. */
+export function googleFonts(used: Used[]): string {
+  const by = new Map<string, Set<number>>();
+  for (const { family, weight } of used) by.set(family, (by.get(family) ?? new Set()).add(weight));
+  const families = [...by].map(([name, w]) => `family=${name.replaceAll(' ', '+')}:wght@${[...w].sort((a, b) => a - b).join(';')}`);
+  return families.length ? `https://fonts.googleapis.com/css2?${families.join('&')}&display=swap` : '';
 }
 
 /** Each typeface introduces itself. The weight is a slider of its own, as wide as the family goes. */
@@ -56,6 +66,8 @@ export function fontRow(session: Session, key: string, p: FontParam): Control {
   const toggle = () => {
     list.hidden = !list.hidden;
     head.setAttribute('aria-expanded', String(!list.hidden));
+    // On a phone the list opens below the fold: bring its head to the top.
+    if (!list.hidden && (el.closest('.panel')?.clientHeight ?? 999) < 520) requestAnimationFrame(() => el.scrollIntoView({ block: 'start', behavior: 'smooth' }));
     if (built) return;
     built = true; // the specimens pull in font files, so only when asked for
     list.append(...faces.map((f) => h('button', {
@@ -79,6 +91,8 @@ export function fontRow(session: Session, key: string, p: FontParam): Control {
           value: () => weightOf(now()),
           base,
           changed: () => weightOf(now()) !== base(),
+          begin: () => session.begin(),
+          commit: () => session.commit(),
           setOption: (_, w) => session.setOption(key, word.test(now()) ? now().replace(word, `$1${w}`) : `${w} ${now()}`),
         }, `${key}-weight`, { kind: 'num', label: '字重', default: base(), min, max, step });
       }

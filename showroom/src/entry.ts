@@ -25,4 +25,6 @@ export interface Entry {
   notes: string[];
   /** 'video' = frames can be exported; 'dom' = it is live DOM and cannot. */
   kind: 'video' | 'dom';
+  /** What a hand can do on the stage, in a few words. Without it a general line is shown. */
+  hand?: string;
 }

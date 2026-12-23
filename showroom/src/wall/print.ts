@@ -1,6 +1,8 @@
-import type { Params, Piece, ScoreEdit } from '../../../src/core';
+import { rgba, type Params, type Piece, type ScoreEdit } from '../../../src/core';
 import type { Entry } from '../entry';
 import { h, spring } from '../lib/dom';
+import type { Work } from '../panel/link';
+import { icons } from '../panel/icons';
 import { Session } from '../session';
 import type { Rect } from './compose';
 
@@ -64,7 +66,7 @@ export class Print {
     const { id, name, line, ground } = entry;
     this.window.style.background = ground;
     this.window.append(this.art, h('a.open', { href: `#${id}`, 'aria-label': `${name}：${line}`, draggable: 'false' }));
-    this.caption = h('p.caption', { 'aria-hidden': 'true' }, h('b', null, name), h('span', null, line));
+    this.caption = h('p.caption', { 'aria-hidden': 'true' }, h('b', null, name), h('span', null, line), icons.arrow());
     this.el = h('article.print', { 'data-piece': id }, this.window, this.tick, this.caption);
     // A first guess at the loop, so the master ruler is complete before every piece has been built.
     const { def } = entry.create;
@@ -74,6 +76,11 @@ export class Print {
     try { this.cycle = { length: def.score(all as never, 4).end, rest: Number(all.rest), speed: Number(all.speed) }; } catch { /* the real one follows */ }
   }
 
+  /** How tall the caption is at a width; on a phone it takes only what its words need. */
+  measure(width: number) {
+    this.el.style.width = `${width}px`;
+    return this.caption.offsetHeight;
+  }
   /** Rest size of the picture, without its caption. */
   get size() { return this.rest; }
 
@@ -111,6 +118,7 @@ export class Print {
       this.piece = entry.create(this.art, { ...entry.options, loop: true, exit: true, ...saved.options, score: saved.edit } as never);
     } catch (e) {
       console.error(`overshoot: ${entry.id} could not start`, e);
+      this.caption.children[1].textContent = '這件作品在這個瀏覽器開不起來。';
       return;
     }
     const piece = this.piece;
@@ -123,6 +131,12 @@ export class Print {
     // The wall decides when it starts. Under reduced motion it hangs as its poster frame.
     const { def } = entry.create;
     piece.seek(matchMedia('(prefers-reduced-motion: reduce)').matches ? piece.score.hold * (def.poster ?? 1) : 0);
+    if (piece.failed) {
+      // Its text stands in for the picture, on the piece's own ground.
+      const [r, g, b] = rgba(entry.ground);
+      piece.root.style.background = entry.ground;
+      piece.root.style.color = r * 0.3 + g * 0.6 + b * 0.1 > 0.5 ? '#151514' : '#eeede8';
+    }
     void piece.ready.then(() => { read(); this.poster?.remove(); this.poster = null; });
   }
   onchange = () => {};
@@ -146,6 +160,13 @@ export class Print {
   private last: HTMLElement | null = null;
   async leave() {
     if (this.piece && !this.away) this.last = await freeze(this.piece, 720).catch(() => null);
+  }
+
+  /** Someone else's version, from a link. */
+  bring(work: Work) {
+    if (this.session) return this.session.applyPreset({ ...work.options, score: work.edit });
+    this.saved = { options: work.options, edit: work.edit };
+    this.piece?.set({ ...work.options, score: work.edit } as never);
   }
 
   /** The session is kept with the print: edits and undo survive a trip back to the wall. */

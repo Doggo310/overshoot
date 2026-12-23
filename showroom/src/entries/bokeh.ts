@@ -13,7 +13,7 @@ export const entry: Entry = {
     {
       name: 'LATE SHOW',
       options: {
-        text: 'LATE SHOW', font: '800 "OS Archivo", sans-serif', lay: 'edge', pitch: 0.056, bulb: '#ffe3b8', tin: '#123c3a', street: '#ffab5c', night: '#0f1210',
+        text: 'LATE SHOW', font: '800 "OS Archivo", sans-serif', lay: 'edge', pitch: 0.056, bulb: '#ffe3b8', tin: '#3f9388', street: '#ffab5c', night: '#0f1210',
         aperture: 1.4, blades: '7', focal: 150, rain: 0, seed: 7, speed: 1.15,
       },
     },

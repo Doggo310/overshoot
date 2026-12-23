@@ -1,6 +1,6 @@
 import type { Session } from '../session';
 import { h } from '../lib/dom';
-import { bag, buzz, clamp, fitCanvas, FPS, halt, onTime, palette, seek, sized, timecode, toFrame } from './util';
+import { bag, buzz, clamp, fitCanvas, FPS, halt, onTime, palette, seconds, seek, sized, toFrame } from './util';
 
 /*
  A knurled wheel seen edge-on. One tooth is one frame, so the metal itself counts: every tenth has a
@@ -93,7 +93,7 @@ export function createJog(session: Session, o: { pitch: number }) {
     const mark = pal.c.dark ? [1, 0.93, 0.86] : [0.07, 0.07, 0.065];
     for (let i = 0; i < n; i++) {
       const c = cols[i];
-      const x0 = c.s - face - (c.w + smear) / 2;
+      const x0 = c.s + face - (c.w + smear) / 2; // like film under a needle: later frames come from the right
       const x1 = x0 + c.w + smear;
       let l = 0;
       for (let k = 0; k < FACES.length; k++) l += c.lum[k] * cover(x0, x1, FACES[k].from, FACES[k].to, 1);
@@ -208,7 +208,7 @@ export function createJog(session: Session, o: { pitch: number }) {
 
   let said = '';
   const follow = () => {
-    const say = timecode(piece.time);
+    const say = seconds(piece.time);
     if (say !== said && !piece.playing) {
       said = say;
       el.setAttribute('aria-valuenow', String(toFrame(piece.time)));
@@ -264,7 +264,7 @@ export function createJog(session: Session, o: { pitch: number }) {
   });
   b.on<PointerEvent>(el, 'pointermove', (e) => {
     if (e.pointerId !== id) return;
-    const raw = p0 + (e.clientX - x0) / o.pitch;
+    const raw = p0 - (e.clientX - x0) / o.pitch;
     const end = max();
     const out = raw < 0 ? raw : raw > end ? raw - end : 0;
     const next = clamp(raw, 0, end) + Math.sign(out) * 5 * (1 - Math.exp(-Math.abs(out) / 16));
@@ -283,7 +283,7 @@ export function createJog(session: Session, o: { pitch: number }) {
     const a = trail[0];
     const z = trail[trail.length - 1];
     const idle = e.timeStamp - z.t > 80;
-    vel = idle || z.t === a.t ? 0 : clamp(((z.x - a.x) / (z.t - a.t)) * 1000 / o.pitch, -900, 900);
+    vel = idle || z.t === a.t ? 0 : clamp(((a.x - z.x) / (z.t - a.t)) * 1000 / o.pitch, -900, 900);
     if (still.matches) vel = 0;
     if (pos < 0 || pos > max()) vel = clamp(vel, -60, 60);
     mode = 'coast';

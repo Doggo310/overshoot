@@ -1,14 +1,14 @@
 import './bench.css';
 import type { Session } from '../session';
 import { h, spring } from '../lib/dom';
-import { createCurve } from './curve';
+import { createCurve, OPEN_TIMELINE } from './curve';
 import { createStage } from './stage';
 import { createTimeline } from './timeline';
 import { createTransport } from './transport';
-import { bag, clamp, sized } from './util';
+import { audition, bag, clamp, sized } from './util';
 
 export { createTimeline, OPEN_CURVE } from './timeline';
-export { createCurve } from './curve';
+export { createCurve, OPEN_TIMELINE } from './curve';
 
 /** Container width from which the timeline and curve sit under the stage. */
 export const WIDE = 900;
@@ -23,7 +23,8 @@ export function createBench(session: Session, options: BenchOptions = {}): { el:
   const b = bag();
   const stage = createStage(session);
   const transport = createTransport(session, stage.view);
-  b.add(stage.destroy, transport.destroy);
+  const replay = audition(session);
+  b.add(stage.destroy, transport.destroy, () => { replay.loop.set(false); replay.cancel(); session.compare(false); });
   const el = h('div.bn', { role: 'region', 'aria-label': `${session.entry.name}工作台` }, stage.el, transport.el);
 
   /* ---- lower deck ---- */
@@ -36,6 +37,7 @@ export function createBench(session: Session, options: BenchOptions = {}): { el:
     const timeline = createTimeline(session);
     const curve = createCurve(session);
     b.add(timeline.destroy, curve.destroy);
+    b.on(curve.el, OPEN_TIMELINE, () => timeline.focus());
     const edge = h('div.bn-edge', { role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': '時間軸高度', tabindex: 0 }, h('i'));
     deck = h('div.bn-deck', null, edge, timeline.el, curve.el);
     const give = spring(0, (x) => edge.style.setProperty('--p', x.toFixed(3)), { stiffness: 700, damping: 28 });
@@ -75,9 +77,10 @@ export function createBench(session: Session, options: BenchOptions = {}): { el:
 
   sized(el, b, (w, hh) => {
     H = hh;
-    const wide = w >= WIDE;
+    // A page that keeps the timeline down here must always show it, on a small laptop too.
+    const wide = w >= WIDE || (options.deck !== false && w >= 500);
     el.classList.toggle('wide', wide);
-    el.classList.toggle('short', hh < 460);
+    el.classList.toggle('mid', wide && w < WIDE);
     if (wide && options.deck !== false && !deck) build();
     if (deck) deck.hidden = !wide;
     lay();

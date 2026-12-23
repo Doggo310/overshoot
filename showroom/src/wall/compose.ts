@@ -13,14 +13,14 @@ const isLeaf = (n: Node): n is Leaf => Array.isArray(n);
 
 /** Hung by eye. The big ones carry the wall, the narrow ones keep it from becoming a grid. */
 const wide = row(1,
-  col(26, ['ambiform', 69], ['carry', 31]),
-  col(43, ['bokeh', 51], row(49, ['mochi', 60], ['slitscan', 40])),
-  col(31, ['stretch', 27], ['stitch', 40], ['redline', 33]));
+  col(26, ['ambiform', 66], ['carry', 34]),
+  col(43, ['bokeh', 52], row(48, ['mochi', 56], ['slitscan', 44])),
+  col(31, ['stretch', 35], ['stitch', 35], ['redline', 30]));
 
+/** Taller than the screen on purpose: eight prints squeezed into one tablet page would all be letterboxes. */
 const tall = col(1,
-  row(43, ['ambiform', 42], col(58, ['bokeh', 57], ['stretch', 43])),
-  row(31, ['stitch', 43], ['slitscan', 22], ['redline', 35]),
-  row(26, ['carry', 58], ['mochi', 42]));
+  row(54, col(42, ['ambiform', 64], ['carry', 36]), col(58, ['bokeh', 56], ['redline', 44])),
+  row(46, col(58, ['stitch', 45], ['mochi', 55]), col(42, ['stretch', 36], ['slitscan', 64])));
 
 /** Height over width on a phone, where the wall is one column. */
 const phone: Record<string, number> = {
@@ -40,18 +40,18 @@ export interface Wall {
   solve(interest?: (id: string) => number): Map<string, Rect>;
 }
 
-export function compose(ids: string[], width: number, room: number, gap: number, strip: number): Wall {
+export function compose(ids: string[], width: number, room: number, gap: number, strip: (id: string) => number): Wall {
   if (width < 640) {
     const out = new Map<string, Rect>();
     let y = 0;
     for (const [i, id] of ids.entries()) {
-      const h = Math.round(width * (phone[id] ?? [0.8, 0.56, 1.05][i % 3])) + strip;
+      const h = Math.round(width * (phone[id] ?? [0.8, 0.56, 1.05][i % 3])) + strip(id);
       out.set(id, { x: 0, y, w: width, h });
       y += h + gap;
     }
     return { height: y - gap, solve: () => out };
   }
-  const landscape = width > 1180 || width > room * 1.25;
+  const landscape = width > 1180 || (width > 900 && width > room * 1.25);
   let tree = prune(landscape ? wide : tall, (id) => ids.includes(id)) as Group | null;
   const hung = new Set(tree ? leaves(tree) : []);
   const rest = ids.filter((id) => !hung.has(id));
@@ -65,7 +65,7 @@ export function compose(ids: string[], width: number, room: number, gap: number,
     }
     tree = col(1, ...rows);
   }
-  const least = (landscape ? 560 : 900) + Math.ceil(rest.length / 2) * 300;
+  const least = (landscape ? 640 : 1300) + Math.ceil(rest.length / 2) * 300;
   const height = Math.max(room, least);
 
   const solve = (interest: (id: string) => number = () => 0) => {

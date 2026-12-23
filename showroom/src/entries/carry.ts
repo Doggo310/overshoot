@@ -13,16 +13,16 @@ export const entry: Entry = {
   presets: [
     { name: '里程', options: {} },
     {
-      name: '倒數',
+      name: '連假倒數',
       options: {
-        from: 100, to: 0, decimals: 0, digits: 3, prefix: '', suffix: '天', font: '700 "OS B612 Mono", "OS Sans TC", sans-serif',
+        from: 100, to: 0, decimals: 0, digits: 3, prefix: '離連假', suffix: '天', font: '700 "OS B612 Mono", "OS Sans TC", sans-serif',
         shell: '#2f3a36', drum: '#17191a', accent: '#d8a62c', ground: '#c9c3b4', detent: 1,
       },
     },
     {
       name: '募資金額',
       options: {
-        from: 0, to: 2680000, decimals: 0, digits: 7, prefix: 'NT$', suffix: '元', font: '700 "OS Archivo", "OS Sans TC", sans-serif',
+        from: 0, to: 2680000, decimals: 0, digits: 7, prefix: '已募得', suffix: '元', font: '700 "OS Archivo", "OS Sans TC", sans-serif',
         shell: '#e9e2d3', drum: '#fbf7ee', accent: '#1d3f8f', ground: '#1f3a5f', shutter: 260, detent: 0.4, speed: 1.1,
       },
     },
@@ -30,9 +30,9 @@ export const entry: Entry = {
   ground: '#d3a59a',
   notes: [
     '目標值以 0 結尾時，最後一步會帶動整排字輪，效果最重。',
-    '停下後要換數字：set({ from: 目前值, to: 新值 }) 再 replay()。',
-    '上下拖曳最右邊的字輪可以手搖；只有這塊攔住觸控，其他地方照常捲動頁面。',
-    '背景設為 transparent 會保留影子，可以疊在任何底色上。',
+    '停下後要換數字：set({ to: 2500 }) 再 replay()，會從眼前的數字接著數；想從頭數就加上 resume: false（循環或含退場時也一律從頭）。',
+    '位數會變多時，先把 digits 留夠，機身才不會中途換寬度。整數最多 12 位，連小數共 13 輪，超過會停在上限並在主控台警告。',
+    '抓住最右邊的字輪上下拖就能手搖，其他地方照常捲動頁面；背景設為 transparent 會留下影子。',
   ],
   kind: 'video',
 };

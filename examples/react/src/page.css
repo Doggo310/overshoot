@@ -1,5 +1,5 @@
 body { margin: 0; background: #e9e7e2; color: #1c1a17; font: 16px/1.5 system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif; }
-main { max-width: 960px; margin: 0 auto; padding: 32px 16px 96px; display: grid; gap: 56px; }
+main { max-width: 960px; margin: 0 auto; padding: 32px 16px 96px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 56px; }
 .stage { height: min(560px, 70vh); }
 form { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; padding-top: 14px; }
 label { display: flex; gap: 10px; align-items: center; }

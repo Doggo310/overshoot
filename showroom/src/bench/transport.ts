@@ -1,10 +1,11 @@
 import type { Session } from '../session';
 import { h, spring } from '../lib/dom';
-import { choice, key, lamp, notches } from './controls';
+import { choice, key, lamp, notches, repeats } from './controls';
 import { icons, playIcon } from './icons';
 import { createJog } from './jog';
 import type { View } from './stage';
-import { FPS, bag, buzz, halt, onTime, openSegment, seek, timecode, toFrame } from './util';
+import { versusKey } from './versus';
+import { FPS, audition, bag, buzz, clock, halt, onTime, openSegment, seek, toFrame } from './util';
 
 const RATES = [0.1, 0.25, 0.5, 1];
 const rateText = (r: number) => `${String(r).replace(/^0/, '')}×`;
@@ -24,7 +25,9 @@ export function createCommands(session: Session) {
   let gear = 0; // J and L presses in a row; negative runs backwards
   let raf = 0;
   const stopBack = () => { cancelAnimationFrame(raf); raf = 0; };
-  const neutral = () => { stopBack(); gear = 0; piece.rate = rate; };
+  const replay = audition(session);
+  /** Any deliberate move ends the replay of an edit. Looping a segment goes on until it is switched off. */
+  const neutral = () => { stopBack(); gear = 0; piece.rate = rate; if (!replay.loop()) replay.cancel(); };
   const cmd: Commands = {
     toggle() {
       const back = !!raf;
@@ -93,7 +96,6 @@ export function createTransport(session: Session, view: View) {
     morph.to(on ? 1 : 0);
     play.setAttribute('aria-label', on ? '暫停' : '播放');
     play.title = on ? '暫停（空白鍵）' : '播放（空白鍵）';
-    play.classList.toggle('live', on);
   };
   for (const e of ['play', 'pause', 'end', 'loop'] as const) b.add(piece.on(e, playing));
   playing();
@@ -110,16 +112,20 @@ export function createTransport(session: Session, view: View) {
 
   const onion = key(b, '洋蔥皮', icons.onion(), () => view.onion.set((v) => !v));
 
-  /* ---- timecode ---- */
+  /* ---- time: seconds large, the frame and the full length small beside it ---- */
   const now = h('b');
-  const all = h('span');
-  const code = h('div.bn-code', { 'aria-label': '時間（秒：格）', title: '秒：格' }, now, all);
-  let last = '';
+  const frame = h('span');
+  const all = h('span.bn-all');
+  const code = h('div.bn-code', { title: `每秒 ${FPS} 格` }, h('div.bn-now', null, now, h('small', null, '秒')), h('div.bn-count', null, frame, all));
+  let last = -1;
   const tick = () => {
-    const s = timecode(piece.time);
-    if (s !== last) now.textContent = last = s;
+    const f = toFrame(piece.time);
+    if (f === last) return;
+    last = f;
+    now.textContent = clock(piece.time);
+    frame.textContent = `第 ${f} 格`;
   };
-  const total = () => { all.textContent = timecode(piece.duration); };
+  const total = () => { all.textContent = `共 ${clock(piece.duration)} 秒`; };
   b.add(onTime(session, tick), session.version.watch(total));
   tick();
 
@@ -142,12 +148,12 @@ export function createTransport(session: Session, view: View) {
   const side = h('div.bn-side', null, rate.el, turn, skins);
   const el = h('div.bn-transport', { role: 'group', 'aria-label': '播放控制' },
     h('div.bn-moves', null,
-      key(b, '上一個標記或關鍵格', icons.backKey(), () => cmd.jump(-1)),
-      key(b, '退一格', icons.back(), () => cmd.step(-1)),
+      key(b, '上一個標記或關鍵影格', icons.backKey(), () => cmd.jump(-1), 'bn-hop'),
+      repeats(b, key(b, '退一格', icons.back(), () => cmd.step(-1)), () => cmd.step(-1)),
       play,
-      key(b, '進一格', icons.next(), () => cmd.step(1)),
-      key(b, '下一個標記或關鍵格', icons.nextKey(), () => cmd.jump(1))),
-    code, jog.el, side, h('div.bn-looks', null, view.ratioKey, view.guideKey, onion, forget),
+      repeats(b, key(b, '進一格', icons.next(), () => cmd.step(1)), () => cmd.step(1)),
+      key(b, '下一個標記或關鍵影格', icons.nextKey(), () => cmd.jump(1), 'bn-hop')),
+    code, jog.el, side, h('div.bn-looks', null, view.ratioKey, view.guideKey, onion, versusKey(b, session), forget),
     h('div.bn-undo', null, undo, redo));
   b.add(view.onion.watch((on) => { lamp(onion, on); el.classList.toggle('skins', on); }));
 

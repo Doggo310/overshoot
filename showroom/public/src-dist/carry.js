@@ -1,41 +1,67 @@
 /**
- * Carry  進位
+ * 進位  Carry
  * 只轉最低一輪，其餘由齒輪從 9 帶到 0，一格一格進位。
  *
- * Overshoot, MIT licence. One file, no dependencies.
+ * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案，沒有相依套件。
  *
- *   import { carry } from './carry.js';
- *   const piece = carry('#stage', { prefix: '' });   // a selector or an element
+ *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=Noto+Sans+TC:wght@600&display=swap">
+ *   <div id="stage" style="height: 480px"></div>
  *
- * piece.play() pause() replay() seek(seconds) set({ option: value }) on('end', fn) destroy()
- * piece.score lists every keyframe; pass { score: { tracks: { … } } } to retime it.
- * It fills its container. A container without a height gets 1.6:1.
+ *   import { carry } from './carry.js';   // 寫在 type="module" 的 script 裡
+ *   const piece = carry('#stage', {
+ *     from: 0, to: 2680000, decimals: 0, prefix: 'NT$', suffix: '元',
+ *     font: '600 "Barlow Condensed", "Noto Sans TC", sans-serif',
+ *   });
  *
- * Options
- *   from      0                       0–99999999                起始值
- *   to        1000                    0–99999999                目標值：小於起始值時倒著數
- *   decimals  1                       0–3 位                    小數位：小數字輪用強調色
- *   digits    4                       1–8 位                    最少位數：不足的位數補 0
- *   group     true                    true | false              千分位：逗號漆在視窗下緣
- *   prefix    ''                      text, up to 6             前綴牌：例如 NT$
- *   suffix    '公里'                  text, up to 6             單位牌：二到四個漢字會直排
- *   font      CSS font without a size   字體
- *             '600 "DIN Condensed", "Bahnschrift", "Arial Narrow", "PingFang TC", "Microsoft JhengHei", sans-serif'
- *   shell     '#5a1420'               color                     外殼琺瑯
- *   drum      '#efe5d0'               color                     字輪顏色：數字自動取深或淺
- *   accent    '#b8281f'               color                     小數輪顏色
- *   ground    '#d3a59a'               color or 'transparent'    背景
- *   detent    0.7                     0–1                       頓點：慢速時每一格卡住與回彈的力道
- *   shutter   180                     0–360 °                   快門角度：字輪拖影的長度，0 = 關閉
+ * 網頁　要經過 http 伺服器（例如 npx serve）；直接點兩下 HTML 檔，瀏覽器會擋下 import。
+ * React　用同一批檔案裡的 react.tsx：<Overshoot of={carry} style={{ height: 480 }} />，選項寫成屬性。
+ * 高度　作品填滿容器，請給容器 height。沒有高度，或只寫 min-height 時，舞台維持 1.6:1。
+ * 字體　`font` 只寫字重與字體名稱，不寫字級。字體要由頁面載入，沒載入就用系統字體。
+ * 環境　需要 WebGL2。沒有時改為直接顯示文字，piece.failed 是 true，不會丟出錯誤。一頁最好不超過八件。
+ * 手勢　拖曳與輕點會錄進時間軸，循環時回到示範動作；不要互動就設 interactive: false。
+ * 無障礙　系統開了「減少動態效果」時不自動播放，停在代表畫面；程式呼叫 play() 仍然會播。
  *
- * Options every piece has
- *   speed     1                       0.1–3                     playback rate
- *   loop      false                   true | false              start again at the end
- *   rest      0.6                     0–4 s                     pause between loops
- *   exit      false                   true | false              play the exit instead of resting on the finished frame
- *   trigger   'visible'               visible | hover | click | manual  what starts it
- *   seed      1                       1–99                      same number, same motion
- *   quality   0                       0–1                       0 = adapt to the device, 1 = always full
+ * 方法　play() pause() replay() seek(秒) set({ 選項 }) destroy()　seek(秒, true) 會立刻畫完才返回
+ * 讀取　time duration playing score failed　rate 可寫　await piece.ready 等到字體與第一格就緒
+ * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change
+ * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
+ * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
+ * 軌道　count 計數、pull 鏡頭拉遠、push 鏡頭逼近、orbit 鏡頭繞行、light 柔光箱、lever 歸零桿、zero 歸零
+ * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
+ *
+ * · 目標值以 0 結尾時，最後一步會帶動整排字輪，效果最重。
+ * · 停下後要換數字：set({ to: 2500 }) 再 replay()，會從眼前的數字接著數；想從頭數就加上 resume: false。
+ * · 位數會變多時，先把 digits 留夠，機身才不會中途換寬度。整數最多 12 位，連小數共 13 輪，超過會停在上限並在主控台警告。
+ * · 抓住最右邊的字輪上下拖就能手搖，其他地方照常捲動頁面；背景設為 transparent 會留下影子。
+ *
+ * 選項
+ *   from         0                     -999999999999–999999999999  起始值：任一端是負數時，最左邊多一輪正負號
+ *   to           1000                  -999999999999–999999999999  目標值：小於起始值時倒著數，最多 12 位整數
+ *   decimals     1                     0–3 位                    小數位：小數字輪用強調色，整數加小數最多 13 輪
+ *   digits       4                     1–12 位                   最少位數：不足的位數補 0
+ *   group        true                  true | false              千分位：逗號漆在視窗下緣
+ *   prefix       ''                    文字，最多 6 字           前綴牌：例如 NT$
+ *   suffix       '公里'                文字，最多 6 字           單位牌：二到四個漢字會直排
+ *   font         字重與字體名稱                                  字體
+ *                '600 "DIN Condensed", "Bahnschrift", "Arial Narrow", "PingFang TC", "Microsoft JhengHei", sans-serif'
+ *   shell        '#5a1420'             顏色                      外殼琺瑯
+ *   drum         '#efe5d0'             顏色                      字輪顏色：數字自動取深或淺
+ *   accent       '#b8281f'             顏色                      小數輪顏色
+ *   ground       '#d3a59a'             顏色或 'transparent'      背景
+ *   detent       0.7                   0–1                       頓點：慢速時每一格卡住與回彈的力道
+ *   resume       true                  true | false              接著數：停下後只換目標值，就從目前的數字接著數；關閉則一律從起始值開始
+ *   shutter      180                   0–360 °                   快門角度：字輪拖影的長度，0 = 關閉
+ *
+ * 每件作品都有的選項
+ *   speed        1                     0.1–3 ×                   速度：播放速率，不影響曲線形狀
+ *   loop         false                 true | false              循環：播完後從頭再來
+ *   rest         0.6                   0–4 秒                    循環間隔：每次循環之間停多久
+ *   exit         false                 true | false              含退場：關閉時停在完成畫面，適合標題；開啟時會演完退場
+ *   trigger      'visible'             visible | hover | click | manual  觸發方式
+ *   interactive  true                  true | false              可以拖曳：關閉後不理會滑鼠和手指
+ *   keepTake     false                 true | false              保留手勢：循環時重播剛才的手勢，而不是回到示範
+ *   seed         1                     1–99                      隨機種子：同一個數字永遠得到同一段動作
+ *   quality      0                     0–1                       畫質：0 = 依裝置自動調整，1 = 固定最高
  */
 
 /* ================================================================================= core/params */
@@ -60,6 +86,8 @@ const commonParams = {
   rest: num(0.6, '循環間隔', { min: 0, max: 4, step: 0.1, unit: '秒', hint: '每次循環之間停多久' }),
   exit: flag(false, '含退場', { hint: '關閉時停在完成畫面，適合標題；開啟時會演完退場' }),
   trigger: pick('visible', '觸發方式', { visible: '進入畫面', hover: '滑過', click: '點擊', manual: '手動' }),
+  interactive: flag(true, '可以拖曳', { hidden: true, hint: '關閉後不理會滑鼠和手指' }),
+  keepTake: flag(false, '保留手勢', { hidden: true, hint: '循環時重播剛才的手勢，而不是回到示範' }),
   seed: num(1, '隨機種子', { min: 1, max: 99, step: 1, hint: '同一個數字永遠得到同一段動作' }),
   quality: num(0, '畫質', { min: 0, max: 1, step: 0.05, hidden: true, hint: '0 = 依裝置自動調整，1 = 固定最高' }),
 };
@@ -218,13 +246,12 @@ function at(score, id, t, i = 0) {
 
 /* ================================================================================== core/piece */
 
-/* One requestAnimationFrame for the whole page. It stops when nothing is moving. */
+/* One requestAnimationFrame for every piece made from this file. It stops when nothing is moving. */
 const running = new Set();
 let raf = 0;
 const beat = (now) => {
-  raf = 0;
+  raf = running.size ? requestAnimationFrame(beat) : 0;
   for (const fn of [...running]) fn(now);
-  if (running.size && !raf) raf = requestAnimationFrame(beat);
 };
 const start = (fn) => {
   running.add(fn);
@@ -232,18 +259,34 @@ const start = (fn) => {
 };
 
 const steps = [1, 0.7, 0.48, 0.3, 0.18];
+/** Options that never change a picture: no layout needed. */
+const clockOnly = new Set(['speed', 'loop', 'rest', 'trigger', 'quality', 'interactive', 'keepTake']);
+/** How long autoplay and `ready` wait for web fonts before going on without them. */
+const patience = 2500;
+const within = (ms, ...all) => Promise.race([Promise.all(all), new Promise((r) => setTimeout(r, ms))]);
 
 /** Turn a definition into something you call with an element. */
 function define(def) {
   const defaults = {};
   for (const [k, p] of Object.entries({ ...commonParams, ...def.params })) defaults[k] = p.default;
 
+  /** Drop undefined, turn '500' into 500, and say so when a name is wrong. */
+  const tidy = (o) => {
+    const out = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (v === undefined) continue;
+      if (!(k in defaults)) { console.warn(`overshoot: ${def.id} has no option "${k}". It knows: ${Object.keys(defaults).join(', ')}`); continue; }
+      out[k] = typeof defaults[k] === 'number' ? (Number.isFinite(Number(v)) ? Number(v) : defaults[k]) : v;
+    }
+    return out;
+  };
+
   const create = (target, options = {}) => {
     const el = typeof target === 'string' ? document.querySelector(target) : target;
     if (!el) throw new Error(`overshoot: nothing matches "${target}"`);
 
     let { score: edit, ...given } = options;
-    let opts = { ...defaults, ...clean(given) };
+    let opts = { ...defaults, ...tidy(given) };
 
     /* ---- stage ---- */
     const root = document.createElement('div');
@@ -253,15 +296,20 @@ function define(def) {
     voice.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap;';
     const art = document.createElement('div');
     art.setAttribute('aria-hidden', 'true');
-    art.style.cssText = 'position:absolute;inset:0;';
+    // Text styles of the page around it must not reach what the piece measured for itself.
+    art.style.cssText = 'position:absolute;inset:0;text-transform:none;text-indent:0;letter-spacing:normal;word-spacing:normal;direction:ltr;';
     root.append(voice, art);
+    // Only counts when the container gives no height of its own.
+    root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
     el.append(root);
-    if (el.clientHeight < 2) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const canvases = [];
     const listeners = new Map();
-    const emit = (e) => listeners.get(e)?.forEach((fn) => fn());
+    const emit = (e) => listeners.get(e)?.forEach((fn) => {
+      // A mistake in somebody's callback must not stop the clock.
+      try { fn(); } catch (err) { reportError(err); }
+    });
 
     let width = 0;
     let height = 0;
@@ -275,6 +323,10 @@ function define(def) {
     let playing = false;
     let visible = false;
     let begun = false;
+    let held = false; // paused or seeked on purpose: autoplay keeps its hands off
+    let posing = false; // `time` is the poster frame, not a place to continue from
+    let failed = false;
+    let loaded = false; // the take came from loadTake()
     let dirty = true;
     let dead = false;
     let resting = 0;
@@ -287,7 +339,7 @@ function define(def) {
     const input = new InputTrack();
     const quality = () => opts.quality || (still ? 1 : steps[tier]);
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
-    const length = () => Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd);
+    const length = () => (score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host = {
       root: art,
@@ -308,6 +360,7 @@ function define(def) {
       },
       needFont(spec, sample) {
         const css = fontAt(spec, 64);
+        wanted.add(spec);
         // check() is true when the fonts are loaded or are not web fonts at all.
         let have = true;
         try { have = document.fonts.check(css, sample); } catch { return; }
@@ -317,13 +370,33 @@ function define(def) {
       invalidate: () => wake(),
     };
     const fonts = [];
+    const wanted = new Set();
+    // A stylesheet may bring the font after the piece exists.
+    const lateFont = (e) => {
+      const names = e.fontfaces.map((f) => f.family.replace(/["']/g, ''));
+      if (names.some((n) => [...wanted].some((w) => w.includes(n)))) mark('font');
+    };
+    document.fonts?.addEventListener('loadingdone', lateFont);
 
-    let renderer = def.mount(host);
+    /* The renderer is made when the piece first gets near the screen, or when someone asks for it. */
+    let renderer = null;
+    const mount = () => {
+      try {
+        renderer = def.mount(host);
+      } catch (err) {
+        failed = true;
+        console.warn(`overshoot: ${def.id} cannot run here, showing its text instead.`, err);
+        art.replaceChildren();
+        canvases.length = 0;
+        voice.style.cssText = 'position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:1em;font-size:clamp(20px,6vmin,56px);white-space:pre-wrap;';
+        voice.textContent = def.say(opts);
+      }
+    };
     const remount = () => {
-      renderer.dispose?.();
+      renderer?.dispose?.();
       canvases.length = 0;
       art.replaceChildren();
-      renderer = def.mount(host);
+      mount();
       mark('*');
     };
 
@@ -333,11 +406,12 @@ function define(def) {
       wake();
     }
     function relayout() {
+      if (!renderer && !failed) mount();
       if (!pending.size) return;
       const what = pending;
       pending = new Set();
       score ??= def.score(opts, 1);
-      units = Math.max(1, renderer.layout(what));
+      units = Math.max(1, renderer ? renderer.layout(what) : 1);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) input.touches = def.demo ? def.demo(opts, score) : [];
       voice.textContent = def.say(opts);
@@ -345,6 +419,7 @@ function define(def) {
     }
     function paint(t) {
       relayout();
+      if (!renderer) return;
       const w = Math.max(1, Math.round(width * host.dpr));
       const h = Math.max(1, Math.round(height * host.dpr));
       for (const c of canvases) {
@@ -359,8 +434,6 @@ function define(def) {
 
     /* ---- clock ---- */
     let before = 0;
-    let slow = 0;
-    let quick = 0;
     function frame(now) {
       const gap = before ? now - before : 0;
       before = now;
@@ -376,11 +449,12 @@ function define(def) {
         const end = length();
         if (time >= end) {
           time = end;
-          if (opts.loop && !takeEnd) {
+          if (opts.loop) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
               time = 0;
+              if (takeEnd && !opts.keepTake && !loaded) dropTake();
               emit('loop');
             }
           } else {
@@ -399,11 +473,31 @@ function define(def) {
       }
       if (!playing && !dirty && !pending.size) sleep();
     }
+    /**
+     * Fewer pixels when frames come late. Judged by effect: a browser that caps itself at 30 fps does not
+     * get faster by drawing less, so a step that did not help is taken back and not tried again.
+     */
+    let sum = 0;
+    let count = 0;
+    let prior = 0; // average gap before the last step down
+    let calmRuns = 0;
+    let climbs = 1; // every climb waits longer, so quality does not flicker
+    let capped = 0; // the gap that turned out to be the browser's own pace
     function govern(gap) {
       if (opts.quality || !gap || gap > 250) return;
-      if (gap > 24) { slow++; quick = 0; } else { quick++; if (slow) slow -= 0.25; }
-      if (slow > 14 && tier < steps.length - 1) { tier++; slow = 0; quick = 0; }
-      if (quick > 600 && tier > 0) { tier--; quick = -3000; slow = 0; }
+      sum += gap;
+      if (++count < 24) return;
+      const avg = sum / count;
+      sum = count = 0;
+      if (prior) {
+        if (avg > prior * 0.88) { capped = avg; tier = Math.max(0, tier - 1); }
+        prior = 0;
+        return;
+      }
+      if (capped && avg < capped * 1.25) return;
+      if (avg > 23 && tier < steps.length - 1) { prior = avg; tier++; calmRuns = 0; capped = 0; }
+      else if (avg < 18.5 && tier > 0 && ++calmRuns > 12 * climbs) { tier--; climbs *= 3; calmRuns = 0; }
+      else if (avg >= 18.5) calmRuns = 0;
     }
     const wake = () => {
       dirty = true;
@@ -418,35 +512,53 @@ function define(def) {
     const play = () => {
       if (dead || playing) return;
       begun = true;
-      if (score && time >= length() - 1e-3) { time = 0; resting = 0; }
+      held = false;
+      if (posing || (score && time >= length() - 1e-3)) { time = 0; resting = 0; }
+      posing = false;
       playing = true;
       before = 0;
       if (visible) start(frame);
       emit('play');
     };
     const pause = () => {
+      begun = held = true;
       if (!playing) return;
       playing = false;
       wake();
       emit('pause');
     };
-    const seek = (t) => {
-      begun = true;
+    const seek = (t, at = false) => {
+      begun = held = true;
+      posing = false;
       const was = playing;
       playing = false;
       relayoutIfSized();
       time = Math.max(0, Math.min(score ? length() : t, t));
       resting = 0;
       const now = performance.now();
-      draft = now - lastSeek < 90;
+      draft = !at && now - lastSeek < 90;
       lastSeek = now;
       clearTimeout(refine);
+      if (at && roomy() && !fixed) { still = true; paint(time); }
       if (draft) refine = setTimeout(() => { draft = false; wake(); }, 130);
       wake();
       if (was) emit('pause');
     };
     const relayoutIfSized = () => { if (roomy()) relayout(); };
-    const replay = () => { time = 0; resting = 0; playing = false; play(); };
+    const replay = () => {
+      if (takeEnd && !opts.keepTake && !loaded) dropTake();
+      time = 0;
+      resting = 0;
+      playing = false;
+      play();
+    };
+    const dropTake = () => {
+      takeEnd = 0;
+      loaded = false;
+      pending.add('take'); // brings the demo pass back
+      renderer?.onInput?.(0);
+      wake();
+    };
 
     /* ---- gestures become recordings ---- */
     const off = [];
@@ -454,58 +566,96 @@ function define(def) {
       root.addEventListener(type, fn, o);
       off.push(() => root.removeEventListener(type, fn, o));
     };
-    if (def.interactive) {
-      root.style.touchAction = def.touch ?? 'pan-y';
-      let held = -1;
-      const record = (e, down, over) => {
+    if (def.interactive && opts.interactive) {
+      const touch = def.touch ?? 'pan-y';
+      root.style.touchAction = touch;
+      let finger = -1;
+      let fresh = null; // how things were before this finger began a take
+      let maybe = null; // a touch that may still turn out to be a scroll
+      const spot = (e) => {
         const r = root.getBoundingClientRect();
-        if (!r.width) return;
+        return r.width ? { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height } : null;
+      };
+      const record = (e, down, over) => {
+        const at = spot(e);
+        if (!at || !renderer || !opts.interactive) return;
         const first = !takeEnd;
         if (first) {
           // First contact: the demo pass is kept up to now, the visitor owns the rest.
           if (score) time = Math.min(time, score.hold);
           input.touches = input.touches.filter((q) => q.t < time);
         }
+        loaded = false;
+        resting = 0;
+        posing = false;
         takeEnd = time + (def.settle ?? 2);
         if (first) emit('take');
-        input.record({ t: time + 1e-4, x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, down, over });
+        input.record({ t: time + 1e-4, ...at, down, over });
         renderer.onInput?.(time);
-        if (!playing) { playing = true; before = 0; begun = true; emit('play'); }
+        if (!playing) { playing = true; before = 0; begun = true; held = false; emit('play'); }
         wake();
       };
-      listen('pointerdown', (e) => {
-        if (e.button || held >= 0) return;
-        held = e.pointerId;
-        root.setPointerCapture(e.pointerId);
+      const press = (e) => {
+        maybe = null;
+        finger = e.pointerId;
+        fresh = takeEnd ? null : { playing, time };
+        try { root.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
         record(e, true, true);
+      };
+      const drop = () => { if (maybe) clearTimeout(maybe.timer); maybe = null; };
+      listen('pointerdown', (e) => {
+        const at = spot(e);
+        if (e.button || finger >= 0 || !at || !renderer || (renderer.grab && !renderer.grab(at.x, at.y))) return;
+        if (e.pointerType === 'mouse' || touch === 'none') return press(e);
+        drop();
+        maybe = { e, timer: setTimeout(() => press(e), 160) };
       });
       listen('pointermove', (e) => {
-        if (held === e.pointerId) record(e, true, true);
-        else if (held < 0 && def.interactive === 'hover' && e.pointerType === 'mouse') record(e, false, true);
+        if (maybe && maybe.e.pointerId === e.pointerId) {
+          const dx = Math.abs(e.clientX - maybe.e.clientX);
+          const dy = Math.abs(e.clientY - maybe.e.clientY);
+          if (Math.max(dx, dy) < 5) return;
+          const scrolls = touch === 'pan-y' ? dy > dx : dx > dy;
+          const from = maybe.e;
+          drop();
+          if (!scrolls) press(from);
+        }
+        if (finger === e.pointerId) record(e, true, true);
+        else if (finger < 0 && def.interactive === 'hover' && e.pointerType === 'mouse') record(e, false, true);
       });
-      const up = (e) => {
-        if (held !== e.pointerId) return;
-        held = -1;
+      listen('pointerup', (e) => {
+        if (maybe && maybe.e.pointerId === e.pointerId) { const from = maybe.e; drop(); press(from); } // a tap
+        if (finger !== e.pointerId) return;
+        finger = -1;
         record(e, false, e.pointerType === 'mouse');
-      };
-      listen('pointerup', up);
-      listen('pointercancel', up);
-      if (def.interactive === 'hover') listen('pointerleave', (e) => { if (held < 0 && takeEnd) record(e, false, false); });
+      });
+      listen('pointercancel', (e) => {
+        drop();
+        if (finger !== e.pointerId) return;
+        finger = -1;
+        if (!fresh) return record(e, false, false);
+        // The browser took the finger away to scroll the page: as if it had never touched the piece.
+        dropTake();
+        time = fresh.time;
+        if (!fresh.playing) pause();
+      });
+      off.push(drop);
+      if (def.interactive === 'hover') listen('pointerleave', (e) => { if (finger < 0 && takeEnd && e.pointerType === 'mouse') record(e, false, false); });
     }
-    listen('pointerenter', (e) => { if (opts.trigger === 'hover' && e.pointerType === 'mouse' && !playing) replay(); });
+    listen('pointerenter', (e) => { if (opts.trigger === 'hover' && e.pointerType === 'mouse' && !playing && !reduced.matches) replay(); });
     listen('click', () => { if (opts.trigger === 'click' || (opts.trigger === 'hover' && matchMedia('(hover: none)').matches)) replay(); });
 
     /* ---- the outside world ---- */
     const poster = () => (score ? score.hold : 0) * (def.poster ?? 1);
+    const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
-      if (begun || !visible || !roomy() || opts.trigger === 'manual') return;
+      if (begun || !visible || !roomy()) return;
       relayout();
-      if (reduced.matches) { begun = true; time = poster(); wake(); return; }
-      if (opts.trigger !== 'visible') { time = poster(); wake(); return; }
+      if (reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
-      const go = () => { if (!dead && !playing && time === 0) play(); };
-      if (fonts.length) void Promise.race([Promise.all(fonts), new Promise((r) => setTimeout(r, 2500))]).then(go);
+      const go = () => { if (!dead && !playing && !held && opts.trigger === 'visible' && (posing || time === 0)) play(); };
+      if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
     const sizes = new ResizeObserver(() => {
@@ -519,10 +669,18 @@ function define(def) {
       if (w === width && h === height) return false;
       width = w;
       height = h;
+      if (roomy()) { sized.forEach((fn) => fn()); sized.length = 0; }
       return true;
     }
+    const sized = [];
+    let warned = false;
+    const near = new IntersectionObserver((list) => { if (list[list.length - 1].isIntersecting) { near.disconnect(); void boot(); } }, { rootMargin: '600px' });
     const seen = new IntersectionObserver((list) => {
       visible = list[list.length - 1].isIntersecting;
+      if (visible && !roomy() && !warned) {
+        warned = true;
+        console.warn(`overshoot: ${def.id} has no room (${root.clientWidth}×${root.clientHeight} px). Give its container a width and a height.`, el);
+      }
       if (!visible) return sleep();
       before = 0;
       wake();
@@ -531,22 +689,27 @@ function define(def) {
     measure();
     sizes.observe(root);
     seen.observe(root);
+    near.observe(root);
 
-    const ready = (async () => {
-      while (!dead && !roomy()) await new Promise((r) => setTimeout(r, 30));
+    let booting = null;
+    const boot = () => (booting ??= (async () => {
+      if (!roomy()) await new Promise((r) => sized.push(r));
       if (dead) return;
       relayout();
-      for (let i = 0; i < fonts.length; i++) await fonts[i]; // the list may grow while waiting
+      // The list may grow while waiting: new text can need another slice of the font.
+      const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
+      await within(patience, all());
       if (dead) return;
-      if (!begun && opts.trigger !== 'visible') time = poster();
-      paint(time);
+      if (!begun && (opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!fixed) paint(time);
       emit('ready');
-    })();
+    })());
+    let queue = Promise.resolve();
 
     const piece = {
       el,
       root,
-      get duration() { relayoutIfSized(); return score ? length() : 0; },
+      get duration() { relayoutIfSized(); return length(); },
       get time() { return time; },
       get playing() { return playing; },
       get taken() { return takeEnd > 0; },
@@ -555,38 +718,41 @@ function define(def) {
       get options() { return { ...opts, score: edit }; },
       input,
       get rate() { return rate; },
-      set rate(r) { rate = r; },
+      set rate(r) { rate = Math.max(0, r); },
       play,
       pause,
       replay,
       seek,
-      ready,
+      get ready() { return boot(); },
+      get failed() { return failed; },
       set(next) {
         const { score: s, ...rest } = next;
         if ('score' in next) { edit = s; pending.add('score'); }
-        for (const [k, v] of Object.entries(clean(rest))) {
+        for (const [k, v] of Object.entries(tidy(rest))) {
           if (opts[k] === v) continue;
           opts = { ...opts, [k]: v };
+          if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if ('trigger' in next) wantStart();
         if (!pending.size) return;
         relayoutIfSized();
         pending.size || (dirty = true);
         time = Math.min(time, score ? length() : time);
+        if (posing) time = poster();
         wake();
       },
       clearTake() {
         if (!takeEnd) return;
-        takeEnd = 0;
-        mark('take');
-        renderer.onInput?.(0);
+        dropTake();
         replay();
       },
       loadTake(touches) {
         if (!touches.length) return;
         input.touches = touches.slice();
         takeEnd = input.last + (def.settle ?? 2);
-        renderer.onInput?.(0);
+        loaded = true;
+        renderer?.onInput?.(0);
         emit('take');
         wake();
       },
@@ -611,8 +777,12 @@ function define(def) {
         wake();
         return copy;
       },
-      async capture(o, each) {
-        await ready;
+      capture(o, each) {
+        const run = async () => {
+        await boot();
+        if (dead) return;
+        const hold = el.style.minHeight;
+        el.style.minHeight = `${el.offsetHeight}px`; // the stage leaves the flow for a while
         const css = root.style.cssText;
         const [w, h] = [width, height];
         fixed = { width: o.width, height: o.height, scale: o.scale ?? 1 };
@@ -624,7 +794,7 @@ function define(def) {
         pending.add('size');
         try {
           relayout();
-          for (let i = 0; i < fonts.length; i++) await fonts[i];
+          await within(patience, ...fonts);
           const from = o.from ?? 0;
           const n = Math.max(1, Math.round(((o.to ?? length()) - from) * o.fps));
           for (let i = 0; i < n && !dead; i++) {
@@ -636,11 +806,17 @@ function define(def) {
           fixed = null;
           still = was;
           root.style.cssText = css;
+          el.style.minHeight = hold;
           width = w;
           height = h;
           measure();
           mark('size');
         }
+        };
+        // One at a time: two exports would fight over the same stage.
+        const job = queue.then(run);
+        queue = job.catch(() => {});
+        return job;
       },
       destroy() {
         if (dead) return;
@@ -650,18 +826,16 @@ function define(def) {
         off.forEach((fn) => fn());
         sizes.disconnect();
         seen.disconnect();
+        near.disconnect();
+        document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
-        renderer.dispose?.();
+        renderer?.dispose?.();
         root.remove();
       },
     };
     return piece;
   };
   return Object.assign(create, { def });
-}
-
-function clean(o) {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 }
 
 /* =================================================================================== core/rand */
@@ -685,16 +859,26 @@ const smooth = (a, b, x) => {
 
 /* ========================================================================= pieces/carry/motion */
 
-/** Counting is done in whole steps of the lowest drum. */
-function readCount(o, max) {
-  const places = Math.round(clamp(o.decimals, 0, 3));
+/** Digits before the decimal point, and digits in all. Beyond that a counter stops at its largest number. */
+const WHOLE_DIGITS = 12;
+const ALL_DIGITS = 13;
+
+/** Set on a counter's options when it should go on from the number it is showing. */
+const carriedOn = Symbol('number showing when the target changed');
+
+function readCount(o) {
+  const going = o[carriedOn] !== undefined;
+  const ends = [o[carriedOn] ?? o.from, o.to].map((v) => (Number.isFinite(v) ? v : 0));
+  const top = 10 ** WHOLE_DIGITS - 1;
+  const kept = ends.map((v) => clamp(v, -top, top));
+  const asked = Math.round(clamp(o.decimals, 0, 3));
+  const need = Math.max(...kept.map((v) => String(Math.floor(Math.abs(v) + 0.5 / 10 ** asked)).length));
+  const places = Math.min(asked, ALL_DIGITS - need);
   const scale = 10 ** places;
-  const top = 10 ** (max - places) - 1;
-  const step = (v) => Math.round(clamp(Number.isFinite(v) ? v : 0, 0, top) * scale);
-  const from = step(o.from);
-  const to = step(o.to);
-  const need = String(Math.floor(Math.max(from, to) / scale)).length;
-  return { from, to, scale, places, whole: Math.round(clamp(Math.max(need, o.digits), 1, max - places)) };
+  const [from, to] = kept.map((v) => Math.round(v * scale) || 0); // no minus zero
+  const whole = Math.round(clamp(o.digits, need, Math.min(WHOLE_DIGITS, ALL_DIGITS - places)));
+  const signed = from < 0 || to < 0;
+  return { from, to, scale, places, whole, signed, going, drums: whole + places + +signed, cut: places < asked || ends.some((v) => Math.abs(v) > top) };
 }
 
 /** Turn positions and speeds into keys whose bezier handles match those speeds: no kinks at a key. */
@@ -711,51 +895,71 @@ function flow(points, total) {
   });
 }
 
-function countScore(c, drums) {
+/** Exponential run-up and braking: at a middle point, the geometric mean of the speeds on either side. */
+function cruise(points, first, last) {
+  for (let i = first; i <= last; i++) {
+    const [t0, p0] = points[i - 1];
+    const [t1, p1] = points[i + 1];
+    const s0 = (points[i][1] - p0) / (points[i][0] - t0);
+    const s1 = (p1 - points[i][1]) / (t1 - points[i][0]);
+    points[i][2] = Math.sqrt(Math.max(0, s0 * s1));
+  }
+}
+
+function countScore(c) {
+  const { drums, going } = c;
   const n = Math.max(1, Math.abs(c.to - c.from));
   const still = c.to === c.from;
   // The last step is a scene of its own: everything before it ends one step short.
   // A handful of steps gets a shorter run; from 60 up the length no longer depends on the number.
-  const a = 1.9 + 1.84 * Math.min(1, Math.log(n) / Math.log(60));
+  const a = (going ? 0.75 : 1.9) + (going ? 1.7 : 1.84) * Math.min(1, Math.log(n) / Math.log(60));
+  const brake = n - Math.max(12, n * 0.012);
   let points;
-  if (n > 60) {
-    // Heavy start and one slow carry in close-up, then exponential run-up and exponential braking.
-    points = [[0.35, 0, 0], [1.0, 9, 9], [1.24, 10.4, 11], [1.5, Math.min(24, n * 0.2), 0], [2.02, n * 0.16, 0], [2.42, n * 0.74, 0], [2.9, n - Math.max(12, n * 0.012), 0], [3.36, n - 3, 0], [a, n - 1, 0]];
-    for (let i = 3; i < 8; i++) {
-      const [t0, p0] = points[i - 1];
-      const [t1, p1] = points[i + 1];
-      // Geometric mean of the two neighbouring speeds: the natural speed on an exponential.
-      const s0 = (points[i][1] - p0) / (points[i][0] - t0);
-      const s1 = (p1 - points[i][1]) / (t1 - points[i][0]);
-      points[i][2] = Math.sqrt(Math.max(0, s0 * s1));
-    }
+  if (n <= 60) points = [[going ? 0.2 : 0.35, 0, 0], [a, n - 1, 0]];
+  else if (going) {
+    points = [[0.2, 0, 0], [0.62, n * 0.05, 0], [1.12, n * 0.7, 0], [1.62, brake, 0], [2.07, n - 3, 0], [a, n - 1, 0]];
+    cruise(points, 1, 4);
   } else {
-    points = [[0.35, 0, 0], [a, n - 1, 0]];
+    // Heavy start and one slow carry in close-up before it runs.
+    points = [[0.35, 0, 0], [1.0, 9, 9], [1.24, 10.4, 11], [1.5, Math.min(24, n * 0.2), 0], [2.02, n * 0.16, 0], [2.42, n * 0.74, 0], [2.9, brake, 0], [3.36, n - 3, 0], [a, n - 1, 0]];
+    cruise(points, 3, 7);
   }
   const land = a + 1.1;
   const keys = flow(points, n);
   // Slack is taken up, the load is felt, then the drum goes over and stops dead in its detent.
   keys[keys.length - 1].e = [0.4, 0, 0.6, 1];
   keys.push({ t: a + 0.76, v: (n - 0.7) / n, e: [0.45, 0.25, 0.75, 0.6] }, { t: land, v: 1 });
-  const hold = land + 2.1;
-  const zero = hold + 0.3;
-  const each = 0.085;
-  const done = zero + 0.72 + each * (drums - 1);
+  const hold = land + 2.4;
+  const zero = hold + 0.24;
+  const each = Math.min(0.085, 0.5 / Math.max(1, drums - 1));
+  const done = zero + 0.68 + each * (drums - 1);
+  const away = a * 0.775; // the camera has pulled back by now
+  const rest = [9, 41, 1.02]; // the picture it comes to rest in
   return {
     tracks: {
       count: { label: '計數', count: 1, keys: still ? [{ t: 0, v: 1 }] : keys },
-      pull: { label: '鏡頭拉遠', count: 1, keys: [{ t: 0, v: 0, e: 'linear' }, { t: a * 0.3, v: 0.03, e: [0.62, 0, 0.16, 1] }, { t: a * 0.775, v: 1, e: 'linear' }, { t: hold + 0.35, v: 1.02, e: [0.7, 0, 0.12, 1] }, { t: done + 0.55, v: 0 }] },
-      push: { label: '鏡頭逼近', count: 1, keys: [{ t: a * 0.79, v: 0, e: [0.6, 0, 0.3, 1] }, { t: a + 0.35, v: 0.92, e: 'linear' }, { t: land + 0.18, v: 1, e: [0.55, 0, 0.15, 1] }, { t: land + 1.2, v: 0 }] },
-      light: { label: '柔光箱', unit: '°', count: 1, keys: [{ t: 0, v: 62, e: [0.5, 0, 0.3, 1] }, { t: a * 0.775, v: 47, e: 'linear' }, { t: hold + 0.3, v: 41, e: curves.swing }, { t: done + 0.5, v: 62 }] },
-      lever: { label: '歸零桿', count: 1, keys: [{ t: hold, v: 0, e: [0.6, 0, 0.8, 0.5] }, { t: hold + 0.26, v: 1, e: 'linear' }, { t: done - 0.12, v: 1, e: [0.3, 0, 0.2, 1.3] }, { t: done + 0.28, v: 0 }] },
-      zero: { label: '歸零', unit: '輪', each, count: drums, keys: [{ t: zero, v: 0, e: [0.42, 0, 0.62, 0.82] }, { t: zero + 0.72, v: 1 }] },
+      pull: {
+        label: '鏡頭拉遠', count: 1, keys: going ? [{ t: 0, v: rest[2] }]
+          : [{ t: 0, v: 0, e: 'linear' }, { t: a * 0.3, v: 0.03, e: [0.62, 0, 0.16, 1] }, { t: away, v: 1, e: 'linear' }, { t: hold, v: rest[2], e: 'hold' }, { t: hold + 0.3, v: rest[2], e: [0.7, 0, 0.12, 1] }, { t: done + 0.5, v: 0 }],
+      },
+      push: { label: '鏡頭逼近', count: 1, keys: [{ t: a * (going ? 0.3 : 0.79), v: 0, e: [0.6, 0, 0.3, 1] }, { t: a + (going ? 0 : 0.35), v: 0.92, e: 'linear' }, { t: land + 0.5, v: 1.02, e: [0.5, 0, 0.14, 1] }, { t: land + 1.4, v: 0 }] },
+      orbit: {
+        label: '鏡頭繞行', unit: '°', count: 1, keys: [
+          { t: going ? 0 : away * 0.6, v: going ? rest[0] : 0, e: [0.4, 0, 0.3, 1] }, { t: a * 0.85, v: 0 },
+          { t: land + 0.5, v: 0, e: [0.45, 0, 0.35, 0.94] }, { t: land + 1.4, v: rest[0] + 5, e: [0.3, 0.3, 0.45, 1] }, { t: hold, v: rest[0] },
+          ...(going ? [] : [{ t: hold + 0.3, v: rest[0], e: [0.6, 0, 0.2, 1] }, { t: done + 0.4, v: 0 }]),
+        ],
+      },
+      light: { label: '柔光箱', unit: '°', count: 1, keys: going ? [{ t: 0, v: rest[1] }] : [{ t: 0, v: 62, e: [0.5, 0, 0.3, 1] }, { t: away, v: 47, e: 'linear' }, { t: hold, v: rest[1], e: curves.swing }, { t: done + 0.45, v: 62 }] },
+      lever: { label: '歸零桿', count: 1, keys: [{ t: hold, v: 0, e: [0.6, 0, 0.8, 0.5] }, { t: hold + 0.22, v: 1, e: 'linear' }, { t: done - 0.12, v: 1, e: [0.3, 0, 0.2, 1.3] }, { t: done + 0.28, v: 0 }] },
+      zero: { label: '歸零', unit: '輪', each, count: drums, keys: [{ t: zero, v: 0, e: [0.42, 0, 0.62, 0.82] }, { t: zero + 0.68, v: 1 }] },
     },
     marks: [
-      ...(n > 60 ? [{ t: 1.0, label: '第一次進位' }] : []), ...(still ? [] : [{ t: a, label: '差一步' }, { t: land, label: '進位' }]),
+      ...(n > 60 && !going ? [{ t: 1.0, label: '第一次進位' }] : []), ...(still ? [] : [{ t: a, label: '差一步' }, { t: land, label: '進位' }]),
       { t: hold, label: '按下歸零' }, { t: done, label: '歸零' },
     ],
     hold,
-    end: done + 0.72,
+    end: done + 0.6,
   };
 }
 
@@ -796,8 +1000,8 @@ function inputAt(s, c, t, strength) {
   return detented(c.from + span * at(s, 'count', t), speed, strength, span >= 0);
 }
 
-/** Digits the trip button sends each drum back to: those of the starting value, so a loop joins up. */
-const homeDigit = (c, k) => Math.floor(c.from / 10 ** k + 1e-9) % 10;
+/** Digits the reset lever sends each drum back to: those of the starting value, so a loop joins up. */
+const homeDigit = (c, k) => (c.signed && k === c.drums - 1 ? +(c.from < 0) : Math.floor(Math.abs(c.from) / 10 ** k + 1e-9) % 10);
 
 /* ===================================================================================== core/gl */
 
@@ -821,6 +1025,8 @@ class GL {
   /** Render targets may hold half floats (nearly everywhere). */
   half;
   trash = [];
+
+  canvas;
 
   constructor(canvas, opts = {}) {
     this.canvas = canvas;
@@ -1058,6 +1264,7 @@ class Shutter {
   scene;
   add;
   out;
+  g;
   constructor(g, o = {}) {
     this.g = g;
     this.scene = g.target(4, 4, { float: true, depth: o.depth });
@@ -1106,8 +1313,8 @@ void main() { vec4 c = texture(src, uv); vec3 s = c.a > 0.0 ? toSrgb(c.rgb / c.a
 
 /* ========================================================================= pieces/carry/shader */
 
-/** Most drums one counter can hold. */
-const CARRY_MAX = 11;
+/** Most drums one counter can hold: thirteen digits and one drum for the sign. */
+const CARRY_MAX = 14;
 
 /**
  * The whole instrument, ray-traced. Lengths are in drum radii: the drums are cylinders of radius 1
@@ -1128,9 +1335,11 @@ uniform vec2 strip;            // its size in texels
 uniform float mean;            // the ink that was removed
 uniform sampler2D face;        // r: ink on the unit plates, g: paint on the front plate
 uniform vec2 res, jitter;
-uniform vec3 eye, look, key, keyTint;
+uniform vec3 eye, look, eyeGo, lookGo, key, keyTint; // *Go: camera travel while this sub-frame is exposed
+uniform float shift;           // another noise pattern for every sub-frame
 uniform float fov, count, wide, gap, left;   // drum width, gap width, left edge of the first drum
-uniform vec4 drums[MAX];       // position (turns) at shutter open, turns while open, axial play, decimal?
+uniform float first;           // first gap with gears in it: a sign drum has none
+uniform vec4 drums[MAX];       // position (turns) at shutter open, turns while open, axial play, 1 = decimal, 2 = sign
 uniform vec4 gears[MAX];       // per gap: ring angle, ring blur, sector angle, sector blur
 uniform vec4 body;             // front plate: centre, half size
 uniform vec4 plates[2];        // unit plates: centre, half size (0 = none)
@@ -1143,6 +1352,8 @@ uniform float opaque;
 ${glslKit}
 const float PI = 3.14159265;
 const float FRONT = 1.2, BACK = -0.9, LIP = 0.17, SHEET = 0.2;
+const vec2 ROOM = vec2(0.2, 0.3);            // space round the drums behind the lip of the window
+const float ARM = 0.3;                       // how far beside the case the reset lever swings
 const float RING = 0.86, TOOTH = 0.034;
 const float PINION = RING * 8.0 / 30.0;      // 30 teeth on the ring, 8 on the pinion
 const float MESH = -0.86;                    // where on the drum the pinion sits, below the reading line
@@ -1193,8 +1404,8 @@ float tooth(float phase, float still) { return clamp(cos(phase) * 1.7 - 0.35, -1
 float shell(vec3 p) {
   vec2 w = vec2(rbox(p.xy - body.xy, body.zw, 0.3), abs(p.z - (FRONT + BACK) * 0.5) - (FRONT - BACK) * 0.5) + LIP;
   float d = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - LIP;
-  // The case is hollow: behind the lip of the window the drums turn free of any wall.
-  d = max(d, -max(rbox(p.xy, win + 0.45, 0.07), p.z - FRONT + SHEET));
+  // The case is hollow: behind the lip of the window the drums turn free of any wall. See chamber().
+  d = max(d, -max(rbox(p.xy, win + ROOM, 0.07), p.z - FRONT + SHEET));
   return smax(d, -rbox(p.xy, win, 0.07), 0.1);
 }
 float bead(vec3 p) { return length(vec2(rbox(p.xy, win, 0.07) - 0.06, p.z - FRONT)) - 0.052; }
@@ -1203,11 +1414,11 @@ float outside(vec3 p) { return min(shell(p), bead(p)); }
 /* Reset lever: a boss on the side, a brass arm, an ivory ball. y picks the material. */
 vec2 handle(vec3 p) {
   p.x -= body.x + body.z;
-  float boss = max(length(p.yz) - 0.2, abs(p.x - 0.1) - 0.16) - 0.02;
+  float boss = max(length(p.yz) - 0.2, abs(p.x - ARM * 0.5 - 0.04) - ARM * 0.5 - 0.03) - 0.02;
   vec2 dir = lever.yx;
   float s = clamp(dot(p.yz, dir), 0.0, 1.3);
-  float arm = length(vec3(p.x - 0.2, p.yz - dir * s)) - mix(0.07, 0.045, s / 1.3);
-  float ball = length(vec3(p.x - 0.2, p.yz - dir * 1.36)) - 0.17;
+  float arm = length(vec3(p.x - ARM, p.yz - dir * s)) - mix(0.07, 0.045, s / 1.3);
+  float ball = length(vec3(p.x - ARM, p.yz - dir * 1.36)) - 0.17;
   float m = min(boss, arm);
   return ball < m ? vec2(ball, 1.0) : vec2(m, 0.0);
 }
@@ -1227,7 +1438,7 @@ float works(vec3 p) {
   kind = 0; slot = int(g);
   float e = r - 0.42;
   if (e < d) { d = e; kind = 2; }
-  if (g >= 0.0 && g < count - 1.5) {
+  if (g > first - 0.5 && g < count - 1.5) {
     vec4 w = gears[int(g)];
     float phi = atan(p.y, p.z);
     // Ring on the higher drum.
@@ -1278,11 +1489,32 @@ vec3 metal(vec3 tint, vec3 n, vec3 rd, float rough, float vis) {
   return fresnel(tint, dot(-rd, n)) * (studio(r, rough) * vis * 0.95) + tint * 0.10 * vis * keyTint * max(dot(n, key), 0.0);
 }
 
+/* Inside of the case, seen past the drums: blackened walls, lit only by what comes through the window. */
+float wallAt(vec3 ro, vec3 rd, out vec3 n) {
+  vec2 b = win + ROOM;
+  vec3 s = (mix(vec3(-b, BACK + 0.1), vec3(b, FRONT), step(0.0, rd)) - ro) / rd;
+  float t = min(s.x, min(s.y, s.z));
+  n = t == s.x ? vec3(-sign(rd.x), 0, 0) : t == s.y ? vec3(0, -sign(rd.y), 0) : vec3(0, 0, 1);
+  return t;
+}
+vec3 chamber(vec3 p, vec3 n, vec3 rd) {
+  float sky = through(p, normalize(n * 0.7 + vec3(0, 0.12, 1)), 0.9);
+  float r = length(p.yz);
+  if (abs(n.x) > 0.5 && r < 0.56) {
+    // The axle runs in a bush.
+    vec3 m = normalize(n + vec3(0, p.yz / r) * smoothstep(0.5, 0.56, r) * 0.9);
+    return metal(BRASS, m, rd, 0.25, 0.12 + 0.4 * sky) * smoothstep(0.42, 0.47, r);
+  }
+  vec3 paint = shellTint * 0.05 + 0.006;
+  return paint * (keyTint * max(dot(n, key), 0.0) * through(p, key, 0.3) * 1.4 + 0.75 * sky + 0.06);
+}
+
 vec3 shadeDrum(vec3 p, vec3 n, vec3 rd, int i, float px, bool rim) {
   vec4 d = drums[i];
   float lx = p.x - left - float(i) * (wide + gap) - d.z;
-  vec3 skin = d.w > 0.5 ? accentTint : drumTint;
-  vec3 mark = d.w > 0.5 ? accentInk : inkTint;
+  bool tenth = d.w > 0.5 && d.w < 1.5;
+  vec3 skin = tenth ? accentTint : drumTint;
+  vec3 mark = tenth ? accentInk : inkTint;
   float ink = 0.0;
   if (!rim) {
     float phi = atan(p.y, p.z);
@@ -1292,29 +1524,40 @@ vec3 shadeDrum(vec3 p, vec3 n, vec3 rd, int i, float px, bool rim) {
     vec2 a = vec2(lx / wide - px / wide * 0.5, v - foot * 0.5) * strip;
     vec2 b = vec2(lx / wide + px / wide * 0.5, v + d.y + foot * 0.5) * strip;
     vec2 lo = min(a, b), hi = max(a, b), grow = max(1.0 - (hi - lo), 0.0) * 0.5;
-    ink = inkIn(lo - grow, hi + grow);
+    if (d.w > 1.5) {
+      // Sign drum: a bar on every other face, averaged over the same rectangle as the numerals.
+      vec2 y = vec2(lo.y - grow.y, hi.y + grow.y) / strip.y * 10.0;
+      vec2 run = floor(y * 0.5) * 0.18 + clamp(mod(y, 2.0) - 1.41, 0.0, 0.18);
+      vec2 x = clamp((vec2(lo.x - grow.x, hi.x + grow.x) / strip.x - 0.2) / 0.6, 0.0, 1.0) * 0.6;
+      ink = clamp((run.y - run.x) / (y.y - y.x), 0.0, 1.0) * clamp((x.y - x.x) * strip.x / (hi.x - lo.x + 2.0 * grow.x), 0.0, 1.0);
+    } else ink = inkIn(lo - grow, hi + grow);
     // Rounded shoulders.
     float e = min(lx, wide - lx);
     float k = smoothstep(0.035, 0.0, e);
     n = normalize(n + vec3(lx < wide * 0.5 ? -1.0 : 1.0, 0, 0) * k * 0.9);
   }
   vec3 tint = mix(skin, mark, ink);
-  float vis = through(p, key, 0.15);
+  // The lip's shadow has a wide penumbra, and no two drums sit at quite the same height under it.
+  vec3 seat = vec3(0, d.z * 5.0, 0);
+  float vis = through(p + seat, key, 0.36 + d.z * 6.0);
   float open = through(p, vec3(0, 0.12, 0.99), 0.95);
   float lamb = max(dot(n, key), 0.0);
   vec3 lit = tint * (keyTint * 0.88 * lamb * vis + vec3(0.26, 0.25, 0.24) * open * (0.2 + 0.8 * n.z * n.z));
   lit += tint * groundTint * 0.10 * open;
   vec3 r = reflect(rd, n);
   float rough = mix(0.11, 0.2, ink);
-  lit += fresnel(vec3(mix(0.075, 0.025, ink)), dot(-rd, n)) * studio(r, rough) * through(p, r, 0.12);
+  lit += fresnel(vec3(mix(0.075, 0.025, ink)), dot(-rd, n)) * studio(r, rough + 0.03) * through(p + seat, r, 0.26);
   return lit;
 }
 
 void main() {
   vec2 q = (gl_FragCoord.xy + jitter) * 2.0 - res;
   q /= res.y;
-  vec3 f = normalize(look - eye), rt = normalize(cross(f, vec3(0, 1, 0))), up = cross(rt, f);
-  vec3 rd = normalize(f * fov + rt * q.x + up * q.y), ro = eye;
+  // Every pixel looks at its own moment of the camera move: fine grain instead of stacked copies of bright edges.
+  float when = h21(fract(gl_FragCoord.xy * vec2(0.7548777, 0.5698403) + shift) * 91.7) - 0.5;
+  vec3 from = eye + eyeGo * when;
+  vec3 f = normalize(look + lookGo * when - from), rt = normalize(cross(f, vec3(0, 1, 0))), up = cross(rt, f);
+  vec3 rd = normalize(f * fov + rt * q.x + up * q.y), ro = from;
   float cone = 2.0 / res.y / fov;            // width of a pixel at distance 1
 
   // Ground: exact colour, only ever darkened by what stands on it.
@@ -1345,18 +1588,22 @@ void main() {
       if (d < 0.0006 * t * cone * 700.0) { best = t; break; }
       t += d;
       if (t > tEnd) break;
-      if (rbox(pa.xy, win, 0.07) < 0.0 && ro.z + rd.z * t < FRONT - SHEET - 0.01) { inWindow = true; break; }
+      // Past the lip, whichever way it came: the rest of the journey is inside the case.
+      vec3 q = ro + rd * t;
+      if (q.z < FRONT - SHEET - 0.004 && rbox(q.xy, win + ROOM, 0.07) < 0.0) { inWindow = true; break; }
     }
   }
   // 2. Lever
   float xl = body.x + body.z;
   vec3 pl = ro + rd * ((1.6 - ro.z) / rd.z);
-  if (max(pl.x, pe.x) > xl - 0.05 && min(pl.x, pe.x) < xl + 0.42) {
+  // A ray that went in at the window can only meet the lever in front of it.
+  float reach = inWindow ? t : tEnd;
+  if (max(pl.x, pe.x) > xl - 0.05 && min(pl.x, pe.x) < xl + ARM + 0.22) {
     float s = (1.6 - ro.z) / rd.z;
     for (int i = 0; i < 48; i++) {
       vec2 h = handle(ro + rd * s);
       if (h.x < 0.0015) {
-        if (s < best) {
+        if (s < min(best, reach)) {
           best = s; hit = true;
           vec3 p = ro + rd * s; vec2 e = vec2(0.003, -0.003);
           vec3 n = normalize(e.xyy * handle(p + e.xyy).x + e.yyx * handle(p + e.yyx).x + e.yxy * handle(p + e.yxy).x + e.xxx * handle(p + e.xxx).x);
@@ -1368,7 +1615,7 @@ void main() {
         break;
       }
       s += h.x * 0.95;
-      if (s > tEnd) break;
+      if (s > reach) break;
     }
   }
 
@@ -1381,9 +1628,6 @@ void main() {
     float px = best * cone;
     if (bead(p) < shell(p)) {
       col = metal(BRASS, n, rd, 0.09, 1.0);
-    } else if (p.z < FRONT - 0.12 && dw < 0.02) {
-      // Inside of the case: blackened, lit only by what comes through.
-      col = shellTint * 0.25 * (0.15 + max(dot(n, key), 0.0) * through(p + n * 0.02, key, 0.2));
     } else {
       vec3 base = shellTint;
       float gloss = 0.028, f0 = 0.045;
@@ -1427,7 +1671,11 @@ void main() {
         float sh = 1.0 - 0.35 * smoothstep(0.2, 0.05, dw) * step(0.05, dw);
         vec3 lit = base * (keyTint * 0.98 * max(dot(n, key), 0.0) + vec3(0.26) * (0.75 + 0.25 * n.y) * sh);
         lit += base * groundTint * 0.35 * max(-n.y * 0.5 + 0.2, 0.0);
-        col = lit + fresnel(vec3(f0), dot(-rd, n)) * studio(reflect(rd, n), gloss);
+        // The flanks mirror the wall right behind the case, and that lies in the case's own shadow.
+        vec3 r = reflect(rd, n);
+        col = lit + fresnel(vec3(f0), dot(-rd, n)) * studio(r, gloss) * mix(1.0, 0.22, smoothstep(0.05, -0.35, r.z));
+        // The cut edge of the window falls into the dark of the case.
+        col *= mix(1.0, 0.1 + 0.25 * max(n.y, 0.0), smoothstep(FRONT - 0.02, FRONT - 0.17, p.z) * step(dw, 0.04));
       }
     }
   }
@@ -1435,7 +1683,10 @@ void main() {
   // 3. Drums and gears, through the window
   if (!hit && inWindow) {
     hit = true;
-    col = shellTint * 0.02;
+    vec3 wn;
+    float wall = wallAt(ro, rd, wn);
+    best = wall;
+    bool ok = false;
     vec2 far = tube(ro, rd, vec2(0), 1.0), out1 = tube(ro, rd, axis(), PINION + 0.05);
     float start = min(far.x, out1.x);
     if (start < 1e4) {
@@ -1445,20 +1696,21 @@ void main() {
       float room = lx < wide ? min(lx, wide - lx) : 0.0;
       if (i < 0.0 || i >= count) room = 0.0;
       if (far.x < 1e4 && room > abs(xh - xs) + 0.03) {
+        ok = true;
         best = far.x;
         vec3 p = ro + rd * best;
         col = shadeDrum(p, vec3(0, p.yz), rd, int(i), best * cone, false);
       } else {
-        float s1 = start; bool ok = false; float d = 0.0;
+        float s1 = start, d = 0.0;
         for (int k = 0; k < 80; k++) {
           d = works(ro + rd * s1);
           if (d < 0.0012) { ok = true; break; }
           s1 += d;
-          if (s1 > start + 3.0) break;
+          if (s1 > wall) break;
         }
-        best = s1;
-        col = shellTint * 0.02;
+        ok = ok && s1 < wall;
         if (ok) {
+          best = s1;
           vec3 p = ro + rd * s1;
           works(p);
           int what = kind, g = slot;
@@ -1488,28 +1740,31 @@ void main() {
           } else col = metal(STEEL, n, rd, 0.25, 0.15);
         }
       }
-      // The pinion shaft runs in front of the drums.
-      vec2 rod = tube(ro, rd, axis(), 0.042);
-      if (rod.x < best) {
-        vec3 p = ro + rd * rod.x;
-        vec3 n = vec3(0, (p.yz - axis()) / 0.042);
-        col = metal(STEEL, n, rd, 0.12, 0.3 + 0.7 * through(p, key, 0.2));
-      }
+    }
+    if (!ok) col = chamber(ro + rd * wall, wn, rd);
+    // The pinion shaft runs in front of the drums.
+    vec2 rod = tube(ro, rd, axis(), 0.042);
+    if (rod.x < best) {
+      vec3 p = ro + rd * rod.x;
+      vec3 n = vec3(0, (p.yz - axis()) / 0.042);
+      col = metal(STEEL, n, rd, 0.12, 0.3 + 0.7 * through(p, key, 0.2));
     }
   }
 
   if (!hit) {
     // Soft shadow: the outline of the case projected from several heights, softer the higher it is.
-    float sh = 0.0;
+    // Each height lets part of the light by, so the outlines melt into one another instead of leaving bands.
+    float pass = 1.0;
     vec2 slide = key.xy / key.z;
     for (int i = 0; i < 8; i++) {
       float h = 0.03 + float(i) * 0.27;
-      float k = 0.06 + h * 0.46;
-      sh = max(sh, smoothstep(k, -k * 1.25, rbox(gp.xy + slide * h * 0.8 - body.xy, body.zw - 0.05, 0.3)) * (0.8 - 0.12 * h));
+      float k = 0.09 + h * 0.5;
+      pass *= 1.0 - smoothstep(k, -k * 1.3, rbox(gp.xy + slide * h * 0.8 - body.xy, body.zw - 0.05, 0.3)) * (0.34 - 0.07 * h);
     }
+    float sh = 1.0 - pass;
     float amb = smoothstep(0.55, -0.1, rbox(gp.xy - body.xy, body.zw, 0.3)) * 0.3;
     // Lever: a thin shadow that slides with it.
-    float x0 = xl + 0.2;
+    float x0 = xl + ARM;
     vec2 tip = lever.yx * 1.36, bh = vec2(-BACK, tip.y - BACK);
     vec2 A = vec2(x0, 0.0) - slide * bh.x * 0.8, B = vec2(x0, tip.x) - slide * bh.y * 0.8;
     float u = clamp(dot(gp.xy - A, B - A) / dot(B - A, B - A), 0.0, 1.0);
@@ -1532,13 +1787,12 @@ void main() {
  * asking for any time gives the same state whether you played there, jumped there or went back.
  */
 class Sim {
+  cfg;
+  input;
   state;
   step = 0;
   saved = [];
-  constructor(
-    cfg,
-    input,
-  ) {
+  constructor(cfg, input) {
     this.cfg = cfg;
     this.input = input;
     this.state = cfg.init();
@@ -1717,12 +1971,15 @@ function printFace(o) {
 /**
  * Carry: a mechanical counter. Only the lowest drum is driven; every other drum moves when the one
  * below it goes from 9 to 0 and drags it along through a pinion.
+ *
+ * Holds 12 digits before the point and 13 in all; larger numbers stop at the limit with a warning.
+ * New number later: `piece.set({ to: 2500 }); piece.replay();` rolls on from the number showing.
  */
 const params = {
-  from: num(0, '起始值', { min: 0, max: 99999999, step: 1 }),
-  to: num(1000, '目標值', { min: 0, max: 99999999, step: 1, hint: '小於起始值時倒著數' }),
-  decimals: num(1, '小數位', { min: 0, max: 3, step: 1, unit: '位', hint: '小數字輪用強調色' }),
-  digits: num(4, '最少位數', { min: 1, max: 8, step: 1, unit: '位', hint: '不足的位數補 0' }),
+  from: num(0, '起始值', { min: -999999999999, max: 999999999999, step: 1, hint: '任一端是負數時，最左邊多一輪正負號' }),
+  to: num(1000, '目標值', { min: -999999999999, max: 999999999999, step: 1, hint: '小於起始值時倒著數，最多 12 位整數' }),
+  decimals: num(1, '小數位', { min: 0, max: 3, step: 1, unit: '位', hint: '小數字輪用強調色，整數加小數最多 13 輪' }),
+  digits: num(4, '最少位數', { min: 1, max: 12, step: 1, unit: '位', hint: '不足的位數補 0' }),
   group: flag(true, '千分位', { hint: '逗號漆在視窗下緣' }),
   prefix: text('', '前綴牌', { max: 6, hint: '例如 NT$' }),
   suffix: text('公里', '單位牌', { max: 6, hint: '二到四個漢字會直排' }),
@@ -1732,6 +1989,7 @@ const params = {
   accent: color('#b8281f', '小數輪顏色'),
   ground: color('#d3a59a', '背景', { clear: true }),
   detent: num(0.7, '頓點', { min: 0, max: 1, hint: '慢速時每一格卡住與回彈的力道' }),
+  resume: flag(true, '接著數', { hidden: true, hint: '停下後只換目標值，就從目前的數字接著數；關閉則一律從起始值開始' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '字輪拖影的長度，0 = 關閉' }),
 };
 
@@ -1739,8 +1997,10 @@ const RAD = Math.PI / 180;
 const FOV = 3.3;
 const FRONT = 1.2;
 
-function draughtPlan(o, c, tall) {
-  const drums = c.whole + c.places;
+function draughtPlan(o, c, portrait) {
+  const { drums } = c;
+  // Portrait, or a long number: unit plates go under the window so the drums can stay large.
+  const tall = portrait || drums > 6;
   const wide = tall ? 0.46 : 0.52;
   const gap = tall ? 0.18 : 0.2;
   const span = drums * (wide + gap) - gap;
@@ -1752,7 +2012,6 @@ function draughtPlan(o, c, tall) {
   let b = -win[1] - 0.52;
   const texts = [o.prefix.trim(), o.suffix.trim()];
   if (tall) {
-    // Portrait: plates move under the window so the drums can stay large.
     const used = texts.filter(Boolean);
     if (used.length) {
       const h = 0.46;
@@ -1777,13 +2036,13 @@ function draughtPlan(o, c, tall) {
   const top = win[1] + 0.36;
   const left = -span / 2;
   const marks = [];
-  for (let i = 0; i < drums - 1; i++) {
-    const rest = c.whole - 1 - i; // whole digits to the right of this gap
+  for (let i = +c.signed; i < drums - 1; i++) {
+    const rest = c.whole + +c.signed - 1 - i; // whole digits to the right of this gap
     const x = left + (i + 1) * (wide + gap) - gap / 2;
     if (rest === 0) marks.push({ x, y: -win[1] - 0.2, comma: false });
     else if (o.group && rest > 0 && rest % 3 === 0) marks.push({ x, y: -win[1] - 0.2, comma: true });
   }
-  return { drums, wide, gap, left, win, body: [(l + r) / 2, (top + b) / 2, (r - l) / 2, (top - b) / 2], plates, marks };
+  return { drums, low: tall && plates.length > 0, wide, gap, left, win, body: [(l + r) / 2, (top + b) / 2, (r - l) / 2, (top - b) / 2], plates, marks };
 }
 
 function mount(host) {
@@ -1800,35 +2059,47 @@ function mount(host) {
   const crank = document.createElement('div');
   crank.style.cssText = 'position:absolute;left:0;top:0;touch-action:none;cursor:ns-resize;';
   host.root.append(crank);
+  // `touch: 'none'` below lets a vertical pull start at once; the page still scrolls from anywhere but the drum.
+  if (host.opts.interactive && host.root.parentElement) host.root.parentElement.style.touchAction = 'pan-y';
 
   /* ---- camera ---- */
-  const view = { eye: [0, 0, 0], look: [0, 0, 0], dist: 1 };
+  const LEVER = 0.47; // the reset lever sticks out this far
+  const view = { eye: [0, 0, 0], look: [0, 0, 0] };
+  /** Distance from which a box round the origin's plane fits the frame, seen along yaw and pitch. */
+  function fit(cx, cy, hx, hy, yaw, pitch, share) {
+    const aspect = host.width / host.height;
+    const sy = Math.sin(yaw), qy = Math.cos(yaw), sp = Math.sin(pitch), qp = Math.cos(pitch);
+    let far = 0;
+    for (let k = 0; k < 4; k++) {
+      const x = (k & 1 ? hx : -hx) + cx - view.look[0], y = (k & 2 ? hy : -hy) + cy - view.look[1], z = FRONT - view.look[2];
+      const near = x * sy * qp + y * sp + z * qy * qp;
+      const across = Math.abs(x * qy - z * sy) / aspect, up = Math.abs(y * qp - (x * sy + z * qy) * sp);
+      far = Math.max(far, near + (Math.max(across, up) * FOV) / share);
+    }
+    return far;
+  }
   function aim(t) {
     const { score: s, width, height } = host;
     const p = at(s, 'pull', t);
     const push = at(s, 'push', t);
     const aspect = width / height;
     const [cx, cy, hx, hy] = plan.body;
-    // Whole instrument, lever included.
-    const x1 = cx + 0.2;
-    const wideShot = Math.max(hy * 1.3, (hx + 0.2) * (aspect < 1 ? 1.07 : 1.12) / aspect) * FOV + FRONT;
     const low = plan.left + (plan.drums - 1) * (plan.wide + plan.gap);
-    const closeShot = Math.max(0.74, 0.6 / aspect) * FOV + 0.9;
-    // Just the window: for the moment before the last carry.
-    const tightShot = Math.min(wideShot * 0.82, Math.max(1.14, (plan.win[0] + 0.17) / aspect) * FOV + FRONT);
     const k = clamp(p, 0, 1);
     const over = p - k;
-    // Distances interpolate as ratios, so the pull-back feels even.
-    const dist = closeShot * (wideShot / closeShot) ** k * (tightShot / wideShot) ** (push * k) * (1 - over * 0.8);
     const swing = k * k * (3 - 2 * k);
-    const yaw = mix(0.5, 0.035, swing) - over * 3 - push * k * 0.16;
+    const yaw = mix(0.5, 0.035, swing) - over * 3 - push * k * 0.16 + at(s, 'orbit', t) * RAD;
     const pitch = mix(0.2, 0.075, swing);
-    const lx = mix(low - (plan.drums > 1 ? plan.gap * 0.5 : -plan.wide / 2) + 0.02, x1, k ** 1.6);
-    view.dist = dist;
+    const lx = mix(low - (plan.drums > 1 ? plan.gap * 0.5 : -plan.wide / 2) + 0.02, cx + LEVER / 2, k ** 1.6);
     view.look[0] = mix(lx, 0, push * k);
-    view.look[1] = mix(mix(-0.2, cy, k), -0.06, push * k);
+    view.look[1] = mix(mix(-0.2, cy, k), aspect > 1 && plan.low ? 0.22 : -0.06, push * k); // plates below stay out of a landscape close-up
     view.look[2] = mix(0.8, 0.4, k);
-    const z = dist - view.look[2];
+    const closeShot = Math.max(0.74, 0.6 / aspect) * FOV + 0.9 - 0.8;
+    // Whole instrument, lever included; and just the window, for the moment before the last carry.
+    const wideShot = fit(cx + LEVER / 2, cy, hx + LEVER / 2, hy, yaw, pitch, aspect < 1 ? 0.94 : 0.92);
+    const tightShot = Math.min(wideShot * 0.86, fit(0, 0, plan.win[0] + 0.12, plan.win[1] + 0.2, yaw, pitch, 0.97));
+    // Distances interpolate as ratios, so the pull-back feels even.
+    const z = closeShot * (wideShot / closeShot) ** k * (tightShot / wideShot) ** (push * k) * (1 - over * 0.8);
     view.eye[0] = view.look[0] + Math.sin(yaw) * Math.cos(pitch) * z;
     view.eye[1] = view.look[1] + Math.sin(pitch) * z;
     view.eye[2] = view.look[2] + Math.cos(yaw) * Math.cos(pitch) * z;
@@ -1867,7 +2138,12 @@ function mount(host) {
   function gearsAt(t, taken, hand, out) {
     const s = host.score;
     const n = plan.drums;
-    gearTrain(inputAt(s, count, Math.min(t, taken), host.opts.detent) + hand, n, out);
+    const p = inputAt(s, count, Math.min(t, taken), host.opts.detent) + hand;
+    if (count.signed) {
+      // Below zero the digits count up again, and the first step over the line turns the sign drum by one face.
+      gearTrain(Math.abs(p), n - 1, out);
+      out[n - 1] = smooth(0, 0.7, -p);
+    } else gearTrain(p, n, out);
     for (let k = 0; k < n; k++) {
       const z = at(s, 'zero', t, n - 1 - k);
       if (z === 0) continue;
@@ -1941,19 +2217,31 @@ function mount(host) {
   const gears = new Float32Array(CARRY_MAX * 4);
   const u = {
     res: [0, 0], jitter: [0, 0], strip: [0, 0], win: [0, 0], key: [0, 0, 1], keyTint: [1.16, 1.08, 0.97], fov: FOV,
-    drums, gears, plates: new Float32Array(8), screws: [0, 0, 0, 0], lever: [1, 0, 0], recoil: [0, 0], eye: view.eye, look: view.look,
+    drums, gears, plates: new Float32Array(8), screws: [0, 0, 0, 0], lever: [1, 0, 0], recoil: [0, 0], eye: [0, 0, 0], look: [0, 0, 0], eyeGo: [0, 0, 0], lookGo: [0, 0, 0],
   };
+  /** The number on show once the count has come to rest, in steps of the lowest drum; null while it runs. */
+  let showing = null;
+  let seen = 0; // time of the frame on screen
   const rgb = (css) => linear(css).slice(0, 3);
   const luma = (css) => { const [r, gr, b] = linear(css); return r * 0.2126 + gr * 0.7152 + b * 0.0722; };
 
   return {
     layout(changed) {
       const o = host.opts;
+      // A new target while the last number stands there: go on from that number. The note travels with the options,
+      // so the score, which is written from the options alone, knows about it too.
+      if (changed.has('from') || changed.has('resume')) o[carriedOn] = undefined;
+      else if (changed.has('to') && changed.size === 1 && o.resume && showing !== null) o[carriedOn] = Math.round(showing) / count.scale;
+      showing = null;
       const all = changed.has('*');
       const has = (...k) => all || k.some((x) => changed.has(x));
       host.needFont(o.font, `0123456789${o.prefix}${o.suffix}`);
       const wideBefore = plan?.wide;
-      count = readCount(o, CARRY_MAX);
+      count = readCount(o);
+      if (count.cut && has('from', 'to', 'decimals')) {
+        const say = (v) => (v / count.scale).toFixed(count.places);
+        console.warn(`overshoot: carry has room for 12 digits before the point and 13 in all, so it counts from ${say(count.from)} to ${say(count.to)}`);
+      }
       if (has('size', 'font', 'from', 'to', 'decimals', 'digits', 'group', 'prefix', 'suffix')) {
         plan = draughtPlan(o, count, host.height > host.width * 1.15);
         const [cx, cy, hx, hy] = plan.body;
@@ -1992,8 +2280,8 @@ function mount(host) {
         const sway = st.sway[k] + st.rate[k] * rest;
         const a = open[k] + sway - st.rate[k] * half + seat;
         const b = shut[k] + sway + st.rate[k] * half + seat;
-        const lo = Math.min(a, b);
-        drums.set([((lo / 10) % 1 + 1) % 1, Math.abs(b - a) / 10, (hash(o.seed, k, 8) - 0.5) * 0.02, k < count.places ? 1 : 0], i * 4);
+        const lo = Math.min(a, b); // beyond nine turns within one exposure it is an even grey anyway
+        drums.set([((lo / 10) % 1 + 1) % 1, Math.min(9, Math.abs(b - a) / 10), (hash(o.seed, k, 8) - 0.5) * 0.02, k < count.places ? 1 : count.signed && !i ? 2 : 0], i * 4);
       }
       const turn = (k) => { const m = (open[k] + shut[k]) / 2 + st.sway[k]; return (m - Math.floor(m / 10) * 10) * 36 * RAD; };
       const blur = (k, teeth) => { const x = Math.abs(shut[k] - open[k]) * 36 * RAD * teeth * 0.5; return x < 1e-3 ? 1 : Math.max(0, Math.sin(Math.min(x, Math.PI)) / x); };
@@ -2009,7 +2297,7 @@ function mount(host) {
       u.lever = [Math.cos(angle), Math.sin(angle), 0.13 * clamp(lever)];
       u.recoil = [st.drop + st.dropV * rest, st.tilt + st.tiltV * rest];
       u.table = table; u.face = face; u.strip = [sums.width, sums.height]; u.mean = sums.mean;
-      u.count = n; u.wide = plan.wide; u.gap = plan.gap; u.left = plan.left; u.win = plan.win;
+      u.count = n; u.first = +count.signed; u.wide = plan.wide; u.gap = plan.gap; u.left = plan.left; u.win = plan.win;
       const inkOn = (css) => (luma(css) > 0.22 ? [0.012, 0.01, 0.009] : luma(o.drum) > 0.22 ? rgb(o.drum) : [0.86, 0.8, 0.68]);
       const clear = rgba(o.ground)[3] < 0.01;
       u.shellTint = rgb(o.shell); u.drumTint = rgb(o.drum); u.inkTint = inkOn(o.drum); u.accentTint = rgb(o.accent); u.accentInk = inkOn(o.accent);
@@ -2017,21 +2305,45 @@ function mount(host) {
       u.markTint = Math.abs(luma(o.shell) - luma(o.drum)) > 0.18 ? rgb(o.drum) : inkOn(o.drum);
       u.groundTint = clear ? [0.45, 0.42, 0.4] : rgb(o.ground); u.opaque = clear ? 0 : 1;
       u.res[0] = g.canvas.width; u.res[1] = g.canvas.height;
-      const samples = still ? 8 : quality > 0.8 ? 2 : 1;
+      // Numerals are already blurred exactly; these passes smooth edges and blur the camera move.
+      const open24 = o.shutter / 360 / 24;
+      const a = aim(Math.max(0, t - open24 / 2)), ax = a.eye[0], ay = a.eye[1], az = a.eye[2];
+      const z = aim(t + open24 / 2);
+      const travel = (Math.hypot(z.eye[0] - ax, z.eye[1] - ay, z.eye[2] - az) / z.eye[2]) * g.canvas.width; // in px, roughly
+      const samples = still ? clamp(Math.ceil(travel / 5), 8, 24) : quality > 0.8 ? 2 : 1;
       let pass = 0;
       film.expose(t, Math.max(o.shutter, 1e-6), samples, (tm) => {
-        // Numerals are already blurred exactly; these passes smooth edges and blur the camera move.
         pass++;
+        // Few exposures while playing: spread each over less than its share, or bright brass turns to sand.
+        const half = samples > 1 ? (open24 / samples / 2) * (still ? 1 : 0.35) : 0;
         u.jitter[0] = samples > 1 ? ((pass * 0.754877) % 1) - 0.5 : 0;
         u.jitter[1] = samples > 1 ? ((pass * 0.56984) % 1) - 0.5 : 0;
-        aim(Math.max(0, tm));
+        u.shift = (pass * 0.618034) % 1;
+        aim(Math.max(0, tm - half));
+        for (let k = 0; k < 3; k++) { u.eye[k] = view.eye[k]; u.look[k] = view.look[k]; }
+        aim(Math.max(0, tm + half));
+        for (let k = 0; k < 3; k++) {
+          u.eyeGo[k] = view.eye[k] - u.eye[k]; u.lookGo[k] = view.look[k] - u.look[k];
+          u.eye[k] += u.eyeGo[k] / 2; u.look[k] += u.lookGo[k] / 2;
+        }
         program.use(u);
         g.draw();
       });
+      seen = t;
+      const p = inputAt(s, count, Math.min(t, st.taken), o.detent) + st.hand;
+      const landed = t >= s.tracks.count.keys[s.tracks.count.keys.length - 1].t || st.taken < 1e9;
+      showing = landed && t <= s.hold ? p : null;
       const b = locate(t);
       crank.style.transform = `translate(${b[0] * host.width}px, ${b[1] * host.height}px)`;
       crank.style.width = `${(b[2] - b[0]) * host.width}px`;
       crank.style.height = `${(b[3] - b[1]) * host.height}px`;
+      crank.style.display = o.interactive ? 'block' : 'none';
+    },
+    // Only the lowest drum has a crank, and only while the camera is not on its way out.
+    grab(x, y) {
+      if (seen > host.score.hold) return false;
+      const b = locate(seen);
+      return x > b[0] && x < b[2] && y > b[1] && y < b[3];
     },
     dispose: () => g.dispose(),
   };
@@ -2040,14 +2352,15 @@ function mount(host) {
 const carry = define({
   id: 'carry',
   params,
-  score: (o, units) => countScore(readCount(o, CARRY_MAX), units),
+  score: (o) => countScore(readCount(o)),
   mount,
-  poster: 0.86,
+  poster: 0.88,
   ratio: 0.625,
   interactive: 'press',
+  touch: 'none',
   settle: 3.4,
   say(o) {
-    const c = readCount(o, CARRY_MAX);
+    const c = readCount(o);
     const v = (c.to / c.scale).toLocaleString('en-US', { minimumFractionDigits: c.places, maximumFractionDigits: c.places, useGrouping: o.group });
     return `${o.prefix}${v}${o.suffix}`;
   },

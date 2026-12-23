@@ -14,7 +14,7 @@ const redlineTone = (css: string, k: number) => {
 
 export function redlinePencil(red: string, blue: string, thick: number, dpr: number): RedlinePencil {
   const wide = thick;
-  const long = thick * 21;
+  const long = thick * 25;
   const pad = thick * 0.5;
   const make = (h: number) => {
     const c = document.createElement('canvas');
@@ -79,7 +79,7 @@ export function redlinePencil(red: string, blue: string, thick: number, dpr: num
     ctx.fillStyle = 'rgba(255,255,255,.2)';
     ctx.fillRect(from + wide * 0.1, -r * 0.5, to - from - wide * 0.1, r * 0.05);
   };
-  const joint = long * 0.56;
+  const joint = long * 0.5;
   barrel(cone * 0.94, joint, redlineTone(red, -0.12), true);
   barrel(joint, long, redlineTone(blue, -0.18), false);
   ctx.fillStyle = '#d9b667';

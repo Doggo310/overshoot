@@ -1,5 +1,6 @@
 import type { Piece } from '../../../src/core';
 import { mp4, webm, type Sample } from './mux';
+import { createRaster } from './raster';
 import { Zip } from './zip';
 
 export type Format = 'video' | 'frames' | 'still';
@@ -15,6 +16,8 @@ export interface Job {
   name: string;
   /** Video has no transparency: this goes behind it. */
   ground: string;
+  /** The piece is live DOM, not canvases. */
+  dom: boolean;
   codec: Codec | null;
   signal: AbortSignal;
   /** Called right after a frame is composed, while its pixels are still on `canvas`. */
@@ -90,6 +93,7 @@ export async function expose(job: Job): Promise<Blob> {
   }
   const zip = format === 'frames' ? new Zip() : null;
   const digits = String(total).length;
+  const raster = job.dom ? createRaster(width, height) : null;
   let still: Blob | undefined;
 
   try {
@@ -99,7 +103,8 @@ export async function expose(job: Job): Promise<Blob> {
       if (broken) throw broken;
       // The layers must be copied before anything is awaited: WebGL forgets a frame once it was shown.
       ctx.clearRect(0, 0, width, height);
-      for (const layer of root.querySelectorAll('canvas')) ctx.drawImage(layer, 0, 0, width, height);
+      if (raster) await raster(root, ctx);
+      else for (const layer of root.querySelectorAll('canvas')) ctx.drawImage(layer, 0, 0, width, height);
       job.onFrame(canvas, i, total);
       if (encoder) {
         ctx.globalCompositeOperation = 'destination-over';

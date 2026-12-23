@@ -1,4 +1,4 @@
-import { distanceField, fitText, fontAt, graphemes, hash, rasterize, type GL, type Raster, type Tex } from '../../core';
+import { distanceField, fitText, fontAt, graphemes, hash, rasterize, type GL, type Raster, type Tex, type TextBlock } from '../../core';
 
 /** One lamp of the sign, in px from the centre of the frame, y up. */
 export interface BokehBulb {
@@ -7,7 +7,9 @@ export interface BokehBulb {
   /** Which character it belongs to, and where the switch-on wave finds it (0..1). */
   unit: number;
   order: number;
-  /** 0 = works, 1 = dead, 2 = loose contact. */
+  /** How far along its stroke it sits (0..1): what a chase runs on. */
+  run: number;
+  /** 0 = works, 1 = dead, 2 = the one that needs a moment longer than the others. */
   fault: number;
 }
 export interface BokehSign {
@@ -16,6 +18,8 @@ export interface BokehSign {
   /** Radius of a lamp and distance between lamps, px. */
   radius: number;
   pitch: number;
+  /** Bounds of every line of letters in px, tin included: [left, bottom, right, top]. */
+  plots: number[][];
   /** r: iron frame, g: tin letters, b: sockets. Covers more than the frame, so the camera can drift. */
   stuff: Tex | null;
 }
@@ -113,13 +117,31 @@ function strands(r: Raster, d: Float32Array | null, lost: number[] = []): number
   return kept.map((s) => s.path.flatMap((i) => [i % w + 0.5, ((i / w) | 0) + 0.5]));
 }
 
-/** Lamp positions for one character, in bitmap px, evenly spaced. */
+/** The deepest point of every separate piece of ink: each dot and stroke that stands alone. */
+function islands(d: Float32Array, w: number): number[] {
+  const seen = new Uint8Array(d.length);
+  const out: number[] = [];
+  for (let s = 0; s < d.length; s++) {
+    if (seen[s] || d[s] >= 0) continue;
+    const queue = [s];
+    seen[s] = 1;
+    let best = s;
+    for (let i = queue.pop(); i !== undefined; i = queue.pop()) {
+      if (d[i] < d[best]) best = i;
+      for (const k of [i - 1, i + 1, i - w, i + w]) if (d[k] < 0 && !seen[k]) { seen[k] = 1; queue.push(k); }
+    }
+    out.push(best);
+  }
+  return out;
+}
+
+/** Lamps for one character as [x, y, run, …] in bitmap px, evenly spaced. */
 function seats(r: Raster, lay: BokehLay, gap: number): number[] {
   const out: number[] = [];
   // Lamps are screwed in by hand: where two rows meet, the later one gives way.
-  const place = (x: number, y: number, room: number) => {
-    for (let i = 0; i < out.length; i += 2) if ((out[i] - x) ** 2 + (out[i + 1] - y) ** 2 < room * room) return;
-    out.push(x, y);
+  const place = (x: number, y: number, room: number, run = 0.5) => {
+    for (let i = 0; i < out.length; i += 3) if ((out[i] - x) ** 2 + (out[i + 1] - y) ** 2 < room * room) return;
+    out.push(x, y, run);
   };
   const along = (line: number[], room: number) => {
     // Average neighbours: thinning leaves stairs, a sign maker does not.
@@ -134,18 +156,27 @@ function seats(r: Raster, lay: BokehLay, gap: number): number[] {
     const step = length / count;
     let want = 0;
     let gone = 0;
-    place(p[0], p[1], room);
+    place(p[0], p[1], room, 0);
     for (let i = 2; i < p.length; i += 2) {
       const d = Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]);
       while (d > 0 && want + step <= gone + d + 1e-6) {
         want += step;
         const k = (want - gone) / d;
-        place(p[i - 2] + (p[i] - p[i - 2]) * k, p[i - 1] + (p[i + 1] - p[i - 1]) * k, room);
+        place(p[i - 2] + (p[i] - p[i - 2]) * k, p[i - 1] + (p[i + 1] - p[i - 1]) * k, room, want / length);
       }
       gone += d;
     }
   };
   const d = distanceField(r);
+  const alone = islands(d, r.width);
+  const finish = () => {
+    // A full stop is smaller than the row that would have run through it. It gets its lamp all the same.
+    for (const i of alone) {
+      const x = i % r.width + 0.5, y = ((i / r.width) | 0) + 0.5;
+      place(x, y, Math.max(gap * 0.6, -d[i] * 1.6));
+    }
+    return out;
+  };
   /* One row down the middle of every stroke. */
   const spine = (room: number) => {
     const lost: number[] = [];
@@ -181,21 +212,41 @@ function seats(r: Raster, lay: BokehLay, gap: number): number[] {
   };
   if (lay === 'spine') {
     spine(gap * 0.62);
-    return out;
+    return finish();
   }
   const inset = Math.max(1.5, gap * 0.34);
   const { width: w, height: h } = r;
   if (lay === 'fill') {
     const row = gap * 0.866;
-    for (let k = 0, y = row / 2; y < h; y += row, k++) for (let x = (k & 1) * gap * 0.5; x < w; x += gap) if (d[(y | 0) * w + (x | 0)] < -inset * 0.8) place(x, y, 0);
+    for (let k = 0, y = row / 2; y < h; y += row, k++) for (let x = (k & 1) * gap * 0.5; x < w; x += gap) if (d[(y | 0) * w + (x | 0)] < -inset * 0.8) place(x, y, 0, (x / w + y / h) / 2);
     spine(gap * 0.9); // strokes too thin for the grid still get a row
-    return out;
+    return finish();
   }
   // Edge: the skeleton of a thin band that follows the outline just inside it.
   const band = new Uint8ClampedArray(w * h);
   for (let i = 0; i < band.length; i++) band[i] = Math.abs(d[i] + inset) < 1.6 ? 255 : 0;
   strands({ ...r, data: band }, null).sort((a, b) => b.length - a.length).forEach((s) => along(s, gap * 0.62));
-  return out;
+  return finish();
+}
+
+/** Full-width marks leave half their box empty. Centre every line by its words and let the marks hang out half way. */
+function hang(block: TextBlock, rasters: Raster[]) {
+  const k = block.size / EM;
+  const mark = /[\u3000-\u303f\uff00-\uff0f\uff1a-\uff20!?,.:;…—]/;
+  const middle = block.width / 2;
+  for (const l of block.lines) {
+    const span = (from: number, to: number) => {
+      const a = block.glyphs[from], b = block.glyphs[to - 1];
+      return (a.x - (rasters[from].ox - 3) * k + b.x + (rasters[to - 1].width - rasters[to - 1].ox - 3) * k) / 2;
+    };
+    if (l.to <= l.from) continue;
+    let from = l.from, to = l.to;
+    while (to - from > 1 && mark.test(block.glyphs[to - 1].ch)) to--;
+    while (to - from > 1 && mark.test(block.glyphs[from].ch)) from++;
+    const shift = middle - (span(from, to) + span(l.from, l.to)) / 2;
+    l.x += shift;
+    for (let i = l.from; i < l.to; i++) block.glyphs[i].x += shift;
+  }
 }
 
 /** Turn text into a rooftop sign: tin letters, an iron frame, and a lamp every few centimetres. */
@@ -206,19 +257,37 @@ export function buildBokehSign(
   const { width: W, height: H } = stage;
   if (old) g.gl.deleteTexture(old.tex);
   const clean = source.trim();
-  if (!graphemes(clean).length) return { bulbs: [], units: 1, radius: 1, pitch: 1, stuff: null };
-  const block = fitText(clean, { font, leading: 1.1, align: 'center', tracking: 0.02 }, { width: stage.box[0], height: stage.box[1] });
-  const px = block.size;
+  if (!graphemes(clean).length) return { bulbs: [], units: 1, radius: 1, pitch: 1, plots: [], stuff: null };
+  // Capitals have nothing below the line, so their rows can stand closer.
+  const leading = /[\u2e80-\uffff]/.test(clean) ? 1.08 : /[a-z]/.test(clean) ? 1 : 0.84;
+  // Try it wrapped and on one line. The metrics only give a first guess: the ink decides how large it can get.
+  const trials = [false, true].map((wrap) => {
+    const block = fitText(clean, { font, leading, align: 'center', tracking: 0.02 }, { width: stage.box[0], height: stage.box[1] * 1.25, wrap });
+    const rasters = block.glyphs.map((q) => rasterize(q.ch, font, EM, 3));
+    hang(block, rasters);
+    const e = block.size / EM;
+    const row = (from: number, to: number) => {
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (let i = from; i < to; i++) {
+        const q = block.glyphs[i], r = rasters[i];
+        x0 = Math.min(x0, q.x - (r.ox - 3) * e); x1 = Math.max(x1, q.x + (r.width - r.ox - 3) * e);
+        y0 = Math.min(y0, q.y - (r.oy - 3) * e); y1 = Math.max(y1, q.y + (r.height - r.oy - 3) * e);
+      }
+      return [x0, y0, x1, y1];
+    };
+    const ink = row(0, block.glyphs.length);
+    const lines = block.lines.filter((l) => l.to > l.from);
+    const grow = Math.min(stage.box[0] / (ink[2] - ink[0]), (stage.box[1] * (lines.length > 1 ? 1.13 : 1)) / (ink[3] - ink[1]));
+    const lone = lines.length > 1 && lines.some((l) => l.to - l.from === 1);
+    return { block, rasters, ink, plots: lines.map((l) => row(l.from, l.to)), grow, worth: block.size * grow * (lone ? 0.75 : 1) };
+  });
+  const { block, rasters, ink, plots, grow } = trials[0].worth >= trials[1].worth * 0.95 ? trials[0] : trials[1];
+  for (const q of [...block.glyphs, ...block.lines]) { q.x *= grow; q.y *= grow; }
+  block.ascent *= grow;
+  const [x0, y0, x1, y1] = ink.map((v) => v * grow);
+  const px = block.size * grow;
   const k = px / EM;
   const pitch = Math.max(spacing * px, Math.min(W, H) * 0.0085);
-  const rasters = block.glyphs.map((q) => rasterize(q.ch, font, EM, 3));
-  // Centre the ink, not the advance boxes.
-  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-  block.glyphs.forEach((q, i) => {
-    const r = rasters[i];
-    x0 = Math.min(x0, q.x - (r.ox - 3) * k); x1 = Math.max(x1, q.x + (r.width - r.ox - 3) * k);
-    y0 = Math.min(y0, q.y - (r.oy - 3) * k); y1 = Math.max(y1, q.y + (r.height - r.oy - 3) * k);
-  });
   const midX = (x0 + x1) / 2;
   const midY = (y0 + y1) / 2;
   const cache = new Map<string, number[]>();
@@ -227,16 +296,24 @@ export function buildBokehSign(
     const r = rasters[u];
     let s = cache.get(q.ch);
     if (!s) cache.set(q.ch, s = seats(r, lay, pitch / k));
-    for (let i = 0; i < s.length; i += 2) {
-      const dice = hash(u, i, seed);
+    for (let i = 0; i < s.length; i += 3) {
       bulbs.push({
         x: q.x + (s[i] - r.ox) * k - midX, y: midY - (q.y + (s[i + 1] - r.oy) * k) + stage.centre,
         unit: u, order: (s[i] / r.width) * 0.45 + (s[i + 1] / r.height) * 0.35 + hash(i, u, seed + 5) * 0.2,
-        fault: dice < 0.018 ? 1 : dice < 0.032 ? 2 : 0,
+        run: s[i + 2], fault: 0,
       });
     }
   });
-  const radius = pitch * 0.31;
+  const units = Math.max(1, block.glyphs.length);
+  // A long sign has a dead lamp here and there, never two in one character. A short one is looked after.
+  for (let u = 0; u < units - 1; u++) {
+    const own = bulbs.filter((b) => b.unit === u);
+    if (units > 3 && own.length > 14 && hash(u, 71, seed) < 0.3) own[Math.floor(hash(u, 72, seed) * own.length)].fault = 1;
+  }
+  // One lamp near the end of the last character misses its cue.
+  const last = bulbs.filter((b) => b.unit === bulbs[bulbs.length - 1]?.unit).sort((a, b) => a.order - b.order);
+  if (last.length > 3) last[Math.floor(last.length * 0.78)].fault = 2;
+  const radius = pitch * 0.34;
 
   /* ---- what the lamps are screwed to ---- */
   const c = document.createElement('canvas');
@@ -294,11 +371,11 @@ export function buildBokehSign(
   const side = document.createElement('canvas');
   side.width = c.width;
   side.height = c.height;
-  const e = side.getContext('2d')!;
-  e.drawImage(tin, 0, 0);
-  e.globalCompositeOperation = 'source-in';
-  e.fillStyle = '#f0f';
-  e.fillRect(0, 0, c.width, c.height);
+  const s = side.getContext('2d')!;
+  s.drawImage(tin, 0, 0);
+  s.globalCompositeOperation = 'source-in';
+  s.fillStyle = '#f0f';
+  s.fillRect(0, 0, c.width, c.height);
   const thick = Math.max(2, px * 0.045);
   for (let i = thick; i > 0; i -= 1) {
     const k = 1 - (i / thick) * 0.012;
@@ -314,5 +391,9 @@ export function buildBokehSign(
     ctx.arc(b.x, stage.centre - b.y, radius * 1.45, 0, 7);
     ctx.fill();
   }
-  return { bulbs, units: Math.max(1, block.glyphs.length), radius, pitch, stuff: g.texture(c, { mipmap: true, flip: true }) };
+  return {
+    bulbs, units, radius, pitch,
+    plots: plots.map(([l, t, r, b]) => [l * grow - midX, midY - b * grow + stage.centre, r * grow - midX, midY - t * grow + stage.centre]),
+    stuff: g.texture(c, { mipmap: true, flip: true }),
+  };
 }

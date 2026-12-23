@@ -2,7 +2,7 @@ import { h, s, spring } from '../lib/dom';
 import type { Clock } from './clock';
 import type { Print } from './print';
 
-const FONT = '"OS B612", sans-serif';
+const FONT = '"OS B612", "OS Sans TC", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
 
 /**
  * The master transport: an endless tape under a fixed needle. Every print has a lane on it, one bar
@@ -35,7 +35,7 @@ export function createDock(clock: Clock, prints: Print[]) {
   let colors = { ink: '#000', ink2: '#333', ink3: '#555', now: '#f40', nowInk: '#000', panel: '#ccc', track: '#999' };
   const ctx = canvas.getContext('2d')!;
   const press = spring(0, (x) => { grip = x; draw(true); }, { stiffness: 600, damping: 32 });
-  const scale = () => (W < 640 ? 84 : 112); // px per second
+  const scale = () => (W < 640 ? 48 : 112); // px per second
 
   function theme() {
     const c = getComputedStyle(el);
@@ -95,11 +95,14 @@ export function createDock(clock: Clock, prints: Print[]) {
     ctx.globalAlpha = 1;
 
     // Needle and its reading.
-    const label = (t < 0 ? '−' : '') + Math.abs(t).toFixed(2);
+    const label = (t < 0 ? '−' : '') + `${Math.abs(t).toFixed(2)} 秒`;
     ctx.font = `700 13px ${FONT}`;
     const w = Math.ceil(ctx.measureText(label.replace(/\d/g, '0')).width) + 14;
-    ctx.fillStyle = colors.now;
     const thick = 2 + grip;
+    ctx.fillStyle = colors.nowInk; // a dark casing: the signal colour alone is weak on a light tape
+    ctx.fillRect(x0 - thick / 2 - 1, 0, thick + 2, H);
+    ctx.fillRect(x0 - thick / 2 - 1, 0, w + 2, 22 + grip * 2);
+    ctx.fillStyle = colors.now;
     ctx.fillRect(x0 - thick / 2, 0, thick, H);
     ctx.fillRect(x0 - thick / 2, 0, w, 21 + grip * 2);
     ctx.fillStyle = colors.nowInk;

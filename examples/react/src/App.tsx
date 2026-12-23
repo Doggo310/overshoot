@@ -3,7 +3,7 @@ import { ambiform } from './overshoot/ambiform';
 import { slitscan } from './overshoot/slitscan';
 import { Overshoot } from './overshoot/react';
 
-/** Two copied pieces and the copied wrapper. Nothing here knows about the Overshoot repository. */
+/** 兩件複製過來的作品，加上複製過來的 React 元件。這裡沒有任何東西依賴 Overshoot 的儲存庫。 */
 export function App() {
   const [front, setFront] = useState('光陰');
   const [side, setSide] = useState('似箭');
@@ -14,7 +14,7 @@ export function App() {
   return (
     <main>
       <section>
-        {/* Options are props. Typing changes them in place; the piece is not mounted again. */}
+        {/* 選項就是屬性。打字時原地更新，不會重新掛載。 */}
         <Overshoot of={ambiform} ref={block} front={front} side={side} soft={0.5} className="stage" />
         <form onSubmit={(e) => { e.preventDefault(); block.current?.replay(); }}>
           <label>正面 <input value={front} maxLength={5} onChange={(e) => setFront(e.target.value)} /></label>
@@ -23,7 +23,7 @@ export function App() {
         </form>
       </section>
       <section>
-        {/* `time` puts something else in charge: a slider here, a scroll position or a video frame elsewhere. */}
+        {/* time 把時間交給別人決定：這裡是滑桿，也可以是捲動位置或影片的影格。 */}
         <Overshoot of={slitscan} time={time} front="昨天" back="今天" exit className="stage" onReady={(p) => setLength(p.duration)} />
         <form>
           <label className="wide">{time.toFixed(2)} 秒 <input type="range" min={0} max={length} step={0.01} value={time} onChange={(e) => setTime(+e.target.value)} /></label>

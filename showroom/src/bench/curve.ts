@@ -1,10 +1,11 @@
 import { curves, ease, type Bezier, type Ease, type Key } from '../../../src/core';
 import type { Session } from '../session';
 import { h, s as svg, spring } from '../lib/dom';
-import { field, key } from './controls';
+import { field, key, lamp } from './controls';
+import { versusKey } from './versus';
 import { icons } from './icons';
 import {
-  FPS, UI, bag, buzz, clamp, fade, fitCanvas, onTime, openDefault, openSegment, palette, perFrame, pressable, sized, stroke, toFrame,
+  FPS, TWOS, UI, audition, bag, buzz, clamp, fade, fitCanvas, flat, onTime, openDefault, openSegment, palette, perFrame, pressable, sized, stroke, toFrame,
 } from './util';
 
 /** Ten ways to get from one key to the next, by the name an animator would use. */
@@ -17,7 +18,7 @@ const PRESETS: { name: string; e: Ease }[] = [
   { name: '落體', e: [...curves.fall] as unknown as Bezier },
   { name: '拋物', e: [...curves.toss] as unknown as Bezier },
   { name: '線性', e: 'linear' },
-  { name: '停格', e: 'hold' },
+  { name: '保持', e: 'hold' },
   { name: '彈簧', e: { spring: [2.5, 0.35] } },
 ];
 const same = (a: Ease | undefined, b: Ease) => JSON.stringify(a ?? 'linear') === JSON.stringify(b);
@@ -29,6 +30,9 @@ const sampled = (e: Ease | undefined) => Float32Array.from({ length: N + 1 }, (_
 const PADX = 20;
 const LADDER = 34;
 
+/** Fired when someone taps the name of the segment: back to where it sits in time. */
+export const OPEN_TIMELINE = 'bench:timeline';
+
 export function createCurve(session: Session) {
   const b = bag();
   const { piece } = session;
@@ -36,33 +40,44 @@ export function createCurve(session: Session) {
   const pal = palette(el, b, () => { pal.read(); draw(); });
 
   /* ---- parts ---- */
-  const title = h('div.bn-cv-title', { 'aria-live': 'polite' }, h('b'), h('span'));
+  const name = h('b');
+  const detail = h('span', { 'aria-live': 'polite' });
+  const title = h('button.bn-cv-title', { type: 'button', title: '在時間軸上看這一段', onclick: () => el.dispatchEvent(new CustomEvent(OPEN_TIMELINE, { bubbles: true })) }, name, detail);
+  const replay = audition(session);
   const walk = (d: number) => {
     const at = openSegment(session);
     if (!at) return;
-    const all = Object.entries(piece.score.tracks).flatMap(([track, t]) => t.keys.slice(1).map((_, index) => ({ track, index })));
+    // Flat stretches have nothing to bend: step over them.
+    const all = Object.entries(piece.score.tracks)
+      .flatMap(([track, t]) => t.keys.slice(1).map((_, index) => ({ track, index, dull: flat(t.keys, index) })))
+      .filter((x) => !x.dull || (x.track === at.id && x.index === at.index));
     const i = all.findIndex((x) => x.track === at.id && x.index === at.index);
-    session.segment.set(all[(i + d + all.length) % all.length]);
+    const next = all[(i + d + all.length) % all.length];
+    session.segment.set({ track: next.track, index: next.index });
   };
-  const head = h('div.bn-cv-head', null, title,
+  const again = key(b, '循環此段', icons.cycle(), () => replay.loop.set((v) => !v));
+  b.add(replay.loop.watch((on) => lamp(again, on)));
+  const head = h('div.bn-cv-head', null, title, versusKey(b, session), again,
     key(b, '上一段', icons.left(), () => walk(-1)), key(b, '下一段', icons.right(), () => walk(1)));
   const canvas = h('canvas', { role: 'img', 'aria-label': '速度曲線' });
   const plot = h('div.bn-cv-plot', null, canvas);
 
-  const edit = stroke(b);
+  const edit = stroke(b, session);
   const patch = (k: Partial<Key>, which: 0 | 1 = 0) => {
+    session.compare(false);
     const at = openSegment(session);
     if (!at) return;
     session.setKeys(at.id, at.keys.map((q, i) => (i === at.index + which ? { ...q, ...k } : q)));
   };
-  const from = field(b, { label: '起', name: '起始值', step: 0.01, change: (v) => patch({ v }) });
-  const to = field(b, { label: '迄', name: '結束值', step: 0.01, change: (v) => patch({ v }, 1) });
+  const hand = { begin: () => session.begin(), done: () => { session.commit(); replay.show(); } };
+  const from = field(b, { ...hand, label: '起', name: '起始值', step: 0.01, change: (v) => patch({ v }) });
+  const to = field(b, { ...hand, label: '迄', name: '結束值', step: 0.01, change: (v) => patch({ v }, 1) });
   const bez = ['x1', 'y1', 'x2', 'y2'].map((name, i) => field(b, {
-    label: '', name: `控制點 ${name}`, step: 0.01, min: i % 2 ? -2 : 0, max: i % 2 ? 3 : 1,
+    ...hand, label: '', name: `控制點 ${name}`, step: 0.01, min: i % 2 ? -2 : 0, max: i % 2 ? 3 : 1,
     change: (v) => { const e = [...asBezier(current())]; e[i] = v; patch({ e: e as unknown as Bezier }); },
   }));
-  const osc = field(b, { label: '次數', name: '擺盪次數', step: 0.05, min: 0, max: 12, change: (v) => patch({ e: { spring: [v, damp()] } }) });
-  const dam = field(b, { label: '阻尼', name: '阻尼', step: 0.01, min: 0, max: 1, change: (v) => patch({ e: { spring: [count(), v] } }) });
+  const osc = field(b, { ...hand, label: '次數', name: '擺盪次數', step: 0.05, min: 0, max: 12, change: (v) => patch({ e: { spring: [v, damp()] } }) });
+  const dam = field(b, { ...hand, label: '阻尼', name: '阻尼', step: 0.01, min: 0, max: 1, change: (v) => patch({ e: { spring: [count(), v] } }) });
   const fields = h('div.bn-cv-fields', null, from.el, to.el, h('i'), bez[0].el, bez[1].el, h('i'), bez[2].el, bez[3].el, osc.el, dam.el);
 
   const chips = PRESETS.map((p) => {
@@ -85,9 +100,8 @@ export function createCurve(session: Session) {
   const damp = () => { const e = current(); return isSpring(e) ? e.spring[1] : 0.35; };
   const asBezier = (e: Ease | undefined): Bezier => (isBezier(e) ? e : [1 / 3, 1 / 3, 2 / 3, 2 / 3]);
   function apply(e: Ease) {
-    if (same(current(), e)) return;
-    patch({ e });
-    buzz(10);
+    if (!same(current(), e)) { patch({ e }); buzz(10); }
+    replay.show();
   }
 
   /*
@@ -132,9 +146,9 @@ export function createCurve(session: Session) {
     const a = at.keys[at.index];
     const z = at.keys[at.index + 1];
     const t = piece.score.tracks[at.id];
-    title.children[0].textContent = t.unit ? `${t.label}（${t.unit}）` : t.label;
+    name.textContent = t.unit ? `${t.label}（${t.unit}）` : t.label;
     const f = toFrame(z.t) - toFrame(a.t);
-    title.children[1].textContent = `${at.index + 1}→${at.index + 2}　${f} 格`;
+    detail.textContent = `第 ${at.index + 1} 段　${((z.t - a.t)).toFixed(2)} 秒・${f} 格`;
     from.show(a.v);
     to.show(z.v);
     const e = a.e;
@@ -207,6 +221,12 @@ export function createCurve(session: Session) {
     g.fillStyle = c.ink3;
     const over = goal.some((v) => v > 1.005);
     const under = goal.some((v) => v < -0.005);
+    if (a.v === z.v) {
+      g.textAlign = 'center';
+      g.fillStyle = c.ink2;
+      g.fillText('起迄相同，這段停著不動', (x0 + x1) / 2, (y0 + y1) / 2);
+      g.textAlign = 'left';
+    }
     if (y1 > 18) { g.fillStyle = over ? c.ink : c.ink3; g.fillText('過衝', 5, 11); }
     if (H - y0 > 18) { g.fillStyle = under ? c.ink : c.ink3; g.textAlign = 'right'; g.fillText('蓄力', W - LADDER - 5, H - 10); g.textAlign = 'left'; }
 
@@ -230,6 +250,20 @@ export function createCurve(session: Session) {
         g.restore();
       }
     }
+    /* The curve it shipped with stays behind yours. */
+    const was = session.edit()?.tracks?.[at.id]?.keys && !session.comparing() ? session.original().tracks[at.id]?.keys[at.index]?.e : undefined;
+    if (session.edit()?.tracks?.[at.id]?.keys && !session.comparing() && !same(was, e ?? 'linear')) {
+      g.beginPath();
+      if (was === 'hold') { g.moveTo(x0, y0); g.lineTo(x1, y0); g.lineTo(x1, y1); }
+      else shippedLine(was).forEach((v, i) => g.lineTo(px(i / N), py(v)));
+      g.strokeStyle = c.ink2;
+      g.globalAlpha = 0.7;
+      g.lineWidth = 1.25;
+      g.setLineDash([4, 4]);
+      g.stroke();
+      g.setLineDash([]);
+      g.globalAlpha = 1;
+    }
     line();
     g.strokeStyle = c.ink;
     g.lineWidth = 2.25;
@@ -252,9 +286,18 @@ export function createCurve(session: Session) {
         g.stroke();
       }
       g.font = `12px ${UI}`;
-      g.fillStyle = c.ink2;
-      g.fillText('次數', hx + r + 9, hy + 0.5);
-      if (hy - r - 14 > 2) { g.textAlign = 'center'; g.fillText('阻尼', hx, hy - r - 13); g.textAlign = 'left'; }
+      const plate = (text: string, x: number, y: number) => {
+        const w = g.measureText(text).width;
+        g.fillStyle = c.raised;
+        g.fillRect(x - w / 2 - 4, y - 9, w + 8, 18);
+        g.fillStyle = c.ink2;
+        g.textAlign = 'center';
+        g.fillText(text, x, y + 0.5);
+        g.textAlign = 'left';
+      };
+      const side = hx + r + 54 < W - LADDER ? 1 : -1;
+      plate('次數', hx + side * (r + 29), hy);
+      plate('阻尼', hx, hy - r - 14 > 10 ? hy - r - 14 : hy + r + 14);
     } else if (e !== 'hold') {
       const [bx1, by1, bx2, by2] = shownB;
       const pts = [[x0, y0, px(bx1), py(by1)], [x1, y1, px(bx2), py(by2)]];
@@ -283,13 +326,14 @@ export function createCurve(session: Session) {
     g.fillRect(lx + 1, 0, 1, H);
     g.fillStyle = c.ink;
     g.fillRect(lx + 10, Math.min(y1, y0), 1, Math.abs(y0 - y1));
-    const film = dur * 24;
+    const film = frames / TWOS;
     if (e !== 'hold') for (let f = 0; f <= film + 0.01; f++) {
       const y = py(curveAt(Math.min(1, f / film)));
       g.globalAlpha = 0.75;
       g.fillRect(lx + 10, y - 0.5, 12, 1);
     }
     g.globalAlpha = 1;
+    if (H - y0 > 22) { g.fillStyle = c.ink2; g.textAlign = 'center'; g.fillText(`${TWOS}格`, lx + LADDER / 2, H - 10); g.textAlign = 'left'; g.fillStyle = c.ink; }
     g.fillRect(lx + 6, y0 - 0.75, 20, 1.5);
     g.fillRect(lx + 6, y1 - 0.75, 20, 1.5);
 
@@ -312,11 +356,17 @@ export function createCurve(session: Session) {
       }
       g.beginPath();
       g.arc(x, y, i ? 3 : 5.5, 0, 7);
-      if (inside) g.fill(); else { g.fillStyle = c.panel; g.fill(); g.lineWidth = 1.5; g.stroke(); }
+      if (inside) { g.fill(); g.strokeStyle = c.ink; g.lineWidth = 1; g.stroke(); } else { g.fillStyle = c.panel; g.fill(); g.lineWidth = 3.5; g.strokeStyle = c.ink; g.stroke(); g.lineWidth = 1.5; g.strokeStyle = c.now; g.stroke(); }
     }
 
     if (held >= 0 && press.value > 0.02) readout(g, e);
   }
+  let kept: { of: string; v: Float32Array } = { of: '', v: shown };
+  const shippedLine = (e: Ease | undefined) => {
+    const of = JSON.stringify(e ?? 'linear');
+    if (kept.of !== of) kept = { of, v: sampled(e) };
+    return kept.v;
+  };
   const curveAt = (p: number) => {
     const i = Math.min(N - 1, Math.floor(p * N));
     return shown[i] + (shown[i + 1] - shown[i]) * (p * N - i);
@@ -375,6 +425,7 @@ export function createCurve(session: Session) {
   };
   b.on<PointerEvent>(plot, 'pointerdown', (e) => {
     if (e.button || pid >= 0) return;
+    session.compare(false);
     const p = at(e);
     const n = nearest(p);
     if (n.i < 0) return;
@@ -425,7 +476,7 @@ export function createCurve(session: Session) {
   const up = (e: PointerEvent) => {
     if (e.pointerId !== pid) return;
     pid = -1;
-    edit.end();
+    if (edit.end()) replay.show();
     held = -1;
     press.to(0);
     later();
@@ -439,6 +490,7 @@ export function createCurve(session: Session) {
     session.version.watch(later),
     session.segment.watch(later, false),
     session.edit.watch(later, false),
+    session.comparing.watch(later, false),
   );
   sized(plot, b, (w, hh) => {
     W = w;

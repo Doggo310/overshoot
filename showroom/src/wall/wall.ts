@@ -17,7 +17,9 @@ export function createWall(category: Category) {
   let plan: Wall = { height: 0, solve: () => new Map() };
   let begun = false;
   let hidden = false;
-  const strip = () => (innerWidth < 640 ? 56 : 48);
+  const column = () => innerWidth < 640;
+  /** Captions line up on a wide wall; in one column each takes the height of its words. */
+  const strip = (p: Print) => (column() ? p.measure(hall.clientWidth) : 48);
 
   /* ---- hanging ---- */
   let rects = new Map<string, Rect>();
@@ -26,12 +28,13 @@ export function createWall(category: Category) {
     if (!width || hidden) return;
     const style = getComputedStyle(hall);
     const room = innerHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-    plan = compose(prints.map((p) => p.entry.id), width, room, width < 640 ? 0 : GAP, strip());
+    const strips = new Map(prints.map((p) => [p.entry.id, strip(p)]));
+    plan = compose(prints.map((p) => p.entry.id), width, room, width < 640 ? 0 : GAP, (id) => strips.get(id)!);
     hall.style.height = `${plan.height + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)}px`;
     rects = plan.solve();
     for (const p of prints) {
       const r = rects.get(p.entry.id);
-      if (r) p.hang(r, strip());
+      if (r) p.hang(r, strips.get(p.entry.id)!);
     }
     lean();
   }
@@ -81,7 +84,7 @@ export function createWall(category: Category) {
       const queue = [...near].filter((p) => !p.piece && !failed.has(p)).sort((a, b) => gap(a) - gap(b));
       if (!queue.length) break;
       const alive = prints.filter((p) => p.piece);
-      if (alive.length >= (small() ? 5 : 11)) {
+      if (alive.length >= (column() ? 5 : 11)) { // graphics contexts are few on a phone, but what is in view must live
         const far = alive.filter((p) => !p.seen && !p.away).sort((a, b) => gap(b) - gap(a))[0];
         if (!far || gap(far) <= gap(queue[0])) break;
         await far.unmount();
@@ -89,6 +92,7 @@ export function createWall(category: Category) {
       const p = queue[0];
       p.mount();
       if (!p.piece) { failed.add(p); continue; }
+      void p.piece.ready.then(() => clock.wake()); // a wall that stands still still has to tell it the time
       await Promise.race([p.piece.ready, new Promise((r) => setTimeout(r, 200))]);
       if (!begun && performance.now() - born > 2600) begin();
       await new Promise((r) => requestAnimationFrame(r));
@@ -109,7 +113,9 @@ export function createWall(category: Category) {
     if (begun) return;
     begun = true;
     if (hidden) return;
-    if (calm.matches) clock.playing.set(false); // poster frames until someone moves the tape
+    const still = new URLSearchParams(location.search).get('t'); // ?t=5 opens paused there, for a picture of the wall
+    if (still !== null && Number.isFinite(Number(still))) { clock.playing.set(false); clock.touched = true; clock.t = Number(still); }
+    else if (calm.matches) clock.playing.set(false); // poster frames until someone moves the tape
     else clock.t = 3.3; // open mid-act: every print has something on it in the first second
     clock.start();
   }

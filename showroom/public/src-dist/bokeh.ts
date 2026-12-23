@@ -1,41 +1,63 @@
 /**
- * Bokeh  散景
+ * 散景  Bokeh
  * 長鏡頭裡的夜城，燈一直都在，只有對焦在移動。
  *
- * Overshoot, MIT licence. One file, no dependencies.
+ * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案（TypeScript），沒有相依套件。
+ *
+ *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@700&display=swap">
+ *   <div id="stage" style="height: 480px"></div>
  *
  *   import { bokeh } from './bokeh';
- *   const piece = bokeh('#stage', { text: '回首' });   // a selector or an element
+ *   const piece = bokeh('#stage', { text: '回首' });
  *
- * piece.play() pause() replay() seek(seconds) set({ option: value }) on('end', fn) destroy()
- * piece.score lists every keyframe; pass { score: { tracks: { … } } } to retime it.
- * It fills its container. A container without a height gets 1.6:1.
+ * 網頁　這個檔案要經過 Vite 之類的建置工具；沒有建置工具就改用 bokeh.js。
+ * React　用同一批檔案裡的 react.tsx：<Overshoot of={bokeh} style={{ height: 480 }} />，選項寫成屬性。
+ * 高度　作品填滿容器，請給容器 height。沒有高度，或只寫 min-height 時，舞台維持 1.6:1。
+ * 字體　`font` 只寫字重與字體名稱，不寫字級。字體要由頁面載入，沒載入就用系統字體。
+ * 環境　需要 WebGL2。沒有時改為直接顯示文字，piece.failed 是 true，不會丟出錯誤。一頁最好不超過八件。
+ * 手勢　拖曳與輕點會錄進時間軸，循環時回到示範動作；手指直向滑動仍是捲動頁面。不要互動就設 interactive: false。
+ * 無障礙　系統開了「減少動態效果」時不自動播放，停在代表畫面；程式呼叫 play() 仍然會播。
  *
- * Options
- *   text      '回首'                  text, up to 30            招牌文字
- *   font      CSS font without a size   字體
- *             '700 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
- *   lay       'spine'                 spine | edge | fill       燈泡排法
- *   pitch     0.05                    0.03–0.1 字               燈泡間距：相對於字的大小
- *   bulb      '#ffb45e'               color                     燈泡顏色
- *   tin       '#6e2415'               color                     鐵皮顏色：字身的烤漆，由燈泡照亮
- *   street    '#ff8a2b'               color                     街燈顏色：路燈、霧氣與路面的反光
- *   night     '#1b100a'               color                     夜色
- *   aperture  1.8                     1.2–8 f/                  光圈：越小，光斑越大、景深越淺
- *   focal     135                     85–200 mm                 焦距：越長，遠處的城市壓得越近
- *   blades    '0'                     0 | 7 | 9                 光圈形狀
- *   traffic   0.8                     0–1                       車流
- *   rain      0.6                     0–1                       玻璃雨滴：開頭與結尾對焦在窗上的水珠
- *   hand      0.5                     0–1                       手持晃動
+ * 方法　play() pause() replay() seek(秒) set({ 選項 }) destroy()　seek(秒, true) 會立刻畫完才返回
+ * 讀取　time duration playing score failed　rate 可寫　await piece.ready 等到字體與第一格就緒
+ * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change
+ * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
+ * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
+ * 軌道　focus 對焦環、light 點燈、surge 電壓、chase 跑馬燈、push 推近、pass 前景車燈、signal 紅綠燈、grip 手的力道
+ * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
- * Options every piece has
- *   speed     1                       0.1–3                     playback rate
- *   loop      false                   true | false              start again at the end
- *   rest      0.6                     0–4 s                     pause between loops
- *   exit      false                   true | false              play the exit instead of resting on the finished frame
- *   trigger   'visible'               visible | hover | click | manual  what starts it
- *   seed      1                       1–99                      same number, same motion
- *   quality   0                       0–1                       0 = adapt to the device, 1 = always full
+ * · 畫面是一整個場景，沒有透明底；要疊在影片上，用「濾色」混合。
+ * · 一到四個字最好看。燈泡排不下時會自動減少，筆畫多的字建議調大舞台。
+ * · 左右拖曳可以自己轉對焦環：左邊近、中間是招牌、右邊遠。放開後會回到招牌。
+ * · 開啟「含退場」與「循環」時，車流與手震會剛好接回第一格。
+ *
+ * 選項
+ *   text         '回首'                文字，最多 30 字          招牌文字
+ *   font         字重與字體名稱                                  字體
+ *                '700 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
+ *   lay          'spine'               spine | edge | fill       燈泡排法
+ *   pitch        0.05                  0.03–0.1 字               燈泡間距：相對於字的大小
+ *   bulb         '#ffb45e'             顏色                      燈泡顏色
+ *   tin          '#6e2415'             顏色                      鐵皮顏色：字身的烤漆，由燈泡照亮
+ *   street       '#ff8a2b'             顏色                      街燈顏色：路燈、霧氣與路面的反光
+ *   night        '#1b100a'             顏色                      夜色
+ *   aperture     1.8                   1.2–8 f/                  光圈：越小，光斑越大、景深越淺
+ *   focal        135                   85–200 mm                 焦距：越長，遠處的城市壓得越近
+ *   blades       '0'                   0 | 7 | 9                 光圈形狀
+ *   traffic      0.8                   0–1                       車流
+ *   rain         0.6                   0–1                       玻璃雨滴：開頭與結尾對焦在窗上的水珠
+ *   hand         0.5                   0–1                       手持晃動
+ *
+ * 每件作品都有的選項
+ *   speed        1                     0.1–3 ×                   速度：播放速率，不影響曲線形狀
+ *   loop         false                 true | false              循環：播完後從頭再來
+ *   rest         0.6                   0–4 秒                    循環間隔：每次循環之間停多久
+ *   exit         false                 true | false              含退場：關閉時停在完成畫面，適合標題；開啟時會演完退場
+ *   trigger      'visible'             visible | hover | click | manual  觸發方式
+ *   interactive  true                  true | false              可以拖曳：關閉後不理會滑鼠和手指
+ *   keepTake     false                 true | false              保留手勢：循環時重播剛才的手勢，而不是回到示範
+ *   seed         1                     1–99                      隨機種子：同一個數字永遠得到同一段動作
+ *   quality      0                     0–1                       畫質：0 = 依裝置自動調整，1 = 固定最高
  */
 
 /* ================================================================================= core/params */
@@ -103,6 +125,8 @@ const commonParams = {
   rest: num(0.6, '循環間隔', { min: 0, max: 4, step: 0.1, unit: '秒', hint: '每次循環之間停多久' }),
   exit: flag(false, '含退場', { hint: '關閉時停在完成畫面，適合標題；開啟時會演完退場' }),
   trigger: pick('visible', '觸發方式', { visible: '進入畫面', hover: '滑過', click: '點擊', manual: '手動' }),
+  interactive: flag(true, '可以拖曳', { hidden: true, hint: '關閉後不理會滑鼠和手指' }),
+  keepTake: flag(false, '保留手勢', { hidden: true, hint: '循環時重播剛才的手勢，而不是回到示範' }),
   seed: num(1, '隨機種子', { min: 1, max: 99, step: 1, hint: '同一個數字永遠得到同一段動作' }),
   quality: num(0, '畫質', { min: 0, max: 1, step: 0.05, hidden: true, hint: '0 = 依裝置自動調整，1 = 固定最高' }),
 } satisfies Params;
@@ -356,6 +380,8 @@ interface Renderer {
   /** Size, options or fonts changed. Rebuild what depends on them; return the number of staggered units. */
   layout(changed: ReadonlySet<string>): number;
   draw(f: Frame): void;
+  /** Is there something to grab at this point (fractions of the stage)? Without it the whole stage reacts. */
+  grab?(x: number, y: number): boolean;
   /** Input changed from this moment on: forget whatever was simulated after it. */
   onInput?(t: number): void;
   dispose?(): void;
@@ -392,6 +418,8 @@ interface Piece<P extends Params = Params> {
   readonly duration: number;
   readonly time: number;
   readonly playing: boolean;
+  /** The piece could not start here, e.g. no WebGL2. Its text is shown plainly instead. */
+  readonly failed: boolean;
   /** A recorded gesture is in charge instead of the demo pass. */
   readonly taken: boolean;
   readonly score: Score;
@@ -402,8 +430,8 @@ interface Piece<P extends Params = Params> {
   pause(): void;
   /** From the top. */
   replay(): void;
-  /** Jump to t seconds and stay there. */
-  seek(t: number): void;
+  /** Jump to t seconds and stay there. With `now` the frame is drawn, at full quality, before this returns. */
+  seek(t: number, now?: boolean): void;
   /** Playback rate on top of the `speed` option. */
   rate: number;
   set(options: OptionsOf<P>): void;
@@ -426,13 +454,12 @@ interface Piece<P extends Params = Params> {
 
 type Create<P extends Params> = ((target: string | HTMLElement, options?: OptionsOf<P>) => Piece<P>) & { def: Definition<P> };
 
-/* One requestAnimationFrame for the whole page. It stops when nothing is moving. */
+/* One requestAnimationFrame for every piece made from this file. It stops when nothing is moving. */
 const running = new Set<(now: number) => void>();
 let raf = 0;
 const beat = (now: number) => {
-  raf = 0;
+  raf = running.size ? requestAnimationFrame(beat) : 0;
   for (const fn of [...running]) fn(now);
-  if (running.size && !raf) raf = requestAnimationFrame(beat);
 };
 const start = (fn: (now: number) => void) => {
   running.add(fn);
@@ -440,6 +467,11 @@ const start = (fn: (now: number) => void) => {
 };
 
 const steps = [1, 0.7, 0.48, 0.3, 0.18];
+/** Options that never change a picture: no layout needed. */
+const clockOnly = new Set(['speed', 'loop', 'rest', 'trigger', 'quality', 'interactive', 'keepTake']);
+/** How long autoplay and `ready` wait for web fonts before going on without them. */
+const patience = 2500;
+const within = (ms: number, ...all: Promise<unknown>[]) => Promise.race([Promise.all(all), new Promise((r) => setTimeout(r, ms))]);
 
 /** Turn a definition into something you call with an element. */
 function define<P extends Params>(def: Definition<P>): Create<P> {
@@ -447,12 +479,23 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
   const defaults = {} as Record<string, unknown>;
   for (const [k, p] of Object.entries({ ...commonParams, ...def.params })) defaults[k] = p.default;
 
+  /** Drop undefined, turn '500' into 500, and say so when a name is wrong. */
+  const tidy = (o: object) => {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (v === undefined) continue;
+      if (!(k in defaults)) { console.warn(`overshoot: ${def.id} has no option "${k}". It knows: ${Object.keys(defaults).join(', ')}`); continue; }
+      out[k] = typeof defaults[k] === 'number' ? (Number.isFinite(Number(v)) ? Number(v) : defaults[k]) : v;
+    }
+    return out as Partial<O>;
+  };
+
   const create = (target: string | HTMLElement, options: OptionsOf<P> = {}): Piece<P> => {
     const el = typeof target === 'string' ? document.querySelector<HTMLElement>(target)! : target;
     if (!el) throw new Error(`overshoot: nothing matches "${target}"`);
 
     let { score: edit, ...given } = options;
-    let opts = { ...defaults, ...clean(given) } as O;
+    let opts = { ...defaults, ...tidy(given) } as O;
 
     /* ---- stage ---- */
     const root = document.createElement('div');
@@ -462,15 +505,20 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     voice.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap;';
     const art = document.createElement('div');
     art.setAttribute('aria-hidden', 'true');
-    art.style.cssText = 'position:absolute;inset:0;';
+    // Text styles of the page around it must not reach what the piece measured for itself.
+    art.style.cssText = 'position:absolute;inset:0;text-transform:none;text-indent:0;letter-spacing:normal;word-spacing:normal;direction:ltr;';
     root.append(voice, art);
+    // Only counts when the container gives no height of its own.
+    root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
     el.append(root);
-    if (el.clientHeight < 2) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const canvases: HTMLCanvasElement[] = [];
     const listeners = new Map<PieceEvent, Set<() => void>>();
-    const emit = (e: PieceEvent) => listeners.get(e)?.forEach((fn) => fn());
+    const emit = (e: PieceEvent) => listeners.get(e)?.forEach((fn) => {
+      // A mistake in somebody's callback must not stop the clock.
+      try { fn(); } catch (err) { reportError(err); }
+    });
 
     let width = 0;
     let height = 0;
@@ -484,6 +532,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     let playing = false;
     let visible = false;
     let begun = false;
+    let held = false; // paused or seeked on purpose: autoplay keeps its hands off
+    let posing = false; // `time` is the poster frame, not a place to continue from
+    let failed = false;
+    let loaded = false; // the take came from loadTake()
     let dirty = true;
     let dead = false;
     let resting = 0;
@@ -496,7 +548,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const input = new InputTrack();
     const quality = () => opts.quality || (still ? 1 : steps[tier]);
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
-    const length = () => Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd);
+    const length = () => (score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host: Host<Values<P>> = {
       root: art,
@@ -517,6 +569,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       },
       needFont(spec, sample) {
         const css = fontAt(spec, 64);
+        wanted.add(spec);
         // check() is true when the fonts are loaded or are not web fonts at all.
         let have = true;
         try { have = document.fonts.check(css, sample); } catch { return; }
@@ -526,13 +579,33 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       invalidate: () => wake(),
     };
     const fonts: Promise<unknown>[] = [];
+    const wanted = new Set<string>();
+    // A stylesheet may bring the font after the piece exists.
+    const lateFont = (e: Event) => {
+      const names = (e as FontFaceSetLoadEvent).fontfaces.map((f) => f.family.replace(/["']/g, ''));
+      if (names.some((n) => [...wanted].some((w) => w.includes(n)))) mark('font');
+    };
+    document.fonts?.addEventListener('loadingdone', lateFont);
 
-    let renderer = def.mount(host);
+    /* The renderer is made when the piece first gets near the screen, or when someone asks for it. */
+    let renderer: Renderer | null = null;
+    const mount = () => {
+      try {
+        renderer = def.mount(host);
+      } catch (err) {
+        failed = true;
+        console.warn(`overshoot: ${def.id} cannot run here, showing its text instead.`, err);
+        art.replaceChildren();
+        canvases.length = 0;
+        voice.style.cssText = 'position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:1em;font-size:clamp(20px,6vmin,56px);white-space:pre-wrap;';
+        voice.textContent = def.say(opts);
+      }
+    };
     const remount = () => {
-      renderer.dispose?.();
+      renderer?.dispose?.();
       canvases.length = 0;
       art.replaceChildren();
-      renderer = def.mount(host);
+      mount();
       mark('*');
     };
 
@@ -542,11 +615,12 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       wake();
     }
     function relayout() {
+      if (!renderer && !failed) mount();
       if (!pending.size) return;
       const what = pending;
       pending = new Set();
       score ??= def.score(opts, 1);
-      units = Math.max(1, renderer.layout(what));
+      units = Math.max(1, renderer ? renderer.layout(what) : 1);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) input.touches = def.demo ? def.demo(opts, score) : [];
       voice.textContent = def.say(opts);
@@ -554,6 +628,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     }
     function paint(t: number) {
       relayout();
+      if (!renderer) return;
       const w = Math.max(1, Math.round(width * host.dpr));
       const h = Math.max(1, Math.round(height * host.dpr));
       for (const c of canvases) {
@@ -568,8 +643,6 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
 
     /* ---- clock ---- */
     let before = 0;
-    let slow = 0;
-    let quick = 0;
     function frame(now: number) {
       const gap = before ? now - before : 0;
       before = now;
@@ -585,11 +658,12 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const end = length();
         if (time >= end) {
           time = end;
-          if (opts.loop && !takeEnd) {
+          if (opts.loop) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
               time = 0;
+              if (takeEnd && !opts.keepTake && !loaded) dropTake();
               emit('loop');
             }
           } else {
@@ -608,11 +682,31 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       }
       if (!playing && !dirty && !pending.size) sleep();
     }
+    /**
+     * Fewer pixels when frames come late. Judged by effect: a browser that caps itself at 30 fps does not
+     * get faster by drawing less, so a step that did not help is taken back and not tried again.
+     */
+    let sum = 0;
+    let count = 0;
+    let prior = 0; // average gap before the last step down
+    let calmRuns = 0;
+    let climbs = 1; // every climb waits longer, so quality does not flicker
+    let capped = 0; // the gap that turned out to be the browser's own pace
     function govern(gap: number) {
       if (opts.quality || !gap || gap > 250) return;
-      if (gap > 24) { slow++; quick = 0; } else { quick++; if (slow) slow -= 0.25; }
-      if (slow > 14 && tier < steps.length - 1) { tier++; slow = 0; quick = 0; }
-      if (quick > 600 && tier > 0) { tier--; quick = -3000; slow = 0; }
+      sum += gap;
+      if (++count < 24) return;
+      const avg = sum / count;
+      sum = count = 0;
+      if (prior) {
+        if (avg > prior * 0.88) { capped = avg; tier = Math.max(0, tier - 1); }
+        prior = 0;
+        return;
+      }
+      if (capped && avg < capped * 1.25) return;
+      if (avg > 23 && tier < steps.length - 1) { prior = avg; tier++; calmRuns = 0; capped = 0; }
+      else if (avg < 18.5 && tier > 0 && ++calmRuns > 12 * climbs) { tier--; climbs *= 3; calmRuns = 0; }
+      else if (avg >= 18.5) calmRuns = 0;
     }
     const wake = () => {
       dirty = true;
@@ -627,35 +721,53 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const play = () => {
       if (dead || playing) return;
       begun = true;
-      if (score && time >= length() - 1e-3) { time = 0; resting = 0; }
+      held = false;
+      if (posing || (score && time >= length() - 1e-3)) { time = 0; resting = 0; }
+      posing = false;
       playing = true;
       before = 0;
       if (visible) start(frame);
       emit('play');
     };
     const pause = () => {
+      begun = held = true;
       if (!playing) return;
       playing = false;
       wake();
       emit('pause');
     };
-    const seek = (t: number) => {
-      begun = true;
+    const seek = (t: number, at = false) => {
+      begun = held = true;
+      posing = false;
       const was = playing;
       playing = false;
       relayoutIfSized();
       time = Math.max(0, Math.min(score ? length() : t, t));
       resting = 0;
       const now = performance.now();
-      draft = now - lastSeek < 90;
+      draft = !at && now - lastSeek < 90;
       lastSeek = now;
       clearTimeout(refine);
+      if (at && roomy() && !fixed) { still = true; paint(time); }
       if (draft) refine = setTimeout(() => { draft = false; wake(); }, 130) as unknown as number;
       wake();
       if (was) emit('pause');
     };
     const relayoutIfSized = () => { if (roomy()) relayout(); };
-    const replay = () => { time = 0; resting = 0; playing = false; play(); };
+    const replay = () => {
+      if (takeEnd && !opts.keepTake && !loaded) dropTake();
+      time = 0;
+      resting = 0;
+      playing = false;
+      play();
+    };
+    const dropTake = () => {
+      takeEnd = 0;
+      loaded = false;
+      pending.add('take'); // brings the demo pass back
+      renderer?.onInput?.(0);
+      wake();
+    };
 
     /* ---- gestures become recordings ---- */
     const off: (() => void)[] = [];
@@ -663,58 +775,96 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       root.addEventListener(type, fn, o);
       off.push(() => root.removeEventListener(type, fn, o));
     };
-    if (def.interactive) {
-      root.style.touchAction = def.touch ?? 'pan-y';
-      let held = -1;
-      const record = (e: PointerEvent, down: boolean, over: boolean) => {
+    if (def.interactive && opts.interactive) {
+      const touch = def.touch ?? 'pan-y';
+      root.style.touchAction = touch;
+      let finger = -1;
+      let fresh: { playing: boolean; time: number } | null = null; // how things were before this finger began a take
+      let maybe: { e: PointerEvent; timer: number } | null = null; // a touch that may still turn out to be a scroll
+      const spot = (e: PointerEvent) => {
         const r = root.getBoundingClientRect();
-        if (!r.width) return;
+        return r.width ? { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height } : null;
+      };
+      const record = (e: PointerEvent, down: boolean, over: boolean) => {
+        const at = spot(e);
+        if (!at || !renderer || !opts.interactive) return;
         const first = !takeEnd;
         if (first) {
           // First contact: the demo pass is kept up to now, the visitor owns the rest.
           if (score) time = Math.min(time, score.hold);
           input.touches = input.touches.filter((q) => q.t < time);
         }
+        loaded = false;
+        resting = 0;
+        posing = false;
         takeEnd = time + (def.settle ?? 2);
         if (first) emit('take');
-        input.record({ t: time + 1e-4, x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, down, over });
+        input.record({ t: time + 1e-4, ...at, down, over });
         renderer.onInput?.(time);
-        if (!playing) { playing = true; before = 0; begun = true; emit('play'); }
+        if (!playing) { playing = true; before = 0; begun = true; held = false; emit('play'); }
         wake();
       };
-      listen('pointerdown', (e) => {
-        if (e.button || held >= 0) return;
-        held = e.pointerId;
-        root.setPointerCapture(e.pointerId);
+      const press = (e: PointerEvent) => {
+        maybe = null;
+        finger = e.pointerId;
+        fresh = takeEnd ? null : { playing, time };
+        try { root.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
         record(e, true, true);
+      };
+      const drop = () => { if (maybe) clearTimeout(maybe.timer); maybe = null; };
+      listen('pointerdown', (e) => {
+        const at = spot(e);
+        if (e.button || finger >= 0 || !at || !renderer || (renderer.grab && !renderer.grab(at.x, at.y))) return;
+        if (e.pointerType === 'mouse' || touch === 'none') return press(e);
+        drop();
+        maybe = { e, timer: setTimeout(() => press(e), 160) as unknown as number };
       });
       listen('pointermove', (e) => {
-        if (held === e.pointerId) record(e, true, true);
-        else if (held < 0 && def.interactive === 'hover' && e.pointerType === 'mouse') record(e, false, true);
+        if (maybe && maybe.e.pointerId === e.pointerId) {
+          const dx = Math.abs(e.clientX - maybe.e.clientX);
+          const dy = Math.abs(e.clientY - maybe.e.clientY);
+          if (Math.max(dx, dy) < 5) return;
+          const scrolls = touch === 'pan-y' ? dy > dx : dx > dy;
+          const from = maybe.e;
+          drop();
+          if (!scrolls) press(from);
+        }
+        if (finger === e.pointerId) record(e, true, true);
+        else if (finger < 0 && def.interactive === 'hover' && e.pointerType === 'mouse') record(e, false, true);
       });
-      const up = (e: PointerEvent) => {
-        if (held !== e.pointerId) return;
-        held = -1;
+      listen('pointerup', (e) => {
+        if (maybe && maybe.e.pointerId === e.pointerId) { const from = maybe.e; drop(); press(from); } // a tap
+        if (finger !== e.pointerId) return;
+        finger = -1;
         record(e, false, e.pointerType === 'mouse');
-      };
-      listen('pointerup', up);
-      listen('pointercancel', up);
-      if (def.interactive === 'hover') listen('pointerleave', (e) => { if (held < 0 && takeEnd) record(e, false, false); });
+      });
+      listen('pointercancel', (e) => {
+        drop();
+        if (finger !== e.pointerId) return;
+        finger = -1;
+        if (!fresh) return record(e, false, false);
+        // The browser took the finger away to scroll the page: as if it had never touched the piece.
+        dropTake();
+        time = fresh.time;
+        if (!fresh.playing) pause();
+      });
+      off.push(drop);
+      if (def.interactive === 'hover') listen('pointerleave', (e) => { if (finger < 0 && takeEnd && e.pointerType === 'mouse') record(e, false, false); });
     }
-    listen('pointerenter', (e) => { if (opts.trigger === 'hover' && e.pointerType === 'mouse' && !playing) replay(); });
+    listen('pointerenter', (e) => { if (opts.trigger === 'hover' && e.pointerType === 'mouse' && !playing && !reduced.matches) replay(); });
     listen('click', () => { if (opts.trigger === 'click' || (opts.trigger === 'hover' && matchMedia('(hover: none)').matches)) replay(); });
 
     /* ---- the outside world ---- */
     const poster = () => (score ? score.hold : 0) * (def.poster ?? 1);
+    const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
-      if (begun || !visible || !roomy() || opts.trigger === 'manual') return;
+      if (begun || !visible || !roomy()) return;
       relayout();
-      if (reduced.matches) { begun = true; time = poster(); wake(); return; }
-      if (opts.trigger !== 'visible') { time = poster(); wake(); return; }
+      if (reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
-      const go = () => { if (!dead && !playing && time === 0) play(); };
-      if (fonts.length) void Promise.race([Promise.all(fonts), new Promise((r) => setTimeout(r, 2500))]).then(go);
+      const go = () => { if (!dead && !playing && !held && opts.trigger === 'visible' && (posing || time === 0)) play(); };
+      if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
     const sizes = new ResizeObserver(() => {
@@ -728,10 +878,18 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (w === width && h === height) return false;
       width = w;
       height = h;
+      if (roomy()) { sized.forEach((fn) => fn()); sized.length = 0; }
       return true;
     }
+    const sized: (() => void)[] = [];
+    let warned = false;
+    const near = new IntersectionObserver((list) => { if (list[list.length - 1].isIntersecting) { near.disconnect(); void boot(); } }, { rootMargin: '600px' });
     const seen = new IntersectionObserver((list) => {
       visible = list[list.length - 1].isIntersecting;
+      if (visible && !roomy() && !warned) {
+        warned = true;
+        console.warn(`overshoot: ${def.id} has no room (${root.clientWidth}×${root.clientHeight} px). Give its container a width and a height.`, el);
+      }
       if (!visible) return sleep();
       before = 0;
       wake();
@@ -740,22 +898,27 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     measure();
     sizes.observe(root);
     seen.observe(root);
+    near.observe(root);
 
-    const ready = (async () => {
-      while (!dead && !roomy()) await new Promise((r) => setTimeout(r, 30));
+    let booting: Promise<void> | null = null;
+    const boot = () => (booting ??= (async () => {
+      if (!roomy()) await new Promise<void>((r) => sized.push(r));
       if (dead) return;
       relayout();
-      for (let i = 0; i < fonts.length; i++) await fonts[i]; // the list may grow while waiting
+      // The list may grow while waiting: new text can need another slice of the font.
+      const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
+      await within(patience, all());
       if (dead) return;
-      if (!begun && opts.trigger !== 'visible') time = poster();
-      paint(time);
+      if (!begun && (opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!fixed) paint(time);
       emit('ready');
-    })();
+    })());
+    let queue: Promise<unknown> = Promise.resolve();
 
     const piece: Piece<P> = {
       el,
       root,
-      get duration() { relayoutIfSized(); return score ? length() : 0; },
+      get duration() { relayoutIfSized(); return length(); },
       get time() { return time; },
       get playing() { return playing; },
       get taken() { return takeEnd > 0; },
@@ -764,38 +927,41 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       get options() { return { ...opts, score: edit } as Piece<P>['options']; },
       input,
       get rate() { return rate; },
-      set rate(r) { rate = r; },
+      set rate(r) { rate = Math.max(0, r); },
       play,
       pause,
       replay,
       seek,
-      ready,
+      get ready() { return boot(); },
+      get failed() { return failed; },
       set(next) {
         const { score: s, ...rest } = next;
         if ('score' in next) { edit = s; pending.add('score'); }
-        for (const [k, v] of Object.entries(clean(rest))) {
+        for (const [k, v] of Object.entries(tidy(rest))) {
           if (opts[k as keyof O] === v) continue;
           opts = { ...opts, [k]: v };
+          if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if ('trigger' in next) wantStart();
         if (!pending.size) return;
         relayoutIfSized();
         pending.size || (dirty = true);
         time = Math.min(time, score ? length() : time);
+        if (posing) time = poster();
         wake();
       },
       clearTake() {
         if (!takeEnd) return;
-        takeEnd = 0;
-        mark('take');
-        renderer.onInput?.(0);
+        dropTake();
         replay();
       },
       loadTake(touches) {
         if (!touches.length) return;
         input.touches = touches.slice();
         takeEnd = input.last + (def.settle ?? 2);
-        renderer.onInput?.(0);
+        loaded = true;
+        renderer?.onInput?.(0);
         emit('take');
         wake();
       },
@@ -820,8 +986,12 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         wake();
         return copy;
       },
-      async capture(o, each) {
-        await ready;
+      capture(o, each) {
+        const run = async () => {
+        await boot();
+        if (dead) return;
+        const hold = el.style.minHeight;
+        el.style.minHeight = `${el.offsetHeight}px`; // the stage leaves the flow for a while
         const css = root.style.cssText;
         const [w, h] = [width, height];
         fixed = { width: o.width, height: o.height, scale: o.scale ?? 1 };
@@ -833,7 +1003,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         pending.add('size');
         try {
           relayout();
-          for (let i = 0; i < fonts.length; i++) await fonts[i];
+          await within(patience, ...fonts);
           const from = o.from ?? 0;
           const n = Math.max(1, Math.round(((o.to ?? length()) - from) * o.fps));
           for (let i = 0; i < n && !dead; i++) {
@@ -845,11 +1015,17 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
           fixed = null;
           still = was;
           root.style.cssText = css;
+          el.style.minHeight = hold;
           width = w;
           height = h;
           measure();
           mark('size');
         }
+        };
+        // One at a time: two exports would fight over the same stage.
+        const job = queue.then(run);
+        queue = job.catch(() => {});
+        return job;
       },
       destroy() {
         if (dead) return;
@@ -859,18 +1035,16 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         off.forEach((fn) => fn());
         sizes.disconnect();
         seen.disconnect();
+        near.disconnect();
+        document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
-        renderer.dispose?.();
+        renderer?.dispose?.();
         root.remove();
       },
     };
     return piece;
   };
   return Object.assign(create, { def });
-}
-
-function clean<T extends object>(o: T): Partial<T> {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
 /* ===================================================================================== core/gl */
@@ -926,7 +1100,10 @@ class GL {
   readonly half: boolean;
   private trash: (() => void)[] = [];
 
-  constructor(readonly canvas: HTMLCanvasElement, opts: WebGLContextAttributes = {}) {
+  readonly canvas: HTMLCanvasElement;
+
+  constructor(canvas: HTMLCanvasElement, opts: WebGLContextAttributes = {}) {
+    this.canvas = canvas;
     const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', ...opts });
     if (!gl) throw new Error('overshoot: WebGL2 is not available');
     this.gl = gl;
@@ -1233,7 +1410,6 @@ void main() {
   float r = clamp(d / c, 0.0, 1.0);
   // Spherical aberration piles light on the rim behind the focus, and in the middle in front of it.
   float profile = blur.z > 0.0 ? 0.86 + 0.5 * smoothstep(0.7, 0.98, r) * r : 1.16 - 0.42 * r * r;
-  profile *= 1.0 + 0.045 * sin(r * r * 46.0) * smoothstep(12.0, 40.0, c / res) * smoothstep(1.0, 0.8, r);
   // Towards the corners the lens barrel cuts the far side of the pupil: cat's eyes.
   float barrel = length(at / c - field * 0.62) - 1.03 + dot(field, field) * 0.1;
   profile *= 1.0 - smoothstep(-0.03 - res / c, 0.03 + res / c, barrel);
@@ -1279,7 +1455,9 @@ precision highp float;
 in vec2 uv;
 uniform vec2 view, vanish;
 uniform float tele, eye, blur, unit;
-uniform vec3 night, street;
+uniform vec3 night, street, lamp;
+uniform sampler2D pools;             // light of the sign's lamps, on its own plane
+uniform vec4 sign;                   // half-size of that plane, its drift
 out vec4 o;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p) {
@@ -1301,6 +1479,14 @@ void main() {
   float dash = smoothstep(0.35, 0.45, abs(fract(z / 12.0) - 0.5));
   float paint = (smoothstep(wide, wide * 0.4, lane) * dash + smoothstep(wide, wide * 0.4, abs(abs(x) - 0.22))) * 0.09 / wide;
   road += street * 0.05 * min(paint, 1.0) * smoothstep(900.0, 120.0, z);
+  // Wet asphalt holds the sign upside down, pulled long by the ripples.
+  if (lamp.r > 0.0 && p.y < 0.0) {
+    float depth = y / unit, wave = vnoise(vec2(p.x / unit * 7.0, depth * 60.0)) - 0.5, fine = vnoise(vec2(p.x / unit * 11.0 + 5.0, depth * (150.0 - 160.0 * depth)));
+    vec2 up = vec2(p.x + wave * unit * 0.07, -p.y * 1.25 - unit * 0.075) + vanish - sign.zw;
+    float held = 0.0;
+    for (float i = -1.0; i < 2.0; i++) held += texture(pools, (up + vec2(0, (i * 0.05 + fine * 0.03) * unit)) / sign.xy * 0.5 + 0.5).r;
+    road += lamp * held * (0.12 + 1.5 * smoothstep(0.35, 0.8, fine)) * smoothstep(0.02, 0.1, depth) * smoothstep(0.4, 0.1, depth);
+  }
   o = vec4(mix(road, sky, smoothstep(-blur - 1.0, blur + 1.0, p.y)), 1.0);
 }`;
 
@@ -1374,28 +1560,21 @@ void main() {
   o = sum / taps;
 }`;
 
-/** Bring two reduced-size light buffers back up with a smooth cubic filter. */
+/** Bring a reduced-size light buffer back up with a smooth cubic filter. */
 const bokehRaiseFrag = `#version 300 es
 precision highp float;
 in vec2 uv;
-uniform sampler2D ground, mid, quarter;
-uniform vec3 use;
+uniform sampler2D src;
+uniform float weight;
 out vec4 o;
-vec3 cubic(sampler2D s) {
-  vec2 n = vec2(textureSize(s, 0)), p = uv * n - 0.5, f = fract(p), i = p - f;
+void main() {
+  vec2 n = vec2(textureSize(src, 0)), p = uv * n - 0.5, f = fract(p), i = p - f;
   vec2 f2 = f * f, f3 = f2 * f;
   vec2 w0 = 1.0 - 3.0 * f + 3.0 * f2 - f3, w1 = 4.0 - 6.0 * f2 + 3.0 * f3, w3 = f3, w2 = 6.0 - w0 - w1 - w3;
   vec2 g0 = w0 + w1, g1 = w2 + w3;
   vec2 a = (i - 0.5 + w1 / g0) / n, b = (i + 1.5 + w3 / g1) / n;
-  return (texture(s, vec2(a.x, a.y)).rgb * g0.x * g0.y + texture(s, vec2(b.x, a.y)).rgb * g1.x * g0.y
-    + texture(s, vec2(a.x, b.y)).rgb * g0.x * g1.y + texture(s, vec2(b.x, b.y)).rgb * g1.x * g1.y) / 36.0;
-}
-void main() {
-  vec3 c = vec3(0);
-  if (use.x > 0.5) c += texture(ground, uv).rgb;
-  if (use.y > 0.5) c += cubic(mid);
-  if (use.z > 0.5) c += cubic(quarter);
-  o = vec4(c, use.x);
+  o = (texture(src, vec2(a.x, a.y)) * g0.x * g0.y + texture(src, vec2(b.x, a.y)) * g1.x * g0.y
+    + texture(src, vec2(a.x, b.y)) * g0.x * g1.y + texture(src, vec2(b.x, b.y)) * g1.x * g1.y) * weight / 36.0;
 }`;
 
 /** Rain on the window: each drop is a tiny fisheye that turns the city upside down. */
@@ -1429,7 +1608,7 @@ void main() {
   p.x *= 1.0 + 0.22 * p.y / (r + c * 3.0);
   float d = length(p);
   float w = max(2.0 * min(r, c), 1.4);
-  float k = smoothstep(0.0, 1.0, (r + c + 0.5 - d) / w) * way.w * r * r / ((r + c) * (r + c));
+  float k = smoothstep(0.0, 1.0, (r + c + 0.5 - d) / w) * way.w * smoothstep(1.4, 0.4, c / r) * r * r / ((r + c) * (r + c));
   vec2 n = p / max(r, 1.0);
   float q = min(dot(n, n), 1.0);
   vec2 home = body.xy / view * 0.5 + 0.5;
@@ -1468,24 +1647,21 @@ void main() {
 const bokehPrintFrag = `#version 300 es
 precision highp float;
 in vec2 uv;
-uniform sampler2D scene, glowA, glowB, glowC;
+uniform sampler2D scene, glow;
 uniform vec2 view;
-uniform float gain, reel;
+uniform float gain, reel, bloom;
 uniform vec3 night;
 out vec4 o;
 ${glslKit}
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-vec3 soft(sampler2D s) {
-  vec2 e = 1.0 / vec2(textureSize(s, 0));
-  return (texture(s, uv + e * vec2(-0.75, -0.75)).rgb + texture(s, uv + e * vec2(0.75, -0.75)).rgb
-    + texture(s, uv + e * vec2(-0.75, 0.75)).rgb + texture(s, uv + e * vec2(0.75, 0.75)).rgb) * 0.25;
-}
 vec3 curve(vec3 x) { return clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main() {
   vec2 p = (uv * 2.0 - 1.0) * view / length(view);
   vec3 c = texture(scene, uv).rgb;
   // Light that bounces off the film base comes back red: a tight warm halo on the hottest points only.
-  c += soft(glowA) * vec3(0.11, 0.05, 0.022) + soft(glowB) * vec3(0.10, 0.052, 0.027) + soft(glowC) * vec3(0.10, 0.056, 0.032);
+  vec2 e = 0.75 / vec2(textureSize(glow, 0));
+  c += (texture(glow, uv - e).rgb + texture(glow, uv + e).rgb + texture(glow, uv + vec2(e.x, -e.y)).rgb + texture(glow, uv + vec2(-e.x, e.y)).rgb)
+    * vec3(0.026, 0.0132, 0.0068) * bloom;
   c *= gain * (1.0 - 0.55 * smoothstep(0.25, 1.05, length(p)));
   // Very bright colours lose saturation, as they do on negative.
   float m = max(c.r, max(c.g, c.b));
@@ -1574,7 +1750,7 @@ class BokehBatch {
 }
 
 type Rgb = readonly number[];
-interface Still { x: number; y: number; z: number; hx: number; hy: number; round: number; power: number; tint: Rgb; kind: number; wet: number; blink: number }
+interface Still { x: number; y: number; z: number; hx: number; hy: number; round: number; power: number; tint: Rgb; kind: number; wet: number; blink: number; hush: number }
 interface Car { lane: number; dir: number; seat: number; kind: number; power: number }
 interface Lane { x: number; dir: number; speed: number; cars: Car[] }
 interface Cross { z: number; dir: number; speed: number; phase: number; kind: number }
@@ -1614,7 +1790,7 @@ function buildBokehCity(seed: number, span: number, rise: number, street: Rgb): 
   const stills: Still[] = [];
   const masses: Mass[] = [];
   const put = (s: Partial<Still> & { x: number; y: number; z: number; hx: number; hy: number; power: number; tint: Rgb }) =>
-    stills.push({ round: 0, kind: 0, wet: 0, blink: 0, ...s });
+    stills.push({ round: 0, kind: 0, wet: 0, blink: 0, hush: 0, ...s });
 
   // Sodium lamps in two rows down to the vanishing point.
   for (const side of [-1, 1]) {
@@ -1693,6 +1869,21 @@ function buildBokehCity(seed: number, span: number, rise: number, street: Rgb): 
   return { stills, lanes, cross, masses, signals: [{ x: -10.8, y: 6.3, z: 104 }, { x: 9.2, y: 7.6, z: 118 }, { x: 12.2, y: 5.2, z: 118 }, { x: 8.6, y: 6.4, z: 252 }] };
 }
 
+/**
+ * A lamp that shines through a gap in the lettering reads as one more stroke. Mark those behind the given
+ * boxes (px, camera at rest), so they can dim while the sign is on.
+ */
+function hushBokehCity(city: BokehCity, v: Pick<BokehView, 'tele' | 'vx' | 'vy' | 'cone'>, boxes: number[][]) {
+  for (const s of city.stills) {
+    const k = v.tele / s.z;
+    const x = v.vx + s.x * k;
+    const y = v.vy + (s.y - BOKEH_EYE) * k;
+    const reach = Math.max(s.hx, s.hy) * k + v.cone * 0.09;
+    const behind = boxes.some(([l, b, r, t]) => x + reach > l && x - reach < r && y + reach > b && y - reach < t);
+    s.hush = !behind ? 0 : s.kind > 3 || s.blink ? 1 : s.kind < 0 ? 0.7 : 0.45;
+  }
+}
+
 interface BokehTraffic {
   clock: number;
   /** Everything that moves by itself repeats after this many seconds, so the film loops without a cut. */
@@ -1702,6 +1893,8 @@ interface BokehTraffic {
   amount: number;
   /** 0 red, 1 go, 2 amber. */
   signal: number;
+  /** How far the lamps behind the lettering have given way to it, 0..1. */
+  hush: number;
 }
 
 type Emit = (x: number, y: number, hx: number, hy: number, ax: number, ay: number, blur: number, round: number, r: number, g: number, b: number, kind: number) => void;
@@ -1750,7 +1943,7 @@ function emitBokehCity(city: BokehCity, v: BokehView, m: BokehTraffic, emit: Emi
   };
 
   for (const s of city.stills) {
-    let p = s.power;
+    let p = s.power * (1 - s.hush * m.hush);
     if (s.blink) p *= 0.06 + 0.94 * clamp(Math.sin(turn * Math.round(m.period / 1.7) + s.blink * 2.1) * 3 + 0.4);
     lamp(s.x, s.y, s.z, s.hx, s.hy, s.round, p, s.tint, s.kind, s.wet);
   }
@@ -1803,27 +1996,29 @@ function emitBokehCity(city: BokehCity, v: BokehView, m: BokehTraffic, emit: Emi
 
 /* ==================================================================================== core/sim */
 
+interface SimSpec<S> {
+  /** Seconds per step, e.g. 1/240. */
+  dt: number;
+  /** Snapshot every n steps. */
+  every?: number;
+  init: () => S;
+  /** Advance `s` in place from time t to t + dt. */
+  advance: (s: S, t: number, input: InputTrack) => void;
+  clone: (s: S) => S;
+}
 /**
  * A simulation you can scrub. Steps are a fixed length and snapshots are kept along the way, so
  * asking for any time gives the same state whether you played there, jumped there or went back.
  */
 class Sim<S> {
+  private readonly cfg: SimSpec<S>;
+  private readonly input: InputTrack;
   private state: S;
   private step = 0;
   private saved: S[] = [];
-  constructor(
-    private readonly cfg: {
-      /** Seconds per step, e.g. 1/240. */
-      dt: number;
-      /** Snapshot every n steps. */
-      every?: number;
-      init: () => S;
-      /** Advance `s` in place from time t to t + dt. */
-      advance: (s: S, t: number, input: InputTrack) => void;
-      clone: (s: S) => S;
-    },
-    private input: InputTrack,
-  ) {
+  constructor(cfg: SimSpec<S>, input: InputTrack) {
+    this.cfg = cfg;
+    this.input = input;
     this.state = cfg.init();
     this.saved[0] = cfg.clone(this.state);
   }
@@ -2114,7 +2309,9 @@ interface BokehBulb {
   /** Which character it belongs to, and where the switch-on wave finds it (0..1). */
   unit: number;
   order: number;
-  /** 0 = works, 1 = dead, 2 = loose contact. */
+  /** How far along its stroke it sits (0..1): what a chase runs on. */
+  run: number;
+  /** 0 = works, 1 = dead, 2 = the one that needs a moment longer than the others. */
   fault: number;
 }
 interface BokehSign {
@@ -2123,6 +2320,8 @@ interface BokehSign {
   /** Radius of a lamp and distance between lamps, px. */
   radius: number;
   pitch: number;
+  /** Bounds of every line of letters in px, tin included: [left, bottom, right, top]. */
+  plots: number[][];
   /** r: iron frame, g: tin letters, b: sockets. Covers more than the frame, so the camera can drift. */
   stuff: Tex | null;
 }
@@ -2220,13 +2419,31 @@ function strands(r: Raster, d: Float32Array | null, lost: number[] = []): number
   return kept.map((s) => s.path.flatMap((i) => [i % w + 0.5, ((i / w) | 0) + 0.5]));
 }
 
-/** Lamp positions for one character, in bitmap px, evenly spaced. */
+/** The deepest point of every separate piece of ink: each dot and stroke that stands alone. */
+function islands(d: Float32Array, w: number): number[] {
+  const seen = new Uint8Array(d.length);
+  const out: number[] = [];
+  for (let s = 0; s < d.length; s++) {
+    if (seen[s] || d[s] >= 0) continue;
+    const queue = [s];
+    seen[s] = 1;
+    let best = s;
+    for (let i = queue.pop(); i !== undefined; i = queue.pop()) {
+      if (d[i] < d[best]) best = i;
+      for (const k of [i - 1, i + 1, i - w, i + w]) if (d[k] < 0 && !seen[k]) { seen[k] = 1; queue.push(k); }
+    }
+    out.push(best);
+  }
+  return out;
+}
+
+/** Lamps for one character as [x, y, run, …] in bitmap px, evenly spaced. */
 function seats(r: Raster, lay: BokehLay, gap: number): number[] {
   const out: number[] = [];
   // Lamps are screwed in by hand: where two rows meet, the later one gives way.
-  const place = (x: number, y: number, room: number) => {
-    for (let i = 0; i < out.length; i += 2) if ((out[i] - x) ** 2 + (out[i + 1] - y) ** 2 < room * room) return;
-    out.push(x, y);
+  const place = (x: number, y: number, room: number, run = 0.5) => {
+    for (let i = 0; i < out.length; i += 3) if ((out[i] - x) ** 2 + (out[i + 1] - y) ** 2 < room * room) return;
+    out.push(x, y, run);
   };
   const along = (line: number[], room: number) => {
     // Average neighbours: thinning leaves stairs, a sign maker does not.
@@ -2241,18 +2458,27 @@ function seats(r: Raster, lay: BokehLay, gap: number): number[] {
     const step = length / count;
     let want = 0;
     let gone = 0;
-    place(p[0], p[1], room);
+    place(p[0], p[1], room, 0);
     for (let i = 2; i < p.length; i += 2) {
       const d = Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]);
       while (d > 0 && want + step <= gone + d + 1e-6) {
         want += step;
         const k = (want - gone) / d;
-        place(p[i - 2] + (p[i] - p[i - 2]) * k, p[i - 1] + (p[i + 1] - p[i - 1]) * k, room);
+        place(p[i - 2] + (p[i] - p[i - 2]) * k, p[i - 1] + (p[i + 1] - p[i - 1]) * k, room, want / length);
       }
       gone += d;
     }
   };
   const d = distanceField(r);
+  const alone = islands(d, r.width);
+  const finish = () => {
+    // A full stop is smaller than the row that would have run through it. It gets its lamp all the same.
+    for (const i of alone) {
+      const x = i % r.width + 0.5, y = ((i / r.width) | 0) + 0.5;
+      place(x, y, Math.max(gap * 0.6, -d[i] * 1.6));
+    }
+    return out;
+  };
   /* One row down the middle of every stroke. */
   const spine = (room: number) => {
     const lost: number[] = [];
@@ -2288,21 +2514,41 @@ function seats(r: Raster, lay: BokehLay, gap: number): number[] {
   };
   if (lay === 'spine') {
     spine(gap * 0.62);
-    return out;
+    return finish();
   }
   const inset = Math.max(1.5, gap * 0.34);
   const { width: w, height: h } = r;
   if (lay === 'fill') {
     const row = gap * 0.866;
-    for (let k = 0, y = row / 2; y < h; y += row, k++) for (let x = (k & 1) * gap * 0.5; x < w; x += gap) if (d[(y | 0) * w + (x | 0)] < -inset * 0.8) place(x, y, 0);
+    for (let k = 0, y = row / 2; y < h; y += row, k++) for (let x = (k & 1) * gap * 0.5; x < w; x += gap) if (d[(y | 0) * w + (x | 0)] < -inset * 0.8) place(x, y, 0, (x / w + y / h) / 2);
     spine(gap * 0.9); // strokes too thin for the grid still get a row
-    return out;
+    return finish();
   }
   // Edge: the skeleton of a thin band that follows the outline just inside it.
   const band = new Uint8ClampedArray(w * h);
   for (let i = 0; i < band.length; i++) band[i] = Math.abs(d[i] + inset) < 1.6 ? 255 : 0;
   strands({ ...r, data: band }, null).sort((a, b) => b.length - a.length).forEach((s) => along(s, gap * 0.62));
-  return out;
+  return finish();
+}
+
+/** Full-width marks leave half their box empty. Centre every line by its words and let the marks hang out half way. */
+function hang(block: TextBlock, rasters: Raster[]) {
+  const k = block.size / EM;
+  const mark = /[\u3000-\u303f\uff00-\uff0f\uff1a-\uff20!?,.:;…—]/;
+  const middle = block.width / 2;
+  for (const l of block.lines) {
+    const span = (from: number, to: number) => {
+      const a = block.glyphs[from], b = block.glyphs[to - 1];
+      return (a.x - (rasters[from].ox - 3) * k + b.x + (rasters[to - 1].width - rasters[to - 1].ox - 3) * k) / 2;
+    };
+    if (l.to <= l.from) continue;
+    let from = l.from, to = l.to;
+    while (to - from > 1 && mark.test(block.glyphs[to - 1].ch)) to--;
+    while (to - from > 1 && mark.test(block.glyphs[from].ch)) from++;
+    const shift = middle - (span(from, to) + span(l.from, l.to)) / 2;
+    l.x += shift;
+    for (let i = l.from; i < l.to; i++) block.glyphs[i].x += shift;
+  }
 }
 
 /** Turn text into a rooftop sign: tin letters, an iron frame, and a lamp every few centimetres. */
@@ -2313,19 +2559,37 @@ function buildBokehSign(
   const { width: W, height: H } = stage;
   if (old) g.gl.deleteTexture(old.tex);
   const clean = source.trim();
-  if (!graphemes(clean).length) return { bulbs: [], units: 1, radius: 1, pitch: 1, stuff: null };
-  const block = fitText(clean, { font, leading: 1.1, align: 'center', tracking: 0.02 }, { width: stage.box[0], height: stage.box[1] });
-  const px = block.size;
+  if (!graphemes(clean).length) return { bulbs: [], units: 1, radius: 1, pitch: 1, plots: [], stuff: null };
+  // Capitals have nothing below the line, so their rows can stand closer.
+  const leading = /[\u2e80-\uffff]/.test(clean) ? 1.08 : /[a-z]/.test(clean) ? 1 : 0.84;
+  // Try it wrapped and on one line. The metrics only give a first guess: the ink decides how large it can get.
+  const trials = [false, true].map((wrap) => {
+    const block = fitText(clean, { font, leading, align: 'center', tracking: 0.02 }, { width: stage.box[0], height: stage.box[1] * 1.25, wrap });
+    const rasters = block.glyphs.map((q) => rasterize(q.ch, font, EM, 3));
+    hang(block, rasters);
+    const e = block.size / EM;
+    const row = (from: number, to: number) => {
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (let i = from; i < to; i++) {
+        const q = block.glyphs[i], r = rasters[i];
+        x0 = Math.min(x0, q.x - (r.ox - 3) * e); x1 = Math.max(x1, q.x + (r.width - r.ox - 3) * e);
+        y0 = Math.min(y0, q.y - (r.oy - 3) * e); y1 = Math.max(y1, q.y + (r.height - r.oy - 3) * e);
+      }
+      return [x0, y0, x1, y1];
+    };
+    const ink = row(0, block.glyphs.length);
+    const lines = block.lines.filter((l) => l.to > l.from);
+    const grow = Math.min(stage.box[0] / (ink[2] - ink[0]), (stage.box[1] * (lines.length > 1 ? 1.13 : 1)) / (ink[3] - ink[1]));
+    const lone = lines.length > 1 && lines.some((l) => l.to - l.from === 1);
+    return { block, rasters, ink, plots: lines.map((l) => row(l.from, l.to)), grow, worth: block.size * grow * (lone ? 0.75 : 1) };
+  });
+  const { block, rasters, ink, plots, grow } = trials[0].worth >= trials[1].worth * 0.95 ? trials[0] : trials[1];
+  for (const q of [...block.glyphs, ...block.lines]) { q.x *= grow; q.y *= grow; }
+  block.ascent *= grow;
+  const [x0, y0, x1, y1] = ink.map((v) => v * grow);
+  const px = block.size * grow;
   const k = px / EM;
   const pitch = Math.max(spacing * px, Math.min(W, H) * 0.0085);
-  const rasters = block.glyphs.map((q) => rasterize(q.ch, font, EM, 3));
-  // Centre the ink, not the advance boxes.
-  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-  block.glyphs.forEach((q, i) => {
-    const r = rasters[i];
-    x0 = Math.min(x0, q.x - (r.ox - 3) * k); x1 = Math.max(x1, q.x + (r.width - r.ox - 3) * k);
-    y0 = Math.min(y0, q.y - (r.oy - 3) * k); y1 = Math.max(y1, q.y + (r.height - r.oy - 3) * k);
-  });
   const midX = (x0 + x1) / 2;
   const midY = (y0 + y1) / 2;
   const cache = new Map<string, number[]>();
@@ -2334,16 +2598,24 @@ function buildBokehSign(
     const r = rasters[u];
     let s = cache.get(q.ch);
     if (!s) cache.set(q.ch, s = seats(r, lay, pitch / k));
-    for (let i = 0; i < s.length; i += 2) {
-      const dice = hash(u, i, seed);
+    for (let i = 0; i < s.length; i += 3) {
       bulbs.push({
         x: q.x + (s[i] - r.ox) * k - midX, y: midY - (q.y + (s[i + 1] - r.oy) * k) + stage.centre,
         unit: u, order: (s[i] / r.width) * 0.45 + (s[i + 1] / r.height) * 0.35 + hash(i, u, seed + 5) * 0.2,
-        fault: dice < 0.018 ? 1 : dice < 0.032 ? 2 : 0,
+        run: s[i + 2], fault: 0,
       });
     }
   });
-  const radius = pitch * 0.31;
+  const units = Math.max(1, block.glyphs.length);
+  // A long sign has a dead lamp here and there, never two in one character. A short one is looked after.
+  for (let u = 0; u < units - 1; u++) {
+    const own = bulbs.filter((b) => b.unit === u);
+    if (units > 3 && own.length > 14 && hash(u, 71, seed) < 0.3) own[Math.floor(hash(u, 72, seed) * own.length)].fault = 1;
+  }
+  // One lamp near the end of the last character misses its cue.
+  const last = bulbs.filter((b) => b.unit === bulbs[bulbs.length - 1]?.unit).sort((a, b) => a.order - b.order);
+  if (last.length > 3) last[Math.floor(last.length * 0.78)].fault = 2;
+  const radius = pitch * 0.34;
 
   /* ---- what the lamps are screwed to ---- */
   const c = document.createElement('canvas');
@@ -2401,11 +2673,11 @@ function buildBokehSign(
   const side = document.createElement('canvas');
   side.width = c.width;
   side.height = c.height;
-  const e = side.getContext('2d')!;
-  e.drawImage(tin, 0, 0);
-  e.globalCompositeOperation = 'source-in';
-  e.fillStyle = '#f0f';
-  e.fillRect(0, 0, c.width, c.height);
+  const s = side.getContext('2d')!;
+  s.drawImage(tin, 0, 0);
+  s.globalCompositeOperation = 'source-in';
+  s.fillStyle = '#f0f';
+  s.fillRect(0, 0, c.width, c.height);
   const thick = Math.max(2, px * 0.045);
   for (let i = thick; i > 0; i -= 1) {
     const k = 1 - (i / thick) * 0.012;
@@ -2421,7 +2693,11 @@ function buildBokehSign(
     ctx.arc(b.x, stage.centre - b.y, radius * 1.45, 0, 7);
     ctx.fill();
   }
-  return { bulbs, units: Math.max(1, block.glyphs.length), radius, pitch, stuff: g.texture(c, { mipmap: true, flip: true }) };
+  return {
+    bulbs, units, radius, pitch,
+    plots: plots.map(([l, t, r, b]) => [l * grow - midX, midY - b * grow + stage.centre, r * grow - midX, midY - t * grow + stage.centre]),
+    stuff: g.texture(c, { mipmap: true, flip: true }),
+  };
 }
 
 /* ================================================================================== core/color */
@@ -2484,29 +2760,32 @@ const PASSING = 0.75;
 
 function score(_: Options, n: number): Score {
   const each = Math.min(0.16, 0.6 / n);
-  const land = 4.3;
-  const rest = 6.7;
+  const land = 3.7;
+  const rest = 6.2;
   return {
     tracks: {
       focus: { label: '對焦環', keys: [
-        { t: 0, v: 1, e: 'linear' }, { t: 0.5, v: 0.985, e: [0.6, 0, 0.7, 0.45] }, { t: 1.35, v: 0.66, e: [0.32, 0.42, 0.24, 1] },
-        { t: 2.35, v: -0.9, e: 'linear' }, { t: 2.8, v: -0.95, e: [0.62, 0, 0.22, 1] }, { t: 3.55, v: 0.2, e: [0.4, 0, 0.3, 1] },
-        { t: 3.95, v: -0.09, e: [0.4, 0, 0.3, 1] }, { t: land, v: 0, e: 'linear' },
-        { t: rest, v: 0, e: [0.5, 0, 0.5, 1] }, { t: rest + 0.3, v: -0.08, e: [0.62, 0, 0.16, 1] }, { t: rest + 1.75, v: 1 },
+        { t: 0, v: 0.95, e: [0.35, 0.3, 0.5, 1] }, { t: 0.32, v: 1.01, e: [0.6, 0, 0.7, 0.45] }, { t: 1, v: 0.66, e: [0.32, 0.42, 0.24, 1] },
+        { t: 1.9, v: -0.9, e: 'linear' }, { t: 2.2, v: -0.95, e: [0.62, 0, 0.22, 1] }, { t: 2.95, v: 0.2, e: [0.4, 0, 0.3, 1] },
+        { t: 3.35, v: -0.09, e: [0.4, 0, 0.3, 1] }, { t: land, v: 0, e: 'linear' },
+        { t: rest, v: 0, e: [0.5, 0, 0.5, 1] }, { t: rest + 0.3, v: -0.08, e: [0.62, 0, 0.16, 1] }, { t: rest + 1.7, v: 1.01, e: [0.4, 0, 0.6, 0.8] }, { t: rest + 2.1, v: 0.95 },
       ] },
-      light: { label: '點燈', unit: '字', each, keys: [{ t: 3.05, v: 0, e: [0.3, 0.1, 0.6, 1] }, { t: 3.75, v: 1, e: 'hold' }, { t: rest + 0.22, v: 1, e: [0.2, 0.3, 0.6, 0.9] }, { t: rest + 0.95, v: 0 }] },
-      surge: { label: '電壓', unit: '×', keys: [{ t: 3.6, v: 1, e: curves.settle }, { t: 4.0, v: 1.35, e: [0.4, 0, 0.3, 1] }, { t: 5.0, v: 1 }] },
-      pass: { label: '前景車燈', keys: [{ t: 2.25, v: 0, e: 'linear' }, { t: 3.6, v: 1 }] },
-      signal: { label: '紅綠燈', keys: [{ t: 0, v: 0, e: 'hold' }, { t: 4.12, v: 1, e: 'hold' }, { t: rest + 0.9, v: 2, e: 'hold' }, { t: rest + 1.6, v: 0 }] },
-      grip: { label: '手的力道', keys: [{ t: 0, v: 0.7, e: curves.swing }, { t: 1.8, v: 1.6, e: curves.swing }, { t: 3.6, v: 1.5, e: curves.settle }, { t: 4.9, v: 0.6, e: curves.swing }, { t: rest + 1.9, v: 0.7 }] },
+      light: { label: '點燈', unit: '字', each, keys: [{ t: 2.45, v: 0, e: [0.3, 0.1, 0.6, 1] }, { t: 3.15, v: 1, e: 'hold' }, { t: rest + 0.22, v: 1, e: [0.2, 0.3, 0.6, 0.9] }, { t: rest + 0.95, v: 0 }] },
+      surge: { label: '電壓', unit: '×', keys: [{ t: 3, v: 1, e: curves.settle }, { t: 3.4, v: 1.4, e: [0.4, 0, 0.3, 1] }, { t: 4.4, v: 1.1 }] },
+      chase: { label: '跑馬燈', keys: [{ t: 3.7, v: -1, e: 'linear' }, { t: 4.45, v: 0, e: [0.3, 0.2, 0.6, 0.85] }, { t: rest - 0.1, v: 1 }] },
+      push: { label: '推近', unit: '×', keys: [{ t: 2.2, v: 1, e: curves.swing }, { t: land, v: 1.006, e: [0.3, 0.3, 0.7, 0.8] }, { t: rest, v: 1.03, e: curves.swing }, { t: rest + 1.6, v: 1 }] },
+      pass: { label: '前景車燈', keys: [{ t: 1.7, v: 0, e: 'linear' }, { t: 3, v: 1 }] },
+      signal: { label: '紅綠燈', keys: [{ t: 0, v: 0, e: 'hold' }, { t: 3.55, v: 1, e: 'hold' }, { t: rest + 0.9, v: 2, e: 'hold' }, { t: rest + 1.6, v: 0 }] },
+      grip: { label: '手的力道', keys: [{ t: 0, v: 0.7, e: curves.swing }, { t: 1.4, v: 1.6, e: curves.swing }, { t: 3, v: 1.5, e: curves.settle }, { t: 4.3, v: 0.6, e: curves.swing }, { t: rest + 1.9, v: 0.7 }] },
     },
-    marks: [{ t: 1.78, label: '錯過' }, { t: 2.35, label: '遠景' }, { t: land, label: '合焦' }, { t: rest + 1.75, label: '雨滴' }],
+    marks: [{ t: 1.36, label: '錯過' }, { t: 1.95, label: '遠景' }, { t: land, label: '合焦' }, { t: 4.45, label: '接上' }, { t: rest + 1.75, label: '雨滴' }],
     hold: rest,
-    end: rest + 2.15,
+    end: rest + 2.1,
   };
 }
 
 interface Ring { mine: boolean; v: number; w: number }
+/** `fall`: 0 stays, 1 runs all through the film, 2 the one that lets go in the opening, 3 a bead it leaves behind. */
 interface Drop { x: number; y: number; r: number; tall: number; wobble: number; fall: number }
 
 function mount(host: Host<Values<typeof params>>): Renderer {
@@ -2524,10 +2803,10 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
   const hdr = () => g.target(4, 4, { float: true });
   const scene = hdr();
+  // Discs are drawn at a resolution that suits their size: full, half, quarter. Two sets: behind the sign, in front of it.
   const base = hdr();
-  // Discs are drawn at a resolution that suits their size: [full, half, quarter], behind and in front of the sign.
-  const mids = [hdr(), hdr()];
-  const quarters = [hdr(), hdr()];
+  const mid = hdr();
+  const quarter = hdr();
   const batch = [3600, 3600, 3600].map((n) => new BokehBatch(g, n));
   const front = [1400, 1400, 1400].map((n) => new BokehBatch(g, n));
   const masses = new BokehBatch(g, 160);
@@ -2540,7 +2819,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
   const sodium = [1, 1, 1]; // shared with every street lamp, so a new colour rebuilds nothing
   let city: BokehCity | null = null;
-  let sign: BokehSign = { bulbs: [], units: 1, radius: 1, pitch: 1, stuff: null };
+  let sign: BokehSign = { bulbs: [], units: 1, radius: 1, pitch: 1, plots: [], stuff: null };
   let poolMesh: Mesh | null = null;
   let poolData = new Float32Array(0);
   let drops: Drop[] = [];
@@ -2576,14 +2855,22 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   };
   const unit = () => Math.sqrt(W * H) * 0.79; // frame height of an equally large 8:5 picture
 
+  /** Focal length in px, and blur radius in px per dioptre. */
+  const optics = (o: Options, S: number) => {
+    const f = o.focal / 1000;
+    return { tele: (o.focal / 24) * S, cone: ((((o.focal / o.aperture) * f) / (1 - f * GLASS)) * (S / 24)) / 2 };
+  };
+  /** Where the avenue vanishes, from the middle of the frame. */
+  const stand = (S: number, upright: boolean) => ({ vx: S * (upright ? 0.03 : 0.05), vy: H * (upright ? -0.17 : -0.155) });
+
   const build = (changed: ReadonlySet<string>) => {
     const { opts: o } = host;
     const has = (...k: string[]) => k.some((n) => changed.has(n));
     const S = unit();
     const upright = H > W;
     if (has('*', 'size', 'font', 'text', 'lay', 'pitch', 'seed')) {
-      const box: [number, number] = upright ? [W * 0.8, H * 0.5] : [W * 0.74, H * 0.55];
-      sign = buildBokehSign(g, o.text, o.font, o.lay, o.pitch, o.seed, { width: W, height: H, centre: H * (upright ? 0.12 : 0.105), box }, sign.stuff);
+      const box: [number, number] = upright ? [W * 0.8, H * 0.44] : [W * 0.74, H * 0.46];
+      sign = buildBokehSign(g, o.text, o.font, o.lay, o.pitch, o.seed, { width: W, height: H, centre: H * (upright ? 0.12 : 0.115), box }, sign.stuff);
       poolMesh?.dispose();
       poolData = new Float32Array(Math.max(1, sign.bulbs.length) * 4);
       poolMesh = g.mesh({ corner: { size: 2, data: new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]) }, bulb: { size: 4, data: poolData, instanced: true } }, ['corner', 'bulb']);
@@ -2591,6 +2878,10 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     if (has('*', 'size', 'seed', 'focal')) {
       const tele = (o.focal / 24) * S;
       city = buildBokehCity(o.seed, W / 2 / tele, H / tele, sodium);
+    }
+    if (has('*', 'size', 'font', 'text', 'lay', 'pitch', 'seed', 'focal', 'aperture')) {
+      const lens = optics(o, S);
+      hushBokehCity(city!, { tele: lens.tele, cone: lens.cone, ...stand(S, upright) }, sign.plots);
     }
     if (has('*', 'font')) {
       const c = document.createElement('canvas');
@@ -2613,6 +2904,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         drops.push({ x: (next() - 0.5) * W * 1.06, y: (next() - 0.5) * H * 1.06, r: S * (0.003 + 0.026 * p ** 4 + 0.004 * next()), tall: 1 + 0.35 * p ** 3 * next(), wobble: next() * 6.28, fall: 0 });
       }
       for (let i = 0; i < Math.round(o.rain * 9); i++) drops.push({ x: (next() - 0.5) * W, y: next(), r: S * (0.014 + 0.008 * next()), tall: 1.45, wobble: next() * 6.28, fall: 1 });
+      if (o.rain > 0) {
+        const x = -W * 0.17;
+        const r = S * 0.03;
+        // It takes the drops on its way along with it.
+        drops = drops.filter((d) => d.fall || Math.abs(d.x - x) > r * 1.3 + d.r || d.y > H * 0.34);
+        drops.push({ x, y: H * 0.3, r, tall: 1.5, wobble: 1, fall: 2 });
+        for (let y = 0.25; y > -0.5; y -= 0.022 + 0.05 * next()) drops.push({ x: x + (next() - 0.5) * r * 0.9, y: y * H, r: r * (0.1 + 0.22 * next()), tall: 1.15, wobble: next() * 6.28, fall: 3 });
+      }
       dropMesh?.dispose();
       dropData = new Float32Array(Math.max(1, drops.length) * 4);
       dropLook = new Float32Array(Math.max(1, drops.length) * 4);
@@ -2646,11 +2945,12 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const hands = ring.at(Math.max(0, clock));
       const v = hands.mine ? hands.v : at(s, 'focus', t);
       const focus = Math.max(-0.02, SIGN + (v > 0 ? v * (GLASS - SIGN) : v * SIGN));
-      const f = o.focal / 1000;
-      const px = S / 24; // px per mm on the film
-      const cone = ((((o.focal / o.aperture) * f) / (1 - f * GLASS)) * px) / 2; // blur radius per dioptre
+      const { tele, cone } = optics(o, S);
       // Breathing: the picture grows a little as the focus comes closer.
-      const zoom = 1 + (focus - SIGN) * 0.11;
+      // A dolly moves what is near more than what is far, so the sign comes forward out of its city.
+      const push = at(s, 'push', t);
+      const zoom = (1 + (focus - SIGN) * 0.11) * (1 + (push - 1) * 0.3);
+      const close = (1 + (focus - SIGN) * 0.11) * push;
       const grip = at(s, 'grip', t) * o.hand;
       // Hand-held drift, built from whole turns per loop so the end meets the beginning.
       const sway = (k: number) => {
@@ -2659,8 +2959,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         return sum;
       };
       const view: BokehView = {
-        w: half[0], h: half[1], tele: (o.focal / 24) * S, cone, focus, zoom,
-        vx: S * (upright ? 0.03 : 0.05), vy: H * (upright ? -0.17 : -0.155),
+        w: half[0], h: half[1], tele, cone, focus, zoom, ...stand(S, upright),
         sx: sway(1) * S * 0.011 * grip, sy: sway(2) * S * 0.008 * grip,
         mx: sway(3) * 0.05 * o.hand, my: sway(4) * 0.02 * o.hand,
       };
@@ -2686,15 +2985,18 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       for (const b of front) b.count = 0;
       masses.count = 0;
       emitBokehMasses(city!, view, nightL, [hazeL[0] * 0.012 + nightL[0] * 0.3, hazeL[1] * 0.012 + nightL[1] * 0.3, hazeL[2] * 0.012 + nightL[2] * 0.3], masses.add.bind(masses));
-      emitBokehCity(city!, view, { clock, period, open: 1 / 48, amount: o.traffic, signal: at(s, 'signal', t) }, sort(batch));
+      emitBokehCity(city!, view, { clock, period, open: 1 / 48, amount: o.traffic, signal: at(s, 'signal', t), hush: clamp(at(s, 'light', t) * 1.4) }, sort(batch));
 
       /* ---- the sign ---- */
       const signBlur = (focus - SIGN) * cone;
-      const sx = view.sx - view.mx * view.tele * SIGN * zoom;
-      const sy = view.sy - view.my * view.tele * SIGN * zoom;
+      const sx = view.sx - view.mx * tele * SIGN * close;
+      const sy = view.sy - view.my * tele * SIGN * close;
       const volts = at(s, 'surge', t);
       const emitFront = sort(front);
-      const beat = Math.floor(clock * 14);
+      // The late lamp buzzes, catches, and that sets the chase off: one bright run down every stroke.
+      const chase = at(s, 'chase', t);
+      const buzz = Math.floor((chase + 1) * 17);
+      const running = chase > 0 ? Math.sin(Math.PI * clamp(chase)) : 0;
       const area = Math.PI * sign.radius * sign.radius;
       sign.bulbs.forEach((b, i) => {
         // The switch reaches this lamp; the filament then takes a moment to heat up.
@@ -2704,12 +3006,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         on = on * on * (3 - 2 * on);
         on = mix(hash(i, 3, o.seed) < 0.09 ? 0.5 : 0.005, 1, on); // a few were never switched off
         if (b.fault === 1) on = 0.004;
-        if (b.fault === 2) on *= hash(beat, i, 1) < 0.3 ? 0.12 : 0.9;
+        if (b.fault === 2) on *= chase < 0 ? (hash(buzz, 5, o.seed) < 0.12 + 0.5 * (chase + 1) ? 0.55 : 0.02) : 1 + 1.6 * Math.exp(-chase * 14);
         const heat = clamp(on);
+        const lead = chase * 1.35 - b.run;
+        on *= 1 + running * (lead > 0 ? 2.2 * Math.exp(-lead * 6) - 0.45 : -0.45);
         const e = on * volts * (0.88 + 0.24 * hash(i, 9)) * 26;
-        const x = b.x * zoom + sx;
-        const y = b.y * zoom + sy;
-        const r = sign.radius * zoom;
+        const x = b.x * close + sx;
+        const y = b.y * close + sy;
+        const r = sign.radius * close;
         const c = Math.abs(signBlur);
         poolData.set([b.x, b.y, sign.pitch * 2.6, e * 0.021], i * 4);
         if (Math.abs(x) - c - r > half[0] || Math.abs(y) - c - r > half[1]) return;
@@ -2732,65 +3036,83 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
       /* ---- draw ---- */
       const small4 = [Math.ceil(cw / 4), Math.ceil(ch / 4)];
-      const mid = [Math.ceil(cw / 2), Math.ceil(ch / 2)];
       const lens = { view: half, fringe: cone * 0.0006, blades: Number(o.blades), horizon: [view.vx * zoom + view.sx, view.vy * zoom + view.sy], ground: 6 * view.tele * zoom, tele: view.tele * zoom, words: words!, solid: 0 };
-      const discs = (set: BokehBatch, target: Target, scale: number) => {
-        if (!set.count) return 0;
-        g.resize(target, scale === 2 ? mid[0] : small4[0], scale === 2 ? mid[1] : small4[1]);
-        g.begin(target);
+      /** Add the soft discs of a set to a half-size target, the largest by way of a quarter-size one. */
+      const discs = (set: BokehBatch[], target: Target) => {
         g.blend('add');
-        lights.use({ ...lens, res: scale * grain });
-        set.draw();
-        return 1;
+        if (set[2].count) {
+          g.resize(quarter, small4[0], small4[1]);
+          g.begin(quarter);
+          lights.use({ ...lens, res: 4 * grain });
+          set[2].draw();
+          g.begin(target, null);
+          raise.use({ src: quarter, weight: 1 });
+          g.draw();
+        }
+        g.begin(target, null);
+        lights.use({ ...lens, res: 2 * grain });
+        set[1].draw();
       };
-      g.resize(base, mid[0], mid[1]);
-      g.blend('off');
-      g.begin(base);
-      ground.use({ view: half, vanish: [view.vx * zoom + view.sx, view.vy * zoom + view.sy], tele: view.tele * zoom, eye: 6, blur: far, unit: S, night: nightL.slice(0, 3), street: hazeL.slice(0, 3) });
-      g.draw();
-      g.blend('over');
-      lights.use({ ...lens, blades: 0, res: 2 * grain, solid: 1 });
-      masses.draw();
-      const hasMid = discs(batch[1], mids[0], 2);
-      const hasQuarter = discs(batch[2], quarters[0], 4);
-      const hasMidF = discs(front[1], mids[1], 2);
-      const hasQuarterF = discs(front[2], quarters[1], 4);
 
-      // The sign's own plane, at a resolution that matches how sharp it will be.
-      const tier = Math.abs(signBlur) < S * 0.012 ? 0 : Math.abs(signBlur) < S * 0.035 ? 1 : 2;
-      const plate = plates[tier];
+      const pw = Math.round(W * BOKEH_MARGIN);
+      const ph = Math.round(H * BOKEH_MARGIN);
+      const tw = Math.round(pw / grain);
+      const th = Math.round(ph / grain);
       if (sign.stuff) {
-        const pw = Math.round(W * BOKEH_MARGIN);
-        const ph = Math.round(H * BOKEH_MARGIN);
         poolMesh!.update('bulb', poolData);
-        const tw = Math.round(pw / grain);
-        const th = Math.round(ph / grain);
         g.resize(pools, tw >> 2, th >> 2);
         g.begin(pools);
         g.blend('add');
         pool.use({ view: [pw / 2, ph / 2] });
         g.draw(poolMesh!, gl.TRIANGLE_STRIP, sign.bulbs.length);
+      }
+
+      g.resize(base, small4[0] * 2, small4[1] * 2);
+      g.blend('off');
+      g.begin(base);
+      const wet = sign.stuff ? 0.25 : 0;
+      ground.use({
+        view: half, vanish: lens.horizon, tele: lens.tele, eye: 6, blur: far, unit: S, night: nightL.slice(0, 3), street: hazeL.slice(0, 3),
+        pools, sign: [pw / 2, ph / 2, sx, sy], lamp: [bulbL[0] * wet, bulbL[1] * wet * 0.72, bulbL[2] * wet * 0.5],
+      });
+      g.draw();
+      g.blend('over');
+      lights.use({ ...lens, blades: 0, res: 2 * grain, solid: 1 });
+      masses.draw();
+      discs(batch, base);
+
+      // The sign's own plane, at a resolution that matches how sharp it will be.
+      const tier = Math.abs(signBlur) < S * 0.012 ? 0 : Math.abs(signBlur) < S * 0.035 ? 1 : 2;
+      const plate = plates[tier];
+      if (sign.stuff) {
         g.resize(plate, tw >> tier, th >> tier);
         g.blend('off');
         g.begin(plate);
-        tin.use({ stuff: sign.stuff, pools, texel: [1 / pw, 1 / ph], reach: S * 0.03, tin: linear(o.tin).slice(0, 3), lamp: [bulbL[0] * 3, bulbL[1] * 3, bulbL[2] * 3], ambient: [streetL[0] * 0.10 + 0.01, streetL[1] * 0.10 + 0.012, streetL[2] * 0.10 + 0.014] });
+        tin.use({ stuff: sign.stuff, pools, texel: [1 / pw, 1 / ph], reach: S * 0.03, tin: linear(o.tin).slice(0, 3), lamp: [bulbL[0] * 2.5, bulbL[1] * 2.5, bulbL[2] * 2.5], ambient: [streetL[0] * 0.10 + 0.01, streetL[1] * 0.10 + 0.012, streetL[2] * 0.10 + 0.014] });
         g.draw();
       }
 
-      const plane = { src: plate, view: half, plane: [(W * BOKEH_MARGIN) / 2, (H * BOKEH_MARGIN) / 2], shift: [sx, sy], zoom, blur: Math.abs(signBlur), taps: still ? 72 : 20 + 16 * quality };
+      const plane = { src: plate, view: half, plane: [pw / 2, ph / 2], shift: [sx, sy], zoom: close, blur: Math.abs(signBlur), taps: still ? 72 : 20 + 16 * quality };
       const veiled = tier > 0; // blurred enough to be gathered at half size
       if (sign.stuff && veiled) {
-        g.resize(veil, mid[0], mid[1]);
+        g.resize(veil, base.width, base.height);
         g.blend('off');
         g.begin(veil);
         gather.use(plane);
         g.draw();
       }
 
+      const ahead = front[1].count + front[2].count > 0;
+      if (ahead) {
+        g.resize(mid, base.width, base.height);
+        g.begin(mid);
+        discs(front, mid);
+      }
+
       g.resize(scene, cw, ch);
       g.blend('off');
       g.begin(scene);
-      raise.use({ ground: base, mid: mids[0], quarter: quarters[0], use: [1, hasMid, hasQuarter] });
+      raise.use({ src: base, weight: 1 });
       g.draw();
       g.blend('add');
       lights.use({ ...lens, res: grain });
@@ -2801,8 +3123,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         g.draw();
       }
       g.blend('add');
-      if (hasMidF || hasQuarterF) {
-        raise.use({ ground: base, mid: mids[1], quarter: quarters[1], use: [0, hasMidF, hasQuarterF] });
+      if (ahead) {
+        raise.use({ src: mid, weight: 1 });
         g.draw();
       }
       lights.use({ ...lens, res: grain });
@@ -2815,7 +3137,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       down.use({ src: scene, texel: [1.5 / cw, 1.5 / ch], knee: 0 });
       g.draw();
       const glassBlur = Math.abs(focus - GLASS) * cone;
-      if (drops.length && glassBlur < S * 0.09) {
+      if (drops.length && glassBlur < S * 0.045) {
         // A drop shrinks the whole view into a few pixels, so it reads from a small copy.
         g.resize(thumb, Math.ceil(cw / 10), Math.ceil(ch / 10));
         g.begin(thumb);
@@ -2823,14 +3145,23 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         g.draw();
         g.begin(scene, null);
         g.blend('over');
+        const age = ((clock % period) + period) % period;
+        // One drop has grown too heavy: it slips, catches, then runs, and a string of beads stays behind.
+        const slip = clamp((age - 0.04) / 0.22) * 0.05 + Math.max(0, age - 0.42) ** 2 * 1.5;
+        const swell = clamp((age - (period - 1.5)) / 1.3);
         drops.forEach((d, i) => {
-          let y = d.y;
-          if (d.fall) {
+          let { y, r } = d;
+          if (d.fall === 2) {
+            if (age > period / 2) r *= 0.35 + 0.65 * swell * swell * (3 - 2 * swell);
+            else y -= slip * H;
+          } else if (d.fall === 3) {
+            if (age > period / 2 || y < H * (0.3 - slip) + S * 0.03) r = 0;
+          } else if (d.fall) {
             // Runners cling, let go, cling again.
             const u = (((d.y + clock / period) % 1) + 1) % 1;
             y = (0.62 - 1.24 * (u + (Math.sin(u * Math.PI * 10 + d.wobble) * 0.85) / (Math.PI * 10))) * H;
           }
-          dropData.set([d.x * zoom + view.sx * 0.4, y * zoom + view.sy * 0.4, d.r, d.tall], i * 4);
+          dropData.set([r ? d.x * zoom + view.sx * 0.4 : 1e6, y * zoom + view.sy * 0.4, r, d.tall], i * 4);
           dropLook.set([glassBlur, d.wobble, 0, 0.94], i * 4);
         });
         dropMesh!.update('drop', dropData);
@@ -2849,8 +3180,16 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         g.draw();
         from = q;
       });
+      // Fold the wide halos into the tight one, so the print reads a single small picture.
+      g.blend('add');
+      for (let i = 1; i >= 0; i--) {
+        g.begin(glow[i], null);
+        raise.use({ src: glow[i + 1], weight: 1 });
+        g.draw();
+      }
+      g.blend('off');
       g.begin(null);
-      print.use({ scene, glowA: glow[0], glowB: glow[1], glowC: glow[2], view: [cw / 2, ch / 2], gain, reel: Math.floor(clock * 24) % 97, night: linear(o.night).slice(0, 3) });
+      print.use({ scene, glow: glow[0], view: [cw / 2, ch / 2], gain, bloom: 1 + 0.4 * clamp(at(s, 'light', t) * 1.4), reel: Math.floor(clock * 24) % 97, night: linear(o.night).slice(0, 3) });
       g.draw();
     },
     dispose: () => g.dispose(),

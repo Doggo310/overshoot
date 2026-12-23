@@ -1,27 +1,53 @@
 {
  "date": "2026-12-23",
- "seconds": 556,
- "stage": "176×110",
+ "seconds": 147,
+ "stage": "96×60",
  "scriptTimes": "milliseconds of JavaScript on the main thread at 4× CPU slowdown (Chrome DevTools throttling); GPU work not included",
- "softwareStillMs": "one full-quality still on the software GPU of a shared machine, read-back included; only good for comparing pieces with each other",
  "bundleErrors": [],
+ "behave": [
+  "ok   min-height, padding and existing content all give a stage",
+  "FAIL in a grid it is as wide as the page, not as its height asks for 720",
+  "ok   manual play() starts at the top",
+  "ok   interactive: false ignores the pointer",
+  "ok   pause() after ready holds; set trigger starts",
+  "ok   a vertical swipe scrolls and leaves the piece alone; a sideways one grabs it",
+  "ok   a throwing callback does not stop the clock",
+  "ok   loop survives a tap; replay drops the take",
+  "ok   two captures queue and restore the stage",
+  "ok   unknown options warn, numbers in strings work",
+  "ok   a font that arrives late is used",
+  "ok   seek(t, true) draws before it returns",
+  "ok   without WebGL2 the text is shown instead",
+  "ok   carry: a finger can turn the wheel up and down",
+  "FAIL React: StrictMode keeps one instance, plays it, says ready once, leaves nothing [0,true,0,1,true]",
+  "ok   React: exact time is drawn before the render is done",
+  "ok   React: time driven by scrolling follows, never plays, ignores a tap",
+  "ok   React: rapid changes of options and play end where the last render says",
+  "ok   React: play shows the poster under reduced motion",
+  "ok   a steady 30 fps keeps its resolution",
+  "ok   React: far below the fold nothing is built, even with onReady"
+ ],
  "pieces": {
   "ambiform": {
+   "ok": true,
    "fail": [],
    "note": [
-    "no visible change at 5 sampled times: grain"
+    "no visible change in any sampled frame: grain",
+    "leaks: slow to create here, 20 cycles instead of 50"
    ],
-   "stage": "176×110",
-   "softwareStillMs": 317,
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 12,
+    "playing": 7,
     "offscreen": 0,
     "back": 12,
     "paused": 0,
     "ended": 0,
     "destroyed": 0
+   },
+   "poster": {
+    "time": 1.84,
+    "inkShare": 0.707
    },
    "options": {
     "checked": 16,
@@ -64,59 +90,56 @@
      "intervals": 0,
      "elements": 0
     },
-    "cycles": 50
-   },
-   "poster": {
-    "time": 2.3,
-    "inkShare": 0.832
+    "cycles": 20
    },
    "script": {
     "kind": "webgl",
-    "median": 1.1,
-    "p95": 4.3,
-    "worst": 6.7,
-    "mount": 37.3,
-    "layout": 162.7,
+    "median": 0.3,
+    "p95": 2.9,
+    "worst": 4.8,
+    "mount": 40.7,
+    "layout": 293.6,
     "colorLayout": 0.1,
     "tint": "paint",
-    "stage": "176×110"
+    "stage": "96×60"
    },
-   "ok": true,
    "checkMs": {
-    "seek": 4561,
-    "idle": 3125,
-    "options": 16595,
-    "text": 7093,
-    "leaks": 19150,
-    "poster": 1269,
-    "script": 9792
+    "seek": 1708,
+    "idle": 2749,
+    "poster": 661,
+    "options": 5358,
+    "text": 6755,
+    "leaks": 12348,
+    "script": 2310
    }
   },
   "bokeh": {
-   "fail": [
-    "options: warning: [.WebGL-0x74c00386c00] GL_INVALID_FRAMEBUFFER_OPERATION: glClear: Framebuffer is incomplete: Attachment has zero size.",
-    "options: warning: [.WebGL-0x74c00386c00] GL_INVALID_FRAMEBUFFER_OPERATION: glDrawArraysInstanced: Framebuffer is incomplete: Attachment has zero size.",
-    "options: warning: [.WebGL-0x74c00386c00] GL_INVALID_FRAMEBUFFER_OPERATION: glDrawArrays: Framebuffer is incomplete: Attachment has zero size."
-   ],
+   "ok": true,
+   "fail": [],
    "note": [
-    "script: 1 draw in 20 needs over 17.5 ms at 4× slowdown"
+    "no visible change in any sampled frame: rain",
+    "leaks: slow to create here, 32 cycles instead of 50"
    ],
-   "stage": "176×110",
-   "softwareStillMs": 108,
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 17,
+    "playing": 15,
     "offscreen": 0,
-    "back": 8,
+    "back": 12,
     "paused": 0,
     "ended": 0,
     "destroyed": 0
    },
+   "poster": {
+    "time": 4.96,
+    "inkShare": 0.813
+   },
    "options": {
     "checked": 21,
     "bad": [],
-    "noVisibleChange": [],
+    "noVisibleChange": [
+     "rain"
+    ],
     "skipped": []
    },
    "text": {
@@ -151,42 +174,36 @@
      "intervals": 0,
      "elements": 0
     },
-    "cycles": 50
-   },
-   "poster": {
-    "time": 5.36,
-    "inkShare": 0.742
+    "cycles": 32
    },
    "script": {
     "kind": "webgl",
-    "median": 4.6,
-    "p95": 17.5,
-    "worst": 21.3,
-    "mount": 47.2,
-    "layout": 104.5,
-    "colorLayout": 0.2,
+    "median": 1.5,
+    "p95": 4.1,
+    "worst": 4.4,
+    "mount": 53.2,
+    "layout": 47.6,
+    "colorLayout": 1.3,
     "tint": "bulb",
-    "stage": "176×110"
+    "stage": "96×60"
    },
-   "ok": false,
    "checkMs": {
-    "seek": 2424,
-    "idle": 3919,
-    "options": 9504,
-    "text": 2266,
-    "leaks": 22125,
-    "poster": 1058,
-    "script": 8716
+    "seek": 1589,
+    "idle": 2682,
+    "poster": 644,
+    "options": 6169,
+    "text": 2082,
+    "leaks": 11774,
+    "script": 3927
    }
   },
   "carry": {
+   "ok": true,
    "fail": [],
    "note": [
-    "no visible change at 5 sampled times: digits = 1",
-    "script: 1 draw in 20 needs over 14 ms at 4× slowdown"
+    "no visible change in any sampled frame: digits = 1, resume",
+    "leaks: slow to create here, 20 cycles instead of 50"
    ],
-   "stage": "176×110",
-   "softwareStillMs": 288,
    "seek": true,
    "remount": true,
    "idle": {
@@ -197,11 +214,16 @@
     "ended": 0,
     "destroyed": 0
    },
+   "poster": {
+    "time": 6.37,
+    "inkShare": 1
+   },
    "options": {
-    "checked": 19,
+    "checked": 20,
     "bad": [],
     "noVisibleChange": [
-     "digits = 1"
+     "digits = 1",
+     "resume"
     ],
     "skipped": []
    },
@@ -238,70 +260,61 @@
      "intervals": 0,
      "elements": 0
     },
-    "cycles": 50
-   },
-   "poster": {
-    "time": 5.97,
-    "inkShare": 1
+    "cycles": 20
    },
    "script": {
     "kind": "webgl",
-    "median": 1.6,
-    "p95": 14,
-    "worst": 31,
-    "mount": 53.9,
-    "layout": 249.1,
-    "colorLayout": 0.3,
+    "median": 0.2,
+    "p95": 0.8,
+    "worst": 5.8,
+    "mount": 34.4,
+    "layout": 106.3,
+    "colorLayout": 4.4,
     "tint": "shell",
-    "stage": "176×110"
+    "stage": "96×60"
    },
-   "ok": true,
    "checkMs": {
-    "seek": 6247,
-    "idle": 4808,
-    "options": 19274,
-    "text": 6305,
-    "leaks": 36446,
-    "poster": 2074,
-    "script": 10325
+    "seek": 1763,
+    "idle": 2703,
+    "poster": 637,
+    "options": 7030,
+    "text": 2838,
+    "leaks": 13352,
+    "script": 2163
    }
   },
   "mochi": {
+   "ok": false,
    "fail": [
-    "options: too slow to finish here; not checked: inflate, softness, bounce, gravity, stickiness, flour, sheen, shadow, shutter"
+    "seek: going backwards gives other pixels at 0.62 s [10 of 23040 values, by up to 2 of 255]",
+    "seek: a new instance gives other pixels at 0.62 s [10 of 23040 values, by up to 2 of 255]"
    ],
    "note": [
-    "a still at 176×110 takes 4128 ms on the software GPU; checked at 70×44",
-    "leaks: slow to create, 20 cycles instead of 50",
-    "script: 1 draw in 20 needs over 18.5 ms at 4× slowdown"
+    "no visible change in any sampled frame: shutter = 0",
+    "leaks: slow to create here, 32 cycles instead of 50",
+    "script: 1 draw in 20 needs over 12 ms at 4× slowdown"
    ],
-   "stage": "70×44",
-   "softwareStillMs": 4128,
-   "seek": true,
-   "remount": true,
+   "seek": false,
+   "remount": false,
    "idle": {
-    "playing": 13,
+    "playing": 16,
     "offscreen": 0,
-    "back": 5,
+    "back": 12,
     "paused": 0,
     "ended": 0,
     "destroyed": 0
    },
+   "poster": {
+    "time": 5.83,
+    "inkShare": 0.785
+   },
    "options": {
-    "checked": 7,
+    "checked": 25,
     "bad": [],
-    "noVisibleChange": [],
-    "skipped": [
-     "inflate",
-     "softness",
-     "bounce",
-     "gravity",
-     "stickiness",
-     "flour",
-     "sheen",
-     "shadow",
-     "shutter"
-    ]
+    "noVisibleChange": [
+     "shutter = 0"
+    ],
+    "skipped": []
    },
    "text": {
     "fields": [
@@ -335,59 +348,55 @@
      "intervals": 0,
      "elements": 0
     },
-    "cycles": 20
-   },
-   "poster": {
-    "time": 2.68,
-    "inkShare": 0.721
+    "cycles": 32
    },
    "script": {
     "kind": "webgl",
-    "median": 6.6,
-    "p95": 18.5,
-    "worst": 48.9,
-    "mount": 30.6,
-    "layout": 797.5,
-    "colorLayout": 1,
+    "median": 4.2,
+    "p95": 12,
+    "worst": 25.4,
+    "mount": 75.6,
+    "layout": 889.3,
+    "colorLayout": 0.1,
     "tint": "ground",
-    "stage": "70×44"
+    "stage": "96×60"
    },
-   "ok": false,
    "checkMs": {
-    "seek": 59232,
-    "idle": 37420,
-    "options": 118176,
-    "text": 35764,
-    "leaks": 70494,
-    "poster": 11034,
-    "script": 72927
+    "seek": 3920,
+    "idle": 3474,
+    "poster": 1003,
+    "options": 16663,
+    "text": 5728,
+    "leaks": 12422,
+    "script": 12266
    }
   },
   "redline": {
+   "ok": false,
    "fail": [
-    "options: stage 1×1: Cannot read properties of undefined (reading 'x')",
-    "script: changing a colour (pencil) costs 224.5 ms in layout(), a full layout is 337.7 ms; it must not rebuild geometry"
+    "options: stage 8×8: Cannot read properties of undefined (reading 'x')"
    ],
    "note": [
-    "no visible change at 5 sampled times: hand",
-    "script: 1 draw in 20 needs over 8.8 ms at 4× slowdown"
+    "no visible change in any sampled frame: hand"
    ],
-   "stage": "176×110",
-   "softwareStillMs": 96,
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 17,
+    "playing": 20,
     "offscreen": 0,
     "back": 12,
     "paused": 0,
     "ended": 0,
     "destroyed": 0
    },
+   "poster": {
+    "time": 4.22,
+    "inkShare": 1
+   },
    "options": {
     "checked": 16,
     "bad": [
-     "stage 1×1: Cannot read properties of undefined (reading 'x')"
+     "stage 8×8: Cannot read properties of undefined (reading 'x')"
     ],
     "noVisibleChange": [
      "hand"
@@ -408,7 +417,7 @@
     "before": {
      "listeners": 13,
      "observers": 1,
-     "canvases": 1,
+     "canvases": 20,
      "contexts": 0,
      "intervals": 0,
      "elements": 0
@@ -416,7 +425,7 @@
     "after2": {
      "listeners": 13,
      "observers": 1,
-     "canvases": 1,
+     "canvases": 20,
      "contexts": 0,
      "intervals": 0,
      "elements": 0
@@ -424,56 +433,54 @@
     "after": {
      "listeners": 13,
      "observers": 1,
-     "canvases": 1,
+     "canvases": 20,
      "contexts": 0,
      "intervals": 0,
      "elements": 0
     },
     "cycles": 50
    },
-   "poster": {
-    "time": 4.24,
-    "inkShare": 1
-   },
    "script": {
     "kind": "2d",
-    "median": 0.8,
-    "p95": 8.8,
-    "worst": 11,
-    "mount": 27.4,
-    "layout": 337.7,
-    "colorLayout": 224.5,
+    "median": 0.2,
+    "p95": 7.8,
+    "worst": 8.6,
+    "mount": 2.8,
+    "layout": 134,
+    "colorLayout": 12,
     "tint": "pencil",
-    "stage": "176×110"
+    "stage": "96×60"
    },
-   "ok": false,
    "checkMs": {
-    "seek": 1424,
-    "idle": 2723,
-    "options": 7789,
-    "text": 8208,
-    "leaks": 5075,
-    "poster": 3890,
-    "script": 2040
+    "seek": 867,
+    "idle": 2683,
+    "poster": 698,
+    "options": 5330,
+    "text": 5859,
+    "leaks": 2061,
+    "script": 738
    }
   },
   "slitscan": {
+   "ok": true,
    "fail": [],
    "note": [],
-   "stage": "176×110",
-   "softwareStillMs": 80,
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 18,
+    "playing": 17,
     "offscreen": 0,
     "back": 12,
     "paused": 0,
     "ended": 0,
     "destroyed": 0
    },
+   "poster": {
+    "time": 5,
+    "inkShare": 0.551
+   },
    "options": {
-    "checked": 21,
+    "checked": 23,
     "bad": [],
     "noVisibleChange": [],
     "skipped": []
@@ -513,60 +520,55 @@
     },
     "cycles": 50
    },
-   "poster": {
-    "time": 5,
-    "inkShare": 0.451
-   },
    "script": {
     "kind": "webgl",
-    "median": 0.2,
-    "p95": 2.2,
-    "worst": 5.2,
-    "mount": 21.2,
-    "layout": 772.6,
-    "colorLayout": 0,
+    "median": 0.1,
+    "p95": 0.6,
+    "worst": 0.6,
+    "mount": 46.8,
+    "layout": 527.5,
+    "colorLayout": 0.1,
     "tint": "ground",
-    "stage": "176×110"
+    "stage": "96×60"
    },
-   "ok": true,
    "checkMs": {
-    "seek": 1518,
-    "idle": 2897,
-    "options": 5771,
-    "text": 4877,
-    "leaks": 16286,
-    "poster": 1038,
-    "script": 3740
+    "seek": 563,
+    "idle": 2822,
+    "poster": 722,
+    "options": 1943,
+    "text": 2227,
+    "leaks": 7429,
+    "script": 1389
    }
   },
   "stitch": {
-   "fail": [
-    "options: warning: [.WebGL-0x3e74003bb600] GL_INVALID_FRAMEBUFFER_OPERATION: glClear: Framebuffer is incomplete: Attachment has zero size.",
-    "options: warning: [.WebGL-0x3e74003bb600] GL_INVALID_FRAMEBUFFER_OPERATION: glDrawElements: Framebuffer is incomplete: Attachment has zero size.",
-    "script: draw() needs 8.8 ms of JavaScript at 4× slowdown, half a 60 fps frame"
-   ],
+   "ok": true,
+   "fail": [],
    "note": [
-    "a still at 176×110 takes 844 ms on the software GPU; checked at 113×71",
-    "no visible change at 5 sampled times: thread, longest"
+    "no visible change in any sampled frame: thread, longest = 30",
+    "leaks: slow to create here, 26 cycles instead of 50",
+    "script: 1 draw in 20 needs over 9.5 ms at 4× slowdown"
    ],
-   "stage": "113×71",
-   "softwareStillMs": 844,
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 14,
+    "playing": 13,
     "offscreen": 0,
-    "back": 9,
+    "back": 12,
     "paused": 0,
     "ended": 0,
     "destroyed": 0
+   },
+   "poster": {
+    "time": 5.73,
+    "inkShare": 0.82
    },
    "options": {
     "checked": 24,
     "bad": [],
     "noVisibleChange": [
      "thread",
-     "longest"
+     "longest = 30"
     ],
     "skipped": []
    },
@@ -581,7 +583,7 @@
     "before": {
      "listeners": 13,
      "observers": 1,
-     "canvases": 2,
+     "canvases": 1,
      "contexts": 0,
      "intervals": 0,
      "elements": 0
@@ -589,7 +591,7 @@
     "after2": {
      "listeners": 13,
      "observers": 1,
-     "canvases": 2,
+     "canvases": 1,
      "contexts": 0,
      "intervals": 0,
      "elements": 0
@@ -597,56 +599,53 @@
     "after": {
      "listeners": 13,
      "observers": 1,
-     "canvases": 2,
+     "canvases": 1,
      "contexts": 0,
      "intervals": 0,
      "elements": 0
     },
-    "cycles": 50
-   },
-   "poster": {
-    "time": 5.4,
-    "inkShare": 0.778
+    "cycles": 26
    },
    "script": {
     "kind": "webgl",
-    "median": 8.8,
-    "p95": 29.5,
-    "worst": 29.7,
-    "mount": 58.4,
-    "layout": 510.2,
-    "colorLayout": 1.5,
+    "median": 1.5,
+    "p95": 9.5,
+    "worst": 15.3,
+    "mount": 101.6,
+    "layout": 531.2,
+    "colorLayout": 0.1,
     "tint": "cloth",
-    "stage": "113×71"
+    "stage": "96×60"
    },
-   "ok": false,
    "checkMs": {
-    "seek": 11424,
-    "idle": 3545,
-    "options": 44727,
-    "text": 6488,
-    "leaks": 38292,
-    "poster": 3956,
-    "script": 15894
+    "seek": 2843,
+    "idle": 2851,
+    "poster": 779,
+    "options": 27849,
+    "text": 4884,
+    "leaks": 14004,
+    "script": 3568
    }
   },
   "stretch": {
+   "ok": true,
    "fail": [],
    "note": [
-    "no visible change at 5 sampled times: perRow",
-    "script: 1 draw in 20 needs over 10.1 ms at 4× slowdown"
+    "no visible change in any sampled frame: perRow"
    ],
-   "stage": "176×110",
-   "softwareStillMs": 72,
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 17,
+    "playing": 19,
     "offscreen": 0,
     "back": 12,
     "paused": 0,
     "ended": 0,
     "destroyed": 0
+   },
+   "poster": {
+    "time": 6.45,
+    "inkShare": 0.719
    },
    "options": {
     "checked": 22,
@@ -690,30 +689,25 @@
     },
     "cycles": 50
    },
-   "poster": {
-    "time": 6.19,
-    "inkShare": 0.59
-   },
    "script": {
     "kind": "2d",
-    "median": 2.7,
-    "p95": 10.1,
-    "worst": 13.5,
-    "mount": 0.2,
-    "layout": 571.7,
-    "colorLayout": 0.8,
+    "median": 2,
+    "p95": 4.1,
+    "worst": 5.6,
+    "mount": 0.7,
+    "layout": 0.5,
+    "colorLayout": 0,
     "tint": "paper",
-    "stage": "176×110"
+    "stage": "96×60"
    },
-   "ok": true,
    "checkMs": {
-    "seek": 1202,
-    "idle": 2844,
-    "options": 6886,
-    "text": 3553,
-    "leaks": 7483,
-    "poster": 5738,
-    "script": 1644
+    "seek": 173,
+    "idle": 2651,
+    "poster": 639,
+    "options": 967,
+    "text": 1173,
+    "leaks": 1570,
+    "script": 198
    }
   }
  }

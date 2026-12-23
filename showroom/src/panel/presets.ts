@@ -41,14 +41,21 @@ export function presetRow(session: Session): Control {
     const keys = new Set([...Object.keys(rest), ...Object.keys(now)]);
     return edit && [...keys].every((k) => JSON.stringify(rest[k] ?? session.base(k)) === JSON.stringify(now[k] ?? session.base(k)));
   };
+  const fit = new ResizeObserver((list) => { for (const e of list) (e.target as HTMLElement).style.setProperty('--k', String(e.contentRect.width / 256)); });
   const buttons = entry.presets.map((p, i) => {
     const pane = h('span.thumb', { style: { background: entry.ground } });
     const el = h('button', { type: 'button', 'aria-label': p.name, onclick: () => session.applyPreset(p.options) }, pane, h('span', null, p.name));
-    void thumb(entry, i, () => alive).then((art) => { if (art && alive) { pane.replaceChildren(art); pane.classList.add('in'); } });
+    void thumb(entry, i, () => alive).then((art) => {
+      if (!art || !alive) return;
+      // The picture keeps the size it was laid out at and is scaled as a whole: live text has no other way to shrink.
+      art.style.cssText += 'position:absolute;inset:auto;left:0;top:0;width:256px;height:160px;transform-origin:0 0;';
+      pane.replaceChildren(h('span.shot', null, art));
+      fit.observe(pane);
+    });
     return el;
   });
   const sync = () => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(same(i))));
   const offs = [session.options.watch(sync), session.edit.watch(sync)];
-  const el = h('div.presets', { role: 'group', 'aria-label': '預設' }, buttons);
-  return { el, off: () => { alive = false; offs.forEach((f) => f()); for (const b of buttons) b.firstElementChild!.replaceChildren(); } };
+  const el = h('div.presets', { role: 'group', 'aria-label': '範本' }, buttons);
+  return { el, off: () => { alive = false; fit.disconnect(); offs.forEach((f) => f()); for (const b of buttons) b.firstElementChild!.replaceChildren(); } };
 }

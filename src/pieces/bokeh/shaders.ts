@@ -79,7 +79,6 @@ void main() {
   float r = clamp(d / c, 0.0, 1.0);
   // Spherical aberration piles light on the rim behind the focus, and in the middle in front of it.
   float profile = blur.z > 0.0 ? 0.86 + 0.5 * smoothstep(0.7, 0.98, r) * r : 1.16 - 0.42 * r * r;
-  profile *= 1.0 + 0.045 * sin(r * r * 46.0) * smoothstep(12.0, 40.0, c / res) * smoothstep(1.0, 0.8, r);
   // Towards the corners the lens barrel cuts the far side of the pupil: cat's eyes.
   float barrel = length(at / c - field * 0.62) - 1.03 + dot(field, field) * 0.1;
   profile *= 1.0 - smoothstep(-0.03 - res / c, 0.03 + res / c, barrel);
@@ -125,7 +124,9 @@ precision highp float;
 in vec2 uv;
 uniform vec2 view, vanish;
 uniform float tele, eye, blur, unit;
-uniform vec3 night, street;
+uniform vec3 night, street, lamp;
+uniform sampler2D pools;             // light of the sign's lamps, on its own plane
+uniform vec4 sign;                   // half-size of that plane, its drift
 out vec4 o;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p) {
@@ -147,6 +148,14 @@ void main() {
   float dash = smoothstep(0.35, 0.45, abs(fract(z / 12.0) - 0.5));
   float paint = (smoothstep(wide, wide * 0.4, lane) * dash + smoothstep(wide, wide * 0.4, abs(abs(x) - 0.22))) * 0.09 / wide;
   road += street * 0.05 * min(paint, 1.0) * smoothstep(900.0, 120.0, z);
+  // Wet asphalt holds the sign upside down, pulled long by the ripples.
+  if (lamp.r > 0.0 && p.y < 0.0) {
+    float depth = y / unit, wave = vnoise(vec2(p.x / unit * 7.0, depth * 60.0)) - 0.5, fine = vnoise(vec2(p.x / unit * 11.0 + 5.0, depth * (150.0 - 160.0 * depth)));
+    vec2 up = vec2(p.x + wave * unit * 0.07, -p.y * 1.25 - unit * 0.075) + vanish - sign.zw;
+    float held = 0.0;
+    for (float i = -1.0; i < 2.0; i++) held += texture(pools, (up + vec2(0, (i * 0.05 + fine * 0.03) * unit)) / sign.xy * 0.5 + 0.5).r;
+    road += lamp * held * (0.12 + 1.5 * smoothstep(0.35, 0.8, fine)) * smoothstep(0.02, 0.1, depth) * smoothstep(0.4, 0.1, depth);
+  }
   o = vec4(mix(road, sky, smoothstep(-blur - 1.0, blur + 1.0, p.y)), 1.0);
 }`;
 
@@ -220,28 +229,21 @@ void main() {
   o = sum / taps;
 }`;
 
-/** Bring two reduced-size light buffers back up with a smooth cubic filter. */
+/** Bring a reduced-size light buffer back up with a smooth cubic filter. */
 export const bokehRaiseFrag = `#version 300 es
 precision highp float;
 in vec2 uv;
-uniform sampler2D ground, mid, quarter;
-uniform vec3 use;
+uniform sampler2D src;
+uniform float weight;
 out vec4 o;
-vec3 cubic(sampler2D s) {
-  vec2 n = vec2(textureSize(s, 0)), p = uv * n - 0.5, f = fract(p), i = p - f;
+void main() {
+  vec2 n = vec2(textureSize(src, 0)), p = uv * n - 0.5, f = fract(p), i = p - f;
   vec2 f2 = f * f, f3 = f2 * f;
   vec2 w0 = 1.0 - 3.0 * f + 3.0 * f2 - f3, w1 = 4.0 - 6.0 * f2 + 3.0 * f3, w3 = f3, w2 = 6.0 - w0 - w1 - w3;
   vec2 g0 = w0 + w1, g1 = w2 + w3;
   vec2 a = (i - 0.5 + w1 / g0) / n, b = (i + 1.5 + w3 / g1) / n;
-  return (texture(s, vec2(a.x, a.y)).rgb * g0.x * g0.y + texture(s, vec2(b.x, a.y)).rgb * g1.x * g0.y
-    + texture(s, vec2(a.x, b.y)).rgb * g0.x * g1.y + texture(s, vec2(b.x, b.y)).rgb * g1.x * g1.y) / 36.0;
-}
-void main() {
-  vec3 c = vec3(0);
-  if (use.x > 0.5) c += texture(ground, uv).rgb;
-  if (use.y > 0.5) c += cubic(mid);
-  if (use.z > 0.5) c += cubic(quarter);
-  o = vec4(c, use.x);
+  o = (texture(src, vec2(a.x, a.y)) * g0.x * g0.y + texture(src, vec2(b.x, a.y)) * g1.x * g0.y
+    + texture(src, vec2(a.x, b.y)) * g0.x * g1.y + texture(src, vec2(b.x, b.y)) * g1.x * g1.y) * weight / 36.0;
 }`;
 
 /** Rain on the window: each drop is a tiny fisheye that turns the city upside down. */
@@ -275,7 +277,7 @@ void main() {
   p.x *= 1.0 + 0.22 * p.y / (r + c * 3.0);
   float d = length(p);
   float w = max(2.0 * min(r, c), 1.4);
-  float k = smoothstep(0.0, 1.0, (r + c + 0.5 - d) / w) * way.w * r * r / ((r + c) * (r + c));
+  float k = smoothstep(0.0, 1.0, (r + c + 0.5 - d) / w) * way.w * smoothstep(1.4, 0.4, c / r) * r * r / ((r + c) * (r + c));
   vec2 n = p / max(r, 1.0);
   float q = min(dot(n, n), 1.0);
   vec2 home = body.xy / view * 0.5 + 0.5;
@@ -314,24 +316,21 @@ void main() {
 export const bokehPrintFrag = `#version 300 es
 precision highp float;
 in vec2 uv;
-uniform sampler2D scene, glowA, glowB, glowC;
+uniform sampler2D scene, glow;
 uniform vec2 view;
-uniform float gain, reel;
+uniform float gain, reel, bloom;
 uniform vec3 night;
 out vec4 o;
 ${glslKit}
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-vec3 soft(sampler2D s) {
-  vec2 e = 1.0 / vec2(textureSize(s, 0));
-  return (texture(s, uv + e * vec2(-0.75, -0.75)).rgb + texture(s, uv + e * vec2(0.75, -0.75)).rgb
-    + texture(s, uv + e * vec2(-0.75, 0.75)).rgb + texture(s, uv + e * vec2(0.75, 0.75)).rgb) * 0.25;
-}
 vec3 curve(vec3 x) { return clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main() {
   vec2 p = (uv * 2.0 - 1.0) * view / length(view);
   vec3 c = texture(scene, uv).rgb;
   // Light that bounces off the film base comes back red: a tight warm halo on the hottest points only.
-  c += soft(glowA) * vec3(0.11, 0.05, 0.022) + soft(glowB) * vec3(0.10, 0.052, 0.027) + soft(glowC) * vec3(0.10, 0.056, 0.032);
+  vec2 e = 0.75 / vec2(textureSize(glow, 0));
+  c += (texture(glow, uv - e).rgb + texture(glow, uv + e).rgb + texture(glow, uv + vec2(e.x, -e.y)).rgb + texture(glow, uv + vec2(-e.x, e.y)).rgb)
+    * vec3(0.026, 0.0132, 0.0068) * bloom;
   c *= gain * (1.0 - 0.55 * smoothstep(0.25, 1.05, length(p)));
   // Very bright colours lose saturation, as they do on negative.
   float m = max(c.r, max(c.g, c.b));

@@ -2,7 +2,7 @@ import {
   GL, InputTrack, Sim, at, clamp, color, curves, define, font, fontAt, hash, linear, mix, num, pick, quadVert, stream, text,
   type CommonOptions, type Host, type Mesh, type Renderer, type Score, type Target, type Tex, type Values,
 } from '../../core';
-import { BOKEH_WORDS, BokehBatch, buildBokehCity, emitBokehCity, emitBokehMasses, type BokehCity, type BokehView } from './city';
+import { BOKEH_WORDS, BokehBatch, buildBokehCity, emitBokehCity, emitBokehMasses, hushBokehCity, type BokehCity, type BokehView } from './city';
 import { BOKEH_MARGIN, buildBokehSign, type BokehSign } from './sign';
 import {
   bokehDownFrag, bokehDropFrag, bokehDropVert, bokehGatherFrag, bokehGroundFrag, bokehLightFrag, bokehLightVert,
@@ -41,29 +41,32 @@ const PASSING = 0.75;
 
 function score(_: Options, n: number): Score {
   const each = Math.min(0.16, 0.6 / n);
-  const land = 4.3;
-  const rest = 6.7;
+  const land = 3.7;
+  const rest = 6.2;
   return {
     tracks: {
       focus: { label: '對焦環', keys: [
-        { t: 0, v: 1, e: 'linear' }, { t: 0.5, v: 0.985, e: [0.6, 0, 0.7, 0.45] }, { t: 1.35, v: 0.66, e: [0.32, 0.42, 0.24, 1] },
-        { t: 2.35, v: -0.9, e: 'linear' }, { t: 2.8, v: -0.95, e: [0.62, 0, 0.22, 1] }, { t: 3.55, v: 0.2, e: [0.4, 0, 0.3, 1] },
-        { t: 3.95, v: -0.09, e: [0.4, 0, 0.3, 1] }, { t: land, v: 0, e: 'linear' },
-        { t: rest, v: 0, e: [0.5, 0, 0.5, 1] }, { t: rest + 0.3, v: -0.08, e: [0.62, 0, 0.16, 1] }, { t: rest + 1.75, v: 1 },
+        { t: 0, v: 0.95, e: [0.35, 0.3, 0.5, 1] }, { t: 0.32, v: 1.01, e: [0.6, 0, 0.7, 0.45] }, { t: 1, v: 0.66, e: [0.32, 0.42, 0.24, 1] },
+        { t: 1.9, v: -0.9, e: 'linear' }, { t: 2.2, v: -0.95, e: [0.62, 0, 0.22, 1] }, { t: 2.95, v: 0.2, e: [0.4, 0, 0.3, 1] },
+        { t: 3.35, v: -0.09, e: [0.4, 0, 0.3, 1] }, { t: land, v: 0, e: 'linear' },
+        { t: rest, v: 0, e: [0.5, 0, 0.5, 1] }, { t: rest + 0.3, v: -0.08, e: [0.62, 0, 0.16, 1] }, { t: rest + 1.7, v: 1.01, e: [0.4, 0, 0.6, 0.8] }, { t: rest + 2.1, v: 0.95 },
       ] },
-      light: { label: '點燈', unit: '字', each, keys: [{ t: 3.05, v: 0, e: [0.3, 0.1, 0.6, 1] }, { t: 3.75, v: 1, e: 'hold' }, { t: rest + 0.22, v: 1, e: [0.2, 0.3, 0.6, 0.9] }, { t: rest + 0.95, v: 0 }] },
-      surge: { label: '電壓', unit: '×', keys: [{ t: 3.6, v: 1, e: curves.settle }, { t: 4.0, v: 1.35, e: [0.4, 0, 0.3, 1] }, { t: 5.0, v: 1 }] },
-      pass: { label: '前景車燈', keys: [{ t: 2.25, v: 0, e: 'linear' }, { t: 3.6, v: 1 }] },
-      signal: { label: '紅綠燈', keys: [{ t: 0, v: 0, e: 'hold' }, { t: 4.12, v: 1, e: 'hold' }, { t: rest + 0.9, v: 2, e: 'hold' }, { t: rest + 1.6, v: 0 }] },
-      grip: { label: '手的力道', keys: [{ t: 0, v: 0.7, e: curves.swing }, { t: 1.8, v: 1.6, e: curves.swing }, { t: 3.6, v: 1.5, e: curves.settle }, { t: 4.9, v: 0.6, e: curves.swing }, { t: rest + 1.9, v: 0.7 }] },
+      light: { label: '點燈', unit: '字', each, keys: [{ t: 2.45, v: 0, e: [0.3, 0.1, 0.6, 1] }, { t: 3.15, v: 1, e: 'hold' }, { t: rest + 0.22, v: 1, e: [0.2, 0.3, 0.6, 0.9] }, { t: rest + 0.95, v: 0 }] },
+      surge: { label: '電壓', unit: '×', keys: [{ t: 3, v: 1, e: curves.settle }, { t: 3.4, v: 1.4, e: [0.4, 0, 0.3, 1] }, { t: 4.4, v: 1.1 }] },
+      chase: { label: '跑馬燈', keys: [{ t: 3.7, v: -1, e: 'linear' }, { t: 4.45, v: 0, e: [0.3, 0.2, 0.6, 0.85] }, { t: rest - 0.1, v: 1 }] },
+      push: { label: '推近', unit: '×', keys: [{ t: 2.2, v: 1, e: curves.swing }, { t: land, v: 1.006, e: [0.3, 0.3, 0.7, 0.8] }, { t: rest, v: 1.03, e: curves.swing }, { t: rest + 1.6, v: 1 }] },
+      pass: { label: '前景車燈', keys: [{ t: 1.7, v: 0, e: 'linear' }, { t: 3, v: 1 }] },
+      signal: { label: '紅綠燈', keys: [{ t: 0, v: 0, e: 'hold' }, { t: 3.55, v: 1, e: 'hold' }, { t: rest + 0.9, v: 2, e: 'hold' }, { t: rest + 1.6, v: 0 }] },
+      grip: { label: '手的力道', keys: [{ t: 0, v: 0.7, e: curves.swing }, { t: 1.4, v: 1.6, e: curves.swing }, { t: 3, v: 1.5, e: curves.settle }, { t: 4.3, v: 0.6, e: curves.swing }, { t: rest + 1.9, v: 0.7 }] },
     },
-    marks: [{ t: 1.78, label: '錯過' }, { t: 2.35, label: '遠景' }, { t: land, label: '合焦' }, { t: rest + 1.75, label: '雨滴' }],
+    marks: [{ t: 1.36, label: '錯過' }, { t: 1.95, label: '遠景' }, { t: land, label: '合焦' }, { t: 4.45, label: '接上' }, { t: rest + 1.75, label: '雨滴' }],
     hold: rest,
-    end: rest + 2.15,
+    end: rest + 2.1,
   };
 }
 
 interface Ring { mine: boolean; v: number; w: number }
+/** `fall`: 0 stays, 1 runs all through the film, 2 the one that lets go in the opening, 3 a bead it leaves behind. */
 interface Drop { x: number; y: number; r: number; tall: number; wobble: number; fall: number }
 
 function mount(host: Host<Values<typeof params>>): Renderer {
@@ -81,10 +84,10 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
   const hdr = () => g.target(4, 4, { float: true });
   const scene = hdr();
+  // Discs are drawn at a resolution that suits their size: full, half, quarter. Two sets: behind the sign, in front of it.
   const base = hdr();
-  // Discs are drawn at a resolution that suits their size: [full, half, quarter], behind and in front of the sign.
-  const mids = [hdr(), hdr()];
-  const quarters = [hdr(), hdr()];
+  const mid = hdr();
+  const quarter = hdr();
   const batch = [3600, 3600, 3600].map((n) => new BokehBatch(g, n));
   const front = [1400, 1400, 1400].map((n) => new BokehBatch(g, n));
   const masses = new BokehBatch(g, 160);
@@ -97,7 +100,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
   const sodium = [1, 1, 1]; // shared with every street lamp, so a new colour rebuilds nothing
   let city: BokehCity | null = null;
-  let sign: BokehSign = { bulbs: [], units: 1, radius: 1, pitch: 1, stuff: null };
+  let sign: BokehSign = { bulbs: [], units: 1, radius: 1, pitch: 1, plots: [], stuff: null };
   let poolMesh: Mesh | null = null;
   let poolData = new Float32Array(0);
   let drops: Drop[] = [];
@@ -133,14 +136,22 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   };
   const unit = () => Math.sqrt(W * H) * 0.79; // frame height of an equally large 8:5 picture
 
+  /** Focal length in px, and blur radius in px per dioptre. */
+  const optics = (o: Options, S: number) => {
+    const f = o.focal / 1000;
+    return { tele: (o.focal / 24) * S, cone: ((((o.focal / o.aperture) * f) / (1 - f * GLASS)) * (S / 24)) / 2 };
+  };
+  /** Where the avenue vanishes, from the middle of the frame. */
+  const stand = (S: number, upright: boolean) => ({ vx: S * (upright ? 0.03 : 0.05), vy: H * (upright ? -0.17 : -0.155) });
+
   const build = (changed: ReadonlySet<string>) => {
     const { opts: o } = host;
     const has = (...k: string[]) => k.some((n) => changed.has(n));
     const S = unit();
     const upright = H > W;
     if (has('*', 'size', 'font', 'text', 'lay', 'pitch', 'seed')) {
-      const box: [number, number] = upright ? [W * 0.8, H * 0.5] : [W * 0.74, H * 0.55];
-      sign = buildBokehSign(g, o.text, o.font, o.lay, o.pitch, o.seed, { width: W, height: H, centre: H * (upright ? 0.12 : 0.105), box }, sign.stuff);
+      const box: [number, number] = upright ? [W * 0.8, H * 0.44] : [W * 0.74, H * 0.46];
+      sign = buildBokehSign(g, o.text, o.font, o.lay, o.pitch, o.seed, { width: W, height: H, centre: H * (upright ? 0.12 : 0.115), box }, sign.stuff);
       poolMesh?.dispose();
       poolData = new Float32Array(Math.max(1, sign.bulbs.length) * 4);
       poolMesh = g.mesh({ corner: { size: 2, data: new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]) }, bulb: { size: 4, data: poolData, instanced: true } }, ['corner', 'bulb']);
@@ -148,6 +159,10 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     if (has('*', 'size', 'seed', 'focal')) {
       const tele = (o.focal / 24) * S;
       city = buildBokehCity(o.seed, W / 2 / tele, H / tele, sodium);
+    }
+    if (has('*', 'size', 'font', 'text', 'lay', 'pitch', 'seed', 'focal', 'aperture')) {
+      const lens = optics(o, S);
+      hushBokehCity(city!, { tele: lens.tele, cone: lens.cone, ...stand(S, upright) }, sign.plots);
     }
     if (has('*', 'font')) {
       const c = document.createElement('canvas');
@@ -170,6 +185,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         drops.push({ x: (next() - 0.5) * W * 1.06, y: (next() - 0.5) * H * 1.06, r: S * (0.003 + 0.026 * p ** 4 + 0.004 * next()), tall: 1 + 0.35 * p ** 3 * next(), wobble: next() * 6.28, fall: 0 });
       }
       for (let i = 0; i < Math.round(o.rain * 9); i++) drops.push({ x: (next() - 0.5) * W, y: next(), r: S * (0.014 + 0.008 * next()), tall: 1.45, wobble: next() * 6.28, fall: 1 });
+      if (o.rain > 0) {
+        const x = -W * 0.17;
+        const r = S * 0.03;
+        // It takes the drops on its way along with it.
+        drops = drops.filter((d) => d.fall || Math.abs(d.x - x) > r * 1.3 + d.r || d.y > H * 0.34);
+        drops.push({ x, y: H * 0.3, r, tall: 1.5, wobble: 1, fall: 2 });
+        for (let y = 0.25; y > -0.5; y -= 0.022 + 0.05 * next()) drops.push({ x: x + (next() - 0.5) * r * 0.9, y: y * H, r: r * (0.1 + 0.22 * next()), tall: 1.15, wobble: next() * 6.28, fall: 3 });
+      }
       dropMesh?.dispose();
       dropData = new Float32Array(Math.max(1, drops.length) * 4);
       dropLook = new Float32Array(Math.max(1, drops.length) * 4);
@@ -203,11 +226,12 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const hands = ring.at(Math.max(0, clock));
       const v = hands.mine ? hands.v : at(s, 'focus', t);
       const focus = Math.max(-0.02, SIGN + (v > 0 ? v * (GLASS - SIGN) : v * SIGN));
-      const f = o.focal / 1000;
-      const px = S / 24; // px per mm on the film
-      const cone = ((((o.focal / o.aperture) * f) / (1 - f * GLASS)) * px) / 2; // blur radius per dioptre
+      const { tele, cone } = optics(o, S);
       // Breathing: the picture grows a little as the focus comes closer.
-      const zoom = 1 + (focus - SIGN) * 0.11;
+      // A dolly moves what is near more than what is far, so the sign comes forward out of its city.
+      const push = at(s, 'push', t);
+      const zoom = (1 + (focus - SIGN) * 0.11) * (1 + (push - 1) * 0.3);
+      const close = (1 + (focus - SIGN) * 0.11) * push;
       const grip = at(s, 'grip', t) * o.hand;
       // Hand-held drift, built from whole turns per loop so the end meets the beginning.
       const sway = (k: number) => {
@@ -216,8 +240,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         return sum;
       };
       const view: BokehView = {
-        w: half[0], h: half[1], tele: (o.focal / 24) * S, cone, focus, zoom,
-        vx: S * (upright ? 0.03 : 0.05), vy: H * (upright ? -0.17 : -0.155),
+        w: half[0], h: half[1], tele, cone, focus, zoom, ...stand(S, upright),
         sx: sway(1) * S * 0.011 * grip, sy: sway(2) * S * 0.008 * grip,
         mx: sway(3) * 0.05 * o.hand, my: sway(4) * 0.02 * o.hand,
       };
@@ -243,15 +266,18 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       for (const b of front) b.count = 0;
       masses.count = 0;
       emitBokehMasses(city!, view, nightL, [hazeL[0] * 0.012 + nightL[0] * 0.3, hazeL[1] * 0.012 + nightL[1] * 0.3, hazeL[2] * 0.012 + nightL[2] * 0.3], masses.add.bind(masses));
-      emitBokehCity(city!, view, { clock, period, open: 1 / 48, amount: o.traffic, signal: at(s, 'signal', t) }, sort(batch));
+      emitBokehCity(city!, view, { clock, period, open: 1 / 48, amount: o.traffic, signal: at(s, 'signal', t), hush: clamp(at(s, 'light', t) * 1.4) }, sort(batch));
 
       /* ---- the sign ---- */
       const signBlur = (focus - SIGN) * cone;
-      const sx = view.sx - view.mx * view.tele * SIGN * zoom;
-      const sy = view.sy - view.my * view.tele * SIGN * zoom;
+      const sx = view.sx - view.mx * tele * SIGN * close;
+      const sy = view.sy - view.my * tele * SIGN * close;
       const volts = at(s, 'surge', t);
       const emitFront = sort(front);
-      const beat = Math.floor(clock * 14);
+      // The late lamp buzzes, catches, and that sets the chase off: one bright run down every stroke.
+      const chase = at(s, 'chase', t);
+      const buzz = Math.floor((chase + 1) * 17);
+      const running = chase > 0 ? Math.sin(Math.PI * clamp(chase)) : 0;
       const area = Math.PI * sign.radius * sign.radius;
       sign.bulbs.forEach((b, i) => {
         // The switch reaches this lamp; the filament then takes a moment to heat up.
@@ -261,12 +287,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         on = on * on * (3 - 2 * on);
         on = mix(hash(i, 3, o.seed) < 0.09 ? 0.5 : 0.005, 1, on); // a few were never switched off
         if (b.fault === 1) on = 0.004;
-        if (b.fault === 2) on *= hash(beat, i, 1) < 0.3 ? 0.12 : 0.9;
+        if (b.fault === 2) on *= chase < 0 ? (hash(buzz, 5, o.seed) < 0.12 + 0.5 * (chase + 1) ? 0.55 : 0.02) : 1 + 1.6 * Math.exp(-chase * 14);
         const heat = clamp(on);
+        const lead = chase * 1.35 - b.run;
+        on *= 1 + running * (lead > 0 ? 2.2 * Math.exp(-lead * 6) - 0.45 : -0.45);
         const e = on * volts * (0.88 + 0.24 * hash(i, 9)) * 26;
-        const x = b.x * zoom + sx;
-        const y = b.y * zoom + sy;
-        const r = sign.radius * zoom;
+        const x = b.x * close + sx;
+        const y = b.y * close + sy;
+        const r = sign.radius * close;
         const c = Math.abs(signBlur);
         poolData.set([b.x, b.y, sign.pitch * 2.6, e * 0.021], i * 4);
         if (Math.abs(x) - c - r > half[0] || Math.abs(y) - c - r > half[1]) return;
@@ -289,65 +317,83 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
       /* ---- draw ---- */
       const small4 = [Math.ceil(cw / 4), Math.ceil(ch / 4)];
-      const mid = [Math.ceil(cw / 2), Math.ceil(ch / 2)];
       const lens = { view: half, fringe: cone * 0.0006, blades: Number(o.blades), horizon: [view.vx * zoom + view.sx, view.vy * zoom + view.sy], ground: 6 * view.tele * zoom, tele: view.tele * zoom, words: words!, solid: 0 };
-      const discs = (set: BokehBatch, target: Target, scale: number) => {
-        if (!set.count) return 0;
-        g.resize(target, scale === 2 ? mid[0] : small4[0], scale === 2 ? mid[1] : small4[1]);
-        g.begin(target);
+      /** Add the soft discs of a set to a half-size target, the largest by way of a quarter-size one. */
+      const discs = (set: BokehBatch[], target: Target) => {
         g.blend('add');
-        lights.use({ ...lens, res: scale * grain });
-        set.draw();
-        return 1;
+        if (set[2].count) {
+          g.resize(quarter, small4[0], small4[1]);
+          g.begin(quarter);
+          lights.use({ ...lens, res: 4 * grain });
+          set[2].draw();
+          g.begin(target, null);
+          raise.use({ src: quarter, weight: 1 });
+          g.draw();
+        }
+        g.begin(target, null);
+        lights.use({ ...lens, res: 2 * grain });
+        set[1].draw();
       };
-      g.resize(base, mid[0], mid[1]);
-      g.blend('off');
-      g.begin(base);
-      ground.use({ view: half, vanish: [view.vx * zoom + view.sx, view.vy * zoom + view.sy], tele: view.tele * zoom, eye: 6, blur: far, unit: S, night: nightL.slice(0, 3), street: hazeL.slice(0, 3) });
-      g.draw();
-      g.blend('over');
-      lights.use({ ...lens, blades: 0, res: 2 * grain, solid: 1 });
-      masses.draw();
-      const hasMid = discs(batch[1], mids[0], 2);
-      const hasQuarter = discs(batch[2], quarters[0], 4);
-      const hasMidF = discs(front[1], mids[1], 2);
-      const hasQuarterF = discs(front[2], quarters[1], 4);
 
-      // The sign's own plane, at a resolution that matches how sharp it will be.
-      const tier = Math.abs(signBlur) < S * 0.012 ? 0 : Math.abs(signBlur) < S * 0.035 ? 1 : 2;
-      const plate = plates[tier];
+      const pw = Math.round(W * BOKEH_MARGIN);
+      const ph = Math.round(H * BOKEH_MARGIN);
+      const tw = Math.round(pw / grain);
+      const th = Math.round(ph / grain);
       if (sign.stuff) {
-        const pw = Math.round(W * BOKEH_MARGIN);
-        const ph = Math.round(H * BOKEH_MARGIN);
         poolMesh!.update('bulb', poolData);
-        const tw = Math.round(pw / grain);
-        const th = Math.round(ph / grain);
         g.resize(pools, tw >> 2, th >> 2);
         g.begin(pools);
         g.blend('add');
         pool.use({ view: [pw / 2, ph / 2] });
         g.draw(poolMesh!, gl.TRIANGLE_STRIP, sign.bulbs.length);
+      }
+
+      g.resize(base, small4[0] * 2, small4[1] * 2);
+      g.blend('off');
+      g.begin(base);
+      const wet = sign.stuff ? 0.25 : 0;
+      ground.use({
+        view: half, vanish: lens.horizon, tele: lens.tele, eye: 6, blur: far, unit: S, night: nightL.slice(0, 3), street: hazeL.slice(0, 3),
+        pools, sign: [pw / 2, ph / 2, sx, sy], lamp: [bulbL[0] * wet, bulbL[1] * wet * 0.72, bulbL[2] * wet * 0.5],
+      });
+      g.draw();
+      g.blend('over');
+      lights.use({ ...lens, blades: 0, res: 2 * grain, solid: 1 });
+      masses.draw();
+      discs(batch, base);
+
+      // The sign's own plane, at a resolution that matches how sharp it will be.
+      const tier = Math.abs(signBlur) < S * 0.012 ? 0 : Math.abs(signBlur) < S * 0.035 ? 1 : 2;
+      const plate = plates[tier];
+      if (sign.stuff) {
         g.resize(plate, tw >> tier, th >> tier);
         g.blend('off');
         g.begin(plate);
-        tin.use({ stuff: sign.stuff, pools, texel: [1 / pw, 1 / ph], reach: S * 0.03, tin: linear(o.tin).slice(0, 3), lamp: [bulbL[0] * 3, bulbL[1] * 3, bulbL[2] * 3], ambient: [streetL[0] * 0.10 + 0.01, streetL[1] * 0.10 + 0.012, streetL[2] * 0.10 + 0.014] });
+        tin.use({ stuff: sign.stuff, pools, texel: [1 / pw, 1 / ph], reach: S * 0.03, tin: linear(o.tin).slice(0, 3), lamp: [bulbL[0] * 2.5, bulbL[1] * 2.5, bulbL[2] * 2.5], ambient: [streetL[0] * 0.10 + 0.01, streetL[1] * 0.10 + 0.012, streetL[2] * 0.10 + 0.014] });
         g.draw();
       }
 
-      const plane = { src: plate, view: half, plane: [(W * BOKEH_MARGIN) / 2, (H * BOKEH_MARGIN) / 2], shift: [sx, sy], zoom, blur: Math.abs(signBlur), taps: still ? 72 : 20 + 16 * quality };
+      const plane = { src: plate, view: half, plane: [pw / 2, ph / 2], shift: [sx, sy], zoom: close, blur: Math.abs(signBlur), taps: still ? 72 : 20 + 16 * quality };
       const veiled = tier > 0; // blurred enough to be gathered at half size
       if (sign.stuff && veiled) {
-        g.resize(veil, mid[0], mid[1]);
+        g.resize(veil, base.width, base.height);
         g.blend('off');
         g.begin(veil);
         gather.use(plane);
         g.draw();
       }
 
+      const ahead = front[1].count + front[2].count > 0;
+      if (ahead) {
+        g.resize(mid, base.width, base.height);
+        g.begin(mid);
+        discs(front, mid);
+      }
+
       g.resize(scene, cw, ch);
       g.blend('off');
       g.begin(scene);
-      raise.use({ ground: base, mid: mids[0], quarter: quarters[0], use: [1, hasMid, hasQuarter] });
+      raise.use({ src: base, weight: 1 });
       g.draw();
       g.blend('add');
       lights.use({ ...lens, res: grain });
@@ -358,8 +404,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         g.draw();
       }
       g.blend('add');
-      if (hasMidF || hasQuarterF) {
-        raise.use({ ground: base, mid: mids[1], quarter: quarters[1], use: [0, hasMidF, hasQuarterF] });
+      if (ahead) {
+        raise.use({ src: mid, weight: 1 });
         g.draw();
       }
       lights.use({ ...lens, res: grain });
@@ -372,7 +418,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       down.use({ src: scene, texel: [1.5 / cw, 1.5 / ch], knee: 0 });
       g.draw();
       const glassBlur = Math.abs(focus - GLASS) * cone;
-      if (drops.length && glassBlur < S * 0.09) {
+      if (drops.length && glassBlur < S * 0.045) {
         // A drop shrinks the whole view into a few pixels, so it reads from a small copy.
         g.resize(thumb, Math.ceil(cw / 10), Math.ceil(ch / 10));
         g.begin(thumb);
@@ -380,14 +426,23 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         g.draw();
         g.begin(scene, null);
         g.blend('over');
+        const age = ((clock % period) + period) % period;
+        // One drop has grown too heavy: it slips, catches, then runs, and a string of beads stays behind.
+        const slip = clamp((age - 0.04) / 0.22) * 0.05 + Math.max(0, age - 0.42) ** 2 * 1.5;
+        const swell = clamp((age - (period - 1.5)) / 1.3);
         drops.forEach((d, i) => {
-          let y = d.y;
-          if (d.fall) {
+          let { y, r } = d;
+          if (d.fall === 2) {
+            if (age > period / 2) r *= 0.35 + 0.65 * swell * swell * (3 - 2 * swell);
+            else y -= slip * H;
+          } else if (d.fall === 3) {
+            if (age > period / 2 || y < H * (0.3 - slip) + S * 0.03) r = 0;
+          } else if (d.fall) {
             // Runners cling, let go, cling again.
             const u = (((d.y + clock / period) % 1) + 1) % 1;
             y = (0.62 - 1.24 * (u + (Math.sin(u * Math.PI * 10 + d.wobble) * 0.85) / (Math.PI * 10))) * H;
           }
-          dropData.set([d.x * zoom + view.sx * 0.4, y * zoom + view.sy * 0.4, d.r, d.tall], i * 4);
+          dropData.set([r ? d.x * zoom + view.sx * 0.4 : 1e6, y * zoom + view.sy * 0.4, r, d.tall], i * 4);
           dropLook.set([glassBlur, d.wobble, 0, 0.94], i * 4);
         });
         dropMesh!.update('drop', dropData);
@@ -406,8 +461,16 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         g.draw();
         from = q;
       });
+      // Fold the wide halos into the tight one, so the print reads a single small picture.
+      g.blend('add');
+      for (let i = 1; i >= 0; i--) {
+        g.begin(glow[i], null);
+        raise.use({ src: glow[i + 1], weight: 1 });
+        g.draw();
+      }
+      g.blend('off');
       g.begin(null);
-      print.use({ scene, glowA: glow[0], glowB: glow[1], glowC: glow[2], view: [cw / 2, ch / 2], gain, reel: Math.floor(clock * 24) % 97, night: linear(o.night).slice(0, 3) });
+      print.use({ scene, glow: glow[0], view: [cw / 2, ch / 2], gain, bloom: 1 + 0.4 * clamp(at(s, 'light', t) * 1.4), reel: Math.floor(clock * 24) % 97, night: linear(o.night).slice(0, 3) });
       g.draw();
     },
     dispose: () => g.dispose(),

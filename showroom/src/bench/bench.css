@@ -1,6 +1,6 @@
 /* The bench. Flat metal, engraved: every seam is a dark line with a light edge under it. */
 .bn { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; background: var(--ground); color: var(--ink); -webkit-user-select: none; user-select: none; }
-.bn [hidden] { display: none !important; }
+.bn [hidden], .bn-timeline [hidden], .bn-curve [hidden] { display: none !important; }
 .bn button, .bn-timeline button, .bn-curve button { touch-action: manipulation; }
 .bn-i { display: block; flex: none; }
 
@@ -11,6 +11,12 @@
 .bn-frame { position: absolute; background: var(--well); }
 .bn-frame > :first-child { position: absolute; inset: 0; }
 .bn-ticks { position: absolute; pointer-events: none; }
+/* small engraved plates: what the hand can do, whose version this is */
+.bn-plate-note { position: absolute; z-index: 2; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; background: var(--ink); color: var(--ground); font-size: 13px; line-height: 1; white-space: nowrap; pointer-events: none; }
+.bn-hand { left: 50%; bottom: -13px; transform: translateX(-50%); transition: opacity .3s, transform .4s var(--press); animation: bn-in .5s .6s var(--press) both; }
+.bn-hand .bn-i { width: 16px; height: 16px; margin-left: -3px; }
+.bn-hand.out { opacity: 0; transform: translate(-50%, 8px); }
+.bn-mine { left: 50%; top: 1px; transform: translateX(-50%); }
 .bn-crop { position: absolute; width: 9px; height: 9px; }
 .bn-crop::before, .bn-crop::after { content: ""; position: absolute; background: var(--ink-2); }
 .bn-crop::before { width: 9px; height: 1px; }
@@ -54,10 +60,12 @@
 .bn-moves, .bn-looks, .bn-undo, .bn-side { display: flex; align-items: stretch; }
 .bn-play { width: 64px; }
 .bn-play .bn-i { width: 26px; height: 26px; }
-.bn-play.live { color: color-mix(in srgb, var(--now), var(--ink) 12%); }
-.bn-code { display: flex; align-items: baseline; gap: 8px; font-family: var(--ui); white-space: nowrap; line-height: 1; }
-.bn-code b { font-weight: 700; font-size: 24px; }
-.bn-code span { font-size: 13px; color: var(--ink-3); }
+.bn-code { display: flex; align-items: center; gap: 10px; font-family: var(--ui); white-space: nowrap; line-height: 1; }
+.bn-now { display: flex; flex: none; align-items: baseline; gap: 3px; }
+.bn-now b { font-weight: 700; font-size: 24px; }
+.bn-now small { font-size: 13px; color: var(--ink-2); }
+.bn-count { flex: none; display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.bn-count .bn-all { color: var(--ink-3); }
 .bn-jog { position: relative; height: 100%; min-width: 120px; cursor: ew-resize; touch-action: none; background: #111; box-shadow: 0 0 0 1px rgb(0 0 0 / .55), 0 1px 0 1px var(--edge); }
 .bn-jog canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* the index: two pointers on the housing */
@@ -67,10 +75,10 @@
 
 .bn-choice { --x: 0; --p: 0; position: relative; display: grid; grid-template-columns: repeat(var(--n), 44px); touch-action: none; }
 .bn-choice.bn-v { grid-template-columns: 44px; grid-template-rows: repeat(var(--n), 1fr); }
-.bn-cell { position: relative; display: grid; place-items: center; font: 400 13px/1 var(--ui); color: var(--ink-3); pointer-events: none; }
+.bn-cell { position: relative; display: grid; place-items: center; font: 400 13px/1 var(--ui); color: var(--ink-2); pointer-events: none; }
 .bn-cell[aria-checked=true] { color: var(--ink); }
 .bn-plate { position: absolute; left: calc(var(--x) * 44px); top: 0; width: 44px; height: 100%; padding: 7px 3px; background: linear-gradient(var(--raised), var(--raised)) content-box; transform: scale(calc(1 - var(--p) * .07)); }
-.bn-plate::after { content: ""; position: absolute; inset: 7px 3px; box-shadow: 0 0 0 1px var(--line), inset 0 1px 0 var(--edge); }
+.bn-plate::after { content: ""; position: absolute; inset: 7px 3px; box-shadow: 0 0 0 1px var(--line), inset 0 -2px 0 var(--ink); }
 .bn-v .bn-plate { left: 0; top: calc(var(--x) * 100% / var(--n)); height: calc(100% / var(--n)); padding: 3px 5px; }
 .bn-v .bn-plate::after { inset: 3px 5px; }
 .bn-turn { width: 52px; font: 400 14px/1 var(--ui); }
@@ -85,9 +93,9 @@
 .bn-pips i.on { height: 22px; background: var(--ink); }
 
 /* narrow: looks and time, wheel, keys */
-.bn-transport { grid-template: "code side looks" 46px "jog jog jog" 74px "undo undo undo" 0 "moves moves moves" 58px / auto 1fr auto; }
-.bn-code { grid-area: code; padding: 0 12px 0 14px; align-self: center; }
-.bn-code span { display: none; }
+.bn-transport { grid-template: "code side looks" 44px "jog jog jog" 48px "undo undo undo" 0 "moves moves moves" 49px / auto 1fr auto; }
+.bn-code { grid-area: code; min-width: max-content; padding: 0 4px 0 14px; align-self: center; }
+.bn:not(.wide) .bn-turn { width: 46px; }
 .bn-side { grid-area: side; justify-content: flex-end; }
 .bn-looks { grid-area: looks; }
 .bn-jog { grid-area: jog; margin: 2px 14px; height: auto; }
@@ -97,8 +105,19 @@
 .bn-undo { grid-area: moves; justify-content: space-between; pointer-events: none; padding-top: 2px; }
 .bn-undo .bn-key { pointer-events: auto; }
 .bn-side > .bn-choice { display: none; }
-.skins .bn-looks .bn-ratio, .skins .bn-looks .bn-key:nth-child(2), .skins .bn-forget { display: none; }
-.short .bn-transport { grid-template-rows: 44px 48px 0 48px; }
+.skins .bn-looks :is(.bn-ratio, .bn-guide, .bn-forget, .bn-versus) { display: none; }
+.bn-looks:has(.bn-forget:not([hidden])) .bn-guide, .bn-looks:has(.bn-versus:not([hidden])) .bn-guide { display: none; }
+.bn-looks:has(.bn-forget:not([hidden])):has(.bn-versus:not([hidden])) .bn-ratio { display: none; }
+/* slim: one row, when the panel below needs the room */
+.slim .bn-transport { grid-template: "code moves undo" 48px / 1fr auto auto; }
+.slim :is(.bn-jog, .bn-side, .bn-looks, .bn-hop) { display: none; }
+.slim .bn-moves { padding: 0; border: 0; box-shadow: none; }
+.slim .bn-moves .bn-key { flex: none; }
+.slim .bn-play { width: 60px; }
+.slim .bn-undo { grid-area: undo; pointer-events: auto; padding: 0; }
+.slim .bn-code { flex-direction: column; align-items: flex-start; gap: 3px; }
+.slim .bn-now b { font-size: 18px; }
+.slim .bn-all { display: none; }
 
 /* wide: one row, and a rail beside the stage */
 .wide .bn-rail { display: flex; flex-direction: column; justify-content: center; width: 45px; background: var(--panel); border-right: 1px solid var(--line); box-shadow: 1px 0 0 var(--edge); }
@@ -117,24 +136,36 @@
 .wide .bn-moves { padding: 0; border: 0; box-shadow: none; }
 .wide .bn-moves .bn-key { flex: none; }
 .wide .bn-code { padding: 0 18px 0 16px; }
-.wide .bn-code span { display: inline; }
 .wide .bn-jog { margin: 9px 14px 9px 0; }
 .wide .bn-side > .bn-choice { display: grid; }
-.wide .bn-turn, .wide .bn-ratio, .wide .bn-looks .bn-key:nth-child(2) { display: none; }
+.wide .bn-turn, .wide .bn-ratio, .wide .bn-looks .bn-guide, .wide .bn-deck .bn-versus { display: none !important; }
+.wide .bn-hand { bottom: -25px; height: 24px; left: 0; transform: none; }
+.wide .bn-hand.out { transform: translateY(8px); }
 .wide .skins .bn-side > .bn-choice { display: none; }
 .wide .bn-undo { grid-area: undo; pointer-events: auto; padding: 0; }
 .wide .bn-side, .wide .bn-looks, .wide .bn-undo, .wide .bn-moves + .bn-code { position: relative; }
 .wide .bn-side::before, .wide .bn-looks::before, .wide .bn-undo::before { content: ""; position: absolute; z-index: 1; left: 0; top: 10px; bottom: 10px; width: 1px; background: var(--line); box-shadow: 1px 0 0 var(--edge); }
 
+/* mid: a small laptop or a tablet lying down. Two rows of transport, the same deck. */
+.mid .bn-transport { grid-template: "moves code undo" 48px "jog side looks" 48px / auto minmax(0, 1fr) auto; }
+.mid .bn-jog { margin: 6px 14px; }
+.mid .bn-side::before { content: none; }
+.mid .bn-side > .bn-choice { display: grid; }
+.mid .bn-side { justify-content: flex-end; }
+.mid .bn-size { display: none; }
+.mid .bn-field { padding-left: 5px; gap: 2px; }
+
 /* ---- deck ---- */
 .bn-deck { position: relative; flex: none; display: grid; grid-template-columns: 1fr clamp(320px, 31%, 380px); border-top: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--edge); background: var(--panel); }
 .bn-edge { --p: 0; position: absolute; z-index: 3; left: 0; right: 0; top: -7px; height: 14px; cursor: ns-resize; touch-action: none; }
 .bn-edge i { position: absolute; left: 50%; top: 5px; width: calc(44px + var(--p) * 26px); height: 5px; transform: translateX(-50%); border: solid var(--ink-3); border-width: 1px 0; }
+.mid .bn-deck { grid-template-columns: 1fr 300px; }
+.mid .bn-chips { grid-template-columns: repeat(5, 1fr); height: 84px; }
 @media (pointer: coarse) { .bn-edge { top: -20px; height: 40px; } .bn-edge i { top: 18px; } }
 
 /* ---- timeline ---- */
 .bn-timeline { position: relative; display: grid; grid-template-columns: 116px 1fr; height: 100%; min-height: 0; overflow: hidden; background: var(--panel); color: var(--ink); -webkit-user-select: none; user-select: none; }
-.bn-timeline.coarse { grid-template-columns: 84px 1fr; }
+.bn-timeline.coarse { grid-template-columns: 116px 1fr; }
 .bn-tl-view { position: relative; overflow: hidden; min-height: 230px; }
 .bn-deck .bn-tl-view { min-height: 0; }
 .bn-tl-view canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -150,22 +181,25 @@
 .bn-tl-name > span { transform: translateX(calc(var(--p) * 2px)); overflow: hidden; text-overflow: ellipsis; }
 .bn-tl-name .bn-dot { position: absolute; left: 5px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; background: var(--ink); border-radius: 50%; transform: scale(0); transition: transform .3s cubic-bezier(.3, 1.8, .5, 1); }
 .bn-tl-name.dirty .bn-dot { transform: none; }
-.bn-tl-name .bn-i { display: none; width: 16px; height: 16px; order: 2; margin-left: auto; color: var(--ink); }
 .bn-tl-name.dirty { color: var(--ink); }
-.bn-tl-name.dirty .bn-i { display: block; }
+.bn-tl-row:has(.bn-tl-reset:not([hidden])) .bn-tl-name { padding-right: 40px; }
+.bn-tl-reset { --p: 0; position: absolute; right: 0; top: 0; width: 40px; height: 100%; display: grid; place-items: center; color: var(--ink); background: color-mix(in srgb, transparent, var(--well) calc(max(0, var(--p)) * 70%)); }
+.bn-tl-reset .bn-i { width: 16px; height: 16px; }
+.coarse .bn-tl-reset { width: 44px; }
 @media (hover: hover) { .bn-tl-name:hover { color: var(--ink); } }
 .bn-tl-knob { position: absolute; right: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
-.coarse .bn-tl-name { padding: 0 2px 0 12px; gap: 2px; }
+.coarse .bn-tl-name { padding: 0 2px 0 13px; gap: 2px; }
 .coarse .bn-tl-name .bn-dot { left: 4px; }
-.coarse .bn-tl-name.dirty .bn-i { width: 14px; height: 14px; }
+.coarse .bn-tl-row:has(.bn-tl-reset:not([hidden])) .bn-tl-name { padding-right: 42px; }
 
 /* ---- curve ---- */
 .bn-curve { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--panel); color: var(--ink); -webkit-user-select: none; user-select: none; }
 .bn-deck .bn-curve { border-left: 1px solid var(--line); box-shadow: inset 1px 0 0 var(--edge); }
 .bn-cv-head { flex: none; display: flex; align-items: center; height: 40px; }
-.bn-cv-title { flex: 1; display: flex; align-items: baseline; gap: 10px; padding-left: 14px; white-space: nowrap; overflow: hidden; }
+.bn-cv-title { flex: 1; align-self: stretch; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 1px; padding-left: 14px; line-height: 17px; white-space: nowrap; overflow: hidden; text-align: left; }
+.bn-cv-title > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .bn-cv-title b { font-weight: 700; font-size: 14px; }
-.bn-cv-title span { font: 13px var(--ui); color: var(--ink-3); }
+.bn-cv-title span { font: 12px/16px var(--ui); color: var(--ink-2); }
 .bn-cv-plot { position: relative; flex: 1 1 0; min-height: 110px; overflow: hidden; touch-action: none; border: solid var(--line); border-width: 1px 0; box-shadow: 0 1px 0 var(--edge); }
 .bn-cv-plot canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .bn-cv-fields { flex: none; display: flex; height: 36px; padding-top: 1px; }
@@ -179,13 +213,23 @@
 .bn-field > span:empty { display: none; }
 .bn-cv-fields[data-kind=bezier] .bn-field:nth-child(n + 9), .bn-cv-fields[data-kind=spring] :nth-child(n + 4):nth-child(-n + 8), .bn-cv-fields[data-kind=hold] :nth-child(n + 4) { display: none; }
 .bn-chips { flex: none; display: grid; grid-template-columns: repeat(10, 1fr); height: 50px; border-top: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--edge); }
-.bn-chip { --p: 0; position: relative; display: grid; justify-items: center; align-content: center; gap: 2px; font-size: 12px; line-height: 1.1; color: var(--ink-2); overflow: hidden;
+.bn-chip { --p: 0; position: relative; touch-action: manipulation; display: grid; justify-items: center; align-content: center; gap: 2px; font-size: 12px; line-height: 1.1; color: var(--ink-2); overflow: hidden;
   background: color-mix(in srgb, transparent, var(--well) calc(max(0, var(--p)) * 80%)); }
 .bn-chip > * { transform: scale(calc(1 - var(--p) * .1)); }
 .bn-chip svg { overflow: visible; }
 @media (hover: hover) { .bn-chip:hover { color: var(--ink); } }
 .bn-chip[aria-pressed=true] { color: var(--ground); background: var(--ink); }
+/* On a phone the curve is the whole panel: a plot tall enough for a thumb, everything else at 44 px. */
+.bn-curve:not(.bn-deck .bn-curve) { height: auto; min-height: 100%; }
+.part.bn-curve { min-height: 100%; }
 .bn-curve:not(.bn-deck .bn-curve) .bn-cv-head { height: 44px; }
+.bn-curve:not(.bn-deck .bn-curve) .bn-cv-plot { min-height: 220px; }
 .bn-curve:not(.bn-deck .bn-curve) .bn-cv-fields { height: 44px; }
-.bn-curve:not(.bn-deck .bn-curve) .bn-chips { grid-template-columns: repeat(5, 1fr); height: 92px; }
-.bn-curve:not(.bn-deck .bn-curve) .bn-chip { grid-auto-flow: column; align-items: center; justify-content: center; gap: 7px; font-size: 13px; }
+.bn-curve:not(.bn-deck .bn-curve) .bn-field input { height: 34px; font-size: 16px; }
+.bn-curve:not(.bn-deck .bn-curve) .bn-chips { grid-template-columns: repeat(5, 1fr); grid-auto-rows: 44px; height: auto; }
+.bn-curve:not(.bn-deck .bn-curve) .bn-chip { grid-auto-flow: column; align-items: center; justify-content: center; gap: 6px; font-size: 13px; }
+@media (max-height: 740px) {
+  .bn-curve:not(.bn-deck .bn-curve) .bn-chips { display: flex; height: 48px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; mask: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+  .bn-curve:not(.bn-deck .bn-curve) .bn-chip { flex: 0 0 78px; }
+}
+@media (max-height: 520px) and (orientation: landscape) { .bn-curve:not(.bn-deck .bn-curve) .bn-cv-plot { min-height: 150px; } }

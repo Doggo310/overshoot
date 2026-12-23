@@ -2,6 +2,7 @@ import './base.css';
 import './shell.css';
 import { categories } from './registry';
 import { h } from './lib/dom';
+import { read } from './panel/link';
 import { createPage, type Page } from './panel/page';
 import { fly, hold, rectOf, settled, type Flight } from './wall/flight';
 import { freeze, type Print } from './wall/print';
@@ -15,6 +16,7 @@ history.scrollRestoration = 'manual';
 /* ---- the wall and its one line of header ---- */
 const wall = createWall(categories.find((c) => c.entries.length) ?? categories[0]);
 const wordmark = createWordmark(() => { if (!open) scrollTo({ top: 0, behavior: 'smooth' }); });
+const news = h('div.unseen', { role: 'status' });
 const names = categories.map((c) => {
   const ready = c.entries.length > 0;
   const el = h('button', { type: 'button', class: ready ? 'here' : undefined, 'aria-current': ready ? 'true' : undefined, 'aria-disabled': ready ? undefined : 'true' }, h('span', null, c.name));
@@ -23,14 +25,15 @@ const names = categories.map((c) => {
     let back = 0;
     el.addEventListener('click', () => {
       el.style.width = `${el.offsetWidth}px`;
-      el.firstElementChild!.textContent = '未開放';
+      el.firstElementChild!.textContent = '製作中';
+      news.textContent = `${c.name}製作中`;
       clearTimeout(back);
-      back = setTimeout(() => { el.firstElementChild!.textContent = c.name; el.style.width = ''; }, 1100) as unknown as number;
+      back = setTimeout(() => { el.firstElementChild!.textContent = c.name; el.style.width = ''; news.textContent = ''; }, 1400) as unknown as number;
     });
   }
   return el;
 });
-const header = h('header.top', null, wordmark.el, h('nav', { 'aria-label': '分類' }, names));
+const header = h('header.top', null, wordmark.el, h('nav', { 'aria-label': '分類' }, names), h('p.pitch', null, '點開任何一件：逐格看、改曲線、帶走原始碼'), news);
 const lobby = h('div.lobby', null, header, wall.el, wall.dock);
 document.body.append(lobby);
 wall.hang();
@@ -43,7 +46,16 @@ let fromWall = false;
 let byKeys = false;
 
 const wide = () => innerWidth >= 900;
-const here = () => wall.find(decodeURIComponent(location.hash.slice(1)));
+const place = () => location.hash.slice(1).split('~');
+const here = () => wall.find(place()[0]);
+/** Someone's version in the address goes onto the piece; the address then becomes the plain one. */
+function receive(print: Print) {
+  const code = place()[1];
+  if (!code) return;
+  const work = read(print.entry, code);
+  if (work) print.bring(work);
+  history.replaceState(history.state, '', `#${print.entry.id}`);
+}
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function build(print: Print): Page | null {
@@ -63,17 +75,19 @@ function show(print: Print, page: Page) {
 /** The print leaves the wall and lands on the stage. */
 async function enter(print: Print) {
   flight?.finish();
+  receive(print);
   scroll = scrollY;
   const live = !!print.piece && print.seen;
   const from = live ? wall.slot(print) : null;
   const before = live ? await freeze(print.piece!) : null;
   if (here() !== print || open) return;
   const page = build(print);
-  if (!page) return;
+  if (!page) return leave();
   show(print, page);
   const piece = print.piece!;
   if (!piece.playing && !calm()) piece.play();
   lobby.inert = true;
+  page.focus();
   if (!from) { settle(); return; }
 
   const still = hold(before!, from);
@@ -120,7 +134,7 @@ async function exit() {
     to = wall.slot(print);
   }
   requestAnimationFrame(() => lobby.classList.remove('receding'));
-  print.fit();
+  print.art.style.cssText = ''; // it fills the pane, as on the way in; the wall sizes it when it lands
   page.el.classList.add('leaving');
   flight = fly({
     art: print.art, before, from, to,
@@ -155,11 +169,13 @@ async function swap(next: Print) {
   show(next, fresh);
   if (!calm()) next.piece!.replay();
   fresh.slide(before, from, dir);
+  fresh.focus();
 }
 
 function route() {
   const next = here();
-  if (open && next === open.print) return;
+  if (open && next === open.print) return receive(next);
+  if (next) receive(next);
   if (open && next) void swap(next);
   else if (open) void exit();
   else if (next) void enter(next);

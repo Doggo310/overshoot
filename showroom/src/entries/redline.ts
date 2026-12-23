@@ -13,7 +13,7 @@ export const entry: Entry = {
     {
       name: '說人話',
       options: {
-        before: '本公司致力於提供最優質的服務，懇請您耐心等候。', after: '我們做得慢，但不會讓您白等。',
+        before: '本公司致力於提供最優質的服務，懇請您耐心等候。', after: '我們很慢，但值得等。',
         note: '像人話一點', slug: '關於我們_文案_客戶版_v12　初校', neat: 0.12, pressure: 0.85, seed: 4, paper: '#f3f2ee', ink: '#1b1a1d', pencil: '#d8261c',
       },
     },

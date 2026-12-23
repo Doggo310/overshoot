@@ -21,6 +21,8 @@ export interface Page {
   /** The element the live piece sits in. */
   readonly stage: HTMLElement;
   readonly session: Session;
+  /** Take the keyboard and the screen reader to the piece's name. */
+  focus(): void;
   /** Push the previous piece out sideways. */
   slide(before: HTMLElement | null, from: Rect, dir: number): void;
   destroy(): void;
@@ -34,8 +36,9 @@ export function createPage(session: Session, o: { wide: boolean; leave: () => vo
   const key = (label: string, icon: Node, onclick: () => void) => h('button.key', { type: 'button', 'aria-label': label, title: label, onclick }, icon);
 
   /* ---- header ---- */
-  const title = h('h1', null, h('b', null, entry.name), h('span', { lang: 'en' }, entry.latin));
+  const title = h('h1', { tabindex: -1 }, h('b', null, entry.name), h('span', { lang: 'en' }, entry.latin));
   const header = h('header.bench-top', null,
+    h('button.skip', { type: 'button', onclick: () => tabs.find((t) => t.tabIndex === 0)?.focus() }, '跳到參數與程式碼'),
     key('回到牆上', icons.back(), o.leave), title, o.wide ? h('p.line', null, entry.line) : null,
     h('div.keys', null, key('上一件', icons.prev(), () => o.step(-1)), key('下一件', icons.next(), () => o.step(1))));
   swipe(title, o.step);
@@ -53,9 +56,9 @@ export function createPage(session: Session, o: { wide: boolean; leave: () => vo
     ...Object.values(exporters).map((load): [string, () => Promise<Part>] => ['匯出', async () => (await load()).createExport(session)]),
   ];
   const line = h('i.under');
-  const panel = h('div.panel', { role: 'tabpanel' });
-  const tabs = makers.map(([name]) => h('button', { type: 'button', role: 'tab', onclick: () => void choose(name) }, name));
-  const bar = h('div.tabs', { role: 'tablist' }, tabs, line);
+  const panel = h('div.panel', { role: 'tabpanel', id: 'panel', 'aria-labelledby': 'tab-0' });
+  const tabs = makers.map(([name], i) => h('button', { type: 'button', role: 'tab', id: `tab-${i}`, 'aria-controls': 'panel', onclick: () => void choose(name) }, name));
+  const bar = h('div.tabs', { role: 'tablist', 'aria-label': '工作台面板' }, tabs, line);
   let box = { x: 0, w: 0 };
   let from = box;
   const slideLine = spring(1, (p) => {
@@ -78,6 +81,9 @@ export function createPage(session: Session, o: { wide: boolean; leave: () => vo
     current = lastTab = name;
     tabs.forEach((t, i) => { const on = makers[i][0] === name; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; });
     underline(true);
+    panel.setAttribute('aria-labelledby', tabs[makers.findIndex((m) => m[0] === name)].id);
+    el.dataset.tab = name;
+    slim();
     if (!parts.has(name)) {
       const part = await makers.find((m) => m[0] === name)![1]();
       if (gone || parts.has(name)) { if (gone) part.destroy(); return; }
@@ -97,7 +103,71 @@ export function createPage(session: Session, o: { wide: boolean; leave: () => vo
     void choose(makers[i][0]);
     tabs[i].focus();
   });
-  const el = h('div.page', { class: `page ${o.wide ? 'wide' : 'narrow'}` }, header, h('div.bench', null, table.el), h('div.side', null, bar, panel));
+  const side = h('div.side', { role: 'region', 'aria-label': '參數與程式碼' }, bar, panel);
+  const el = h('div.page', { class: `page ${o.wide ? 'wide' : 'narrow'}` }, header, h('div.bench', null, table.el), side);
+
+  /* ---- the phone layout follows the task ---- */
+  const lying = matchMedia('(max-height: 520px) and (orientation: landscape)');
+  let thin = false;
+  const lift = spring(0, (y) => { side.style.transform = y ? `translateY(${y}px)` : ''; }, { stiffness: 420, damping: 38 });
+  /** Only the first tab is for playing around with time; the others need the transport's room. */
+  function slim() {
+    if (o.wide) return;
+    const next = lying.matches || current !== '參數';
+    if (next === thin) return;
+    const was = side.offsetTop;
+    thin = next;
+    el.classList.toggle('slim-bench', thin);
+    table.el.classList.toggle('slim', thin);
+    // The stage keeps its size; the panel slides over the wheel, or off it.
+    if (el.isConnected && !lying.matches) { lift.jump(was - side.offsetTop); lift.to(0); }
+  }
+  /** The stage's height is fixed before a keyboard can squeeze the page, and stays through it. */
+  let across = 0;
+  function measure() {
+    if (o.wide) return;
+    const [w, hh] = [innerWidth, innerHeight];
+    if (typing && w === across) { bring(); return; }
+    across = w;
+    el.style.setProperty('--stage', `${Math.round(Math.max(160, Math.min(hh - 541, hh * (w < 640 ? 0.31 : 0.46))))}px`);
+    slim();
+  }
+  let typing: HTMLElement | null = null;
+  let calmDown = 0;
+  /** The field being typed in sits right under the stage. */
+  const bring = () => requestAnimationFrame(() => {
+    const row = typing?.closest<HTMLElement>('.row, .picker .line, .export-own, .bn-cv-fields');
+    if (row) panel.scrollTop += row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+  });
+  const isField = (t: EventTarget | null): t is HTMLElement => t instanceof HTMLElement && t.matches('input:not([type=radio]), textarea');
+  if (!o.wide) {
+    side.addEventListener('focusin', (e) => {
+      if (!isField(e.target) || !matchMedia('(pointer: coarse)').matches) return;
+      clearTimeout(calmDown);
+      typing = e.target;
+      el.classList.add('typing');
+      bring();
+    });
+    side.addEventListener('focusout', (e) => {
+      if (!isField(e.target)) return;
+      // The next field may be about to take over.
+      calmDown = setTimeout(() => { typing = null; el.classList.remove('typing'); measure(); }, 160) as unknown as number;
+    });
+    addEventListener('resize', measure);
+    measure();
+  }
+
+  /* ---- segment and curve point at each other ---- */
+  el.addEventListener('bench:curve', () => { if (!o.wide) void choose('曲線'); });
+  el.addEventListener('bench:timeline', () => { if (!o.wide) void choose('時間軸'); });
+  /* F6 walks between the regions, as in any desktop tool. */
+  el.addEventListener('keydown', (e) => {
+    if (e.key !== 'F6') return;
+    e.preventDefault();
+    const stops = [title, table.el.querySelector<HTMLElement>('.bn-play'), o.wide ? table.el.querySelector<HTMLElement>('.bn-tl-name[aria-pressed=true], .bn-tl-name') : null, tabs.find((t) => t.tabIndex === 0)].filter((x) => !!x) as HTMLElement[];
+    const now = stops.findLastIndex((x) => x === document.activeElement || !!(x.compareDocumentPosition(document.activeElement!) & Node.DOCUMENT_POSITION_FOLLOWING));
+    stops[(now + (e.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
+  });
   void choose(makers.some((m) => m[0] === lastTab) ? lastTab : '參數');
   const size = new ResizeObserver(() => underline(false));
   size.observe(bar);
@@ -106,6 +176,7 @@ export function createPage(session: Session, o: { wide: boolean; leave: () => vo
     el,
     stage: session.stage,
     session,
+    focus() { title.focus({ preventScroll: true }); },
     slide(before, r, dir) {
       const art = session.stage;
       const table = el.querySelector<HTMLElement>('.bench')!;
@@ -127,6 +198,9 @@ export function createPage(session: Session, o: { wide: boolean; leave: () => vo
     destroy() {
       gone = true;
       size.disconnect();
+      clearTimeout(calmDown);
+      lift.stop();
+      removeEventListener('resize', measure);
       parts.forEach((p) => p.destroy());
       table.destroy();
     },

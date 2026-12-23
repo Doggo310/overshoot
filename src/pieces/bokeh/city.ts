@@ -7,8 +7,6 @@ export const BOKEH_WORDS = ['老茶行', '西藥房', '牛肉麵', '大旅社', 
 const NEAR = 46;
 const FAR = 760;
 
-
-
 /** A growing list of lights, drawn in one instanced call. */
 export class BokehBatch {
   count = 0;
@@ -50,7 +48,7 @@ export class BokehBatch {
 }
 
 type Rgb = readonly number[];
-interface Still { x: number; y: number; z: number; hx: number; hy: number; round: number; power: number; tint: Rgb; kind: number; wet: number; blink: number }
+interface Still { x: number; y: number; z: number; hx: number; hy: number; round: number; power: number; tint: Rgb; kind: number; wet: number; blink: number; hush: number }
 interface Car { lane: number; dir: number; seat: number; kind: number; power: number }
 interface Lane { x: number; dir: number; speed: number; cars: Car[] }
 interface Cross { z: number; dir: number; speed: number; phase: number; kind: number }
@@ -90,7 +88,7 @@ export function buildBokehCity(seed: number, span: number, rise: number, street:
   const stills: Still[] = [];
   const masses: Mass[] = [];
   const put = (s: Partial<Still> & { x: number; y: number; z: number; hx: number; hy: number; power: number; tint: Rgb }) =>
-    stills.push({ round: 0, kind: 0, wet: 0, blink: 0, ...s });
+    stills.push({ round: 0, kind: 0, wet: 0, blink: 0, hush: 0, ...s });
 
   // Sodium lamps in two rows down to the vanishing point.
   for (const side of [-1, 1]) {
@@ -169,6 +167,21 @@ export function buildBokehCity(seed: number, span: number, rise: number, street:
   return { stills, lanes, cross, masses, signals: [{ x: -10.8, y: 6.3, z: 104 }, { x: 9.2, y: 7.6, z: 118 }, { x: 12.2, y: 5.2, z: 118 }, { x: 8.6, y: 6.4, z: 252 }] };
 }
 
+/**
+ * A lamp that shines through a gap in the lettering reads as one more stroke. Mark those behind the given
+ * boxes (px, camera at rest), so they can dim while the sign is on.
+ */
+export function hushBokehCity(city: BokehCity, v: Pick<BokehView, 'tele' | 'vx' | 'vy' | 'cone'>, boxes: number[][]) {
+  for (const s of city.stills) {
+    const k = v.tele / s.z;
+    const x = v.vx + s.x * k;
+    const y = v.vy + (s.y - BOKEH_EYE) * k;
+    const reach = Math.max(s.hx, s.hy) * k + v.cone * 0.09;
+    const behind = boxes.some(([l, b, r, t]) => x + reach > l && x - reach < r && y + reach > b && y - reach < t);
+    s.hush = !behind ? 0 : s.kind > 3 || s.blink ? 1 : s.kind < 0 ? 0.7 : 0.45;
+  }
+}
+
 export interface BokehTraffic {
   clock: number;
   /** Everything that moves by itself repeats after this many seconds, so the film loops without a cut. */
@@ -178,6 +191,8 @@ export interface BokehTraffic {
   amount: number;
   /** 0 red, 1 go, 2 amber. */
   signal: number;
+  /** How far the lamps behind the lettering have given way to it, 0..1. */
+  hush: number;
 }
 
 type Emit = (x: number, y: number, hx: number, hy: number, ax: number, ay: number, blur: number, round: number, r: number, g: number, b: number, kind: number) => void;
@@ -226,7 +241,7 @@ export function emitBokehCity(city: BokehCity, v: BokehView, m: BokehTraffic, em
   };
 
   for (const s of city.stills) {
-    let p = s.power;
+    let p = s.power * (1 - s.hush * m.hush);
     if (s.blink) p *= 0.06 + 0.94 * clamp(Math.sin(turn * Math.round(m.period / 1.7) + s.blink * 2.1) * 3 + 0.4);
     lamp(s.x, s.y, s.z, s.hx, s.hy, s.round, p, s.tint, s.kind, s.wet);
   }

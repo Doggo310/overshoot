@@ -28,6 +28,7 @@ float vnoise(vec2 p) {
 /* Surface of a plied thread. q.x runs across (-1..1), q.y along in thread widths. Returns bump across, bump along, shade. */
 const float TWIST = 5.2, PLIES = 3.0;
 vec3 plied(vec2 q, float seed, float fine) {
+  if (fine < 0.01) return vec3(0.0, 0.0, 1.0);     // too small to see: spend nothing
   float turn = asin(clamp(q.x, -0.999, 0.999)) / 6.2832;
   float ph = (turn + q.y / TWIST + seed) * PLIES;
   float c = fract(ph) * 2.0 - 1.0;
@@ -63,9 +64,9 @@ void main() {
   float id = float(gl_InstanceID);
   // Just sewn: still a loose loop, tightening. About to be pulled: lifting off.
   float age = 9.0;
-  for (int k = 0; k < 9; k++) if (ages[k] >= id && ages[k + 1] < id) { age = float(k) + clamp((ages[k] - id) / max(ages[k] - ages[k + 1], 1e-4), 0.0, 1.0); break; }
+  if (id >= ages[9]) for (int k = 0; k < 9; k++) if (ages[k] >= id && ages[k + 1] < id) { age = float(k) + clamp((ages[k] - id) / max(ages[k] - ages[k + 1], 1e-4), 0.0, 1.0); break; }
   float ahead = 5.0;
-  for (int k = 0; k < 5; k++) if (loosen[k] >= id && loosen[k + 1] < id) { ahead = float(k) + clamp((loosen[k] - id) / max(loosen[k] - loosen[k + 1], 1e-4), 0.0, 1.0); break; }
+  if (id >= loosen[5]) for (int k = 0; k < 5; k++) if (loosen[k] >= id && loosen[k + 1] < id) { ahead = float(k) + clamp((loosen[k] - id) / max(loosen[k] - loosen[k + 1], 1e-4), 0.0, 1.0); break; }
   float slack = 0.42 * exp(-age * 0.75) * step(age, 8.9) + 0.5 * exp(-ahead * 1.1) * step(ahead, 4.9);
   vec2 a = ends.xy, b = ends.zw;
   float len = max(length(b - a), 1e-3);
@@ -148,11 +149,13 @@ export const stitchShade = `#version 300 es
 precision highp float;
 in vec2 uv;
 out vec4 o;
-uniform sampler2D g0, g1, wool, field, brush, shadows;
+uniform sampler2D g0, g1, wool, clouds, field, brush, shadows;
 uniform vec2 res, jitter, stage;
 uniform mat4 vp;
 uniform vec3 eye, camR, camU, camF;
 uniform float fov, thread, head, sewn, total, nap, clear, press, tile;
+uniform float steps;                   // samples towards the light, two more than around the pixel
+uniform vec2 beam;                     // a second light passing over: where it is, how bright
 uniform vec3 cloth, poke;              // poke: where the needle goes through, and how hard
 uniform vec3 palette[6];
 ${stitchNoise}${stitchLight}
@@ -185,11 +188,12 @@ void main() {
 
   // Shadows thrown by stitches on stitches and on the cloth: walk towards the light over the height map.
   float h1 = h21(gl_FragCoord.xy + jitter * 91.0);
-  float lit = 1.0, block = 0.0;
+  float lit = 1.0, block = 0.0, occ = 0.0;
   vec2 run = L.xy / max(L.z, 0.12);
   float reach = thread * 3.4;
-  for (int i = 0; i < 8; i++) {
-    float k = (float(i) + h1) / 8.0;
+  bool near = isThread || min(f.a, texture(field, (P.xy + run * reach * 0.8) / stage + 0.5).a) * total <= sewn;
+  if (near) for (int i = 0; i < int(steps); i++) {
+    float k = (float(i) + h1) / steps;
     float up = reach * k * k + thread * (isThread ? 0.3 : 0.05);
     vec4 c = vp * vec4(P.xy + run * up, z + up, 1.0);
     vec4 g = textureLod(g0, c.xy / c.w * 0.5 + 0.5, 0.0);
@@ -199,14 +203,14 @@ void main() {
   float loose = texture(shadows, uv).r;
   lit *= 1.0 - clamp(loose, 0.0, 1.0) * 0.86;
   // Light that never reaches down between threads.
-  float occ = 0.0;
   vec2 pxw = vec2(res.y / res.x, 1.0) * thread / (length(eye - P) * fov) * 0.5;
-  for (int i = 0; i < 6; i++) {
-    float an = (float(i) + h1) * 1.0472;
+  float around = steps - 2.0;
+  if (near) for (int i = 0; i < int(around); i++) {
+    float an = (float(i) + h1) * 6.2832 / around;
     vec4 g = textureLod(g0, uv + vec2(cos(an), sin(an)) * pxw * (i % 2 == 0 ? 1.1 : 2.4), 0.0);
     occ += g.w * clamp((g.z - z) / thread * 1.3, 0.0, 1.0);
   }
-  float open = 1.0 - occ / 6.0 * 0.85;
+  float open = 1.0 - occ / around * 0.85;
   float fall = min(pow(lampRef / far, 1.5), 1.65);
   vec3 col;
   float alpha = 1.0;
@@ -215,32 +219,39 @@ void main() {
     vec3 T = vec3(b.xy, sqrt(max(1.0 - dot(b.xy, b.xy), 0.0)));
     N = normalize(N + vec3(tiltP, 0.0));
     col = threadLight(yarn(b.z) * b.w, N, T, V, L, lit * fall, open * mix(0.55, 1.0, b.w));
+    // The passing light comes from the reader's side, so other stitches answer it than the lamp's.
+    float at = (P.x + P.y * 0.45) / (stage.x * 0.075) - beam.x;
+    float pass = beam.y * exp(-at * at);
+    if (pass > 0.004) col += threadLight(yarn(b.z) * b.w, N, T, V, normalize(vec3(-0.35, 0.5, 0.8)), pass, 0.0) * (0.6 + 0.4 * open);
   } else {
     // Wool: matted fibres, read at three scales so the tile never shows and a close-up still has hairs in it.
     vec2 w = P.xy / tile;
     vec2 w1 = mat2(0.80, 0.60, -0.60, 0.80) * w * 0.39 + 0.37, w3 = mat2(0.28, -0.96, 0.96, 0.28) * w * 2.7 + 0.11;
     float px = max(length(dFdx(w)), length(dFdy(w)));
     float micro = 1.0 - smoothstep(0.0006, 0.0016, px);
-    vec4 t0 = texture(wool, w, -0.6), t1 = texture(wool, w1, -0.6), t3 = texture(wool, w3, -0.5);
-    vec2 e = vec2(max(1.0 / 1024.0, px * 0.7), 0.0);
-    vec2 g = vec2(texture(wool, w + e.xy).r - texture(wool, w - e.xy).r, texture(wool, w + e.yx).r - texture(wool, w - e.yx).r);
-    vec2 g1n = vec2(texture(wool, w1 + e.xy).r - texture(wool, w1 - e.xy).r, texture(wool, w1 + e.yx).r - texture(wool, w1 - e.yx).r);
-    vec2 g3 = vec2(texture(wool, w3 + e.xy).r - texture(wool, w3 - e.xy).r, texture(wool, w3 + e.yx).r - texture(wool, w3 - e.yx).r) * micro;
+    // Blue and alpha hold the slope of the height, so one look-up per scale is enough.
+    vec4 t0 = texture(wool, w, -0.6), t1 = texture(wool, w1, -0.6), t3 = micro > 0.0 ? textureLod(wool, w3, log2(max(px * 2765.0, 1.0)) - 0.5) : vec4(0.5);
+    float wide = max(1.0, px * 717.0);
+    vec2 g = (t0.ba * 2.0 - 1.0) * wide, g1n = (t1.ba * 2.0 - 1.0) * wide, g3 = (t3.ba * 2.0 - 1.0) * wide * micro;
     // The cloth is drawn in around dense sewing, with small tucks running away from the edge.
-    vec2 tx = vec2(2.2 / 160.0) * vec2(1.0, stage.x / stage.y) * stage;
-    vec2 slope = vec2(field2(P.xy + vec2(tx.x, 0.0)) - field2(P.xy - vec2(tx.x, 0.0)), field2(P.xy + vec2(0.0, tx.y)) - field2(P.xy - vec2(0.0, tx.y)));
-    float edge = 1.0 - exp(-length(slope) * 3.0);
-    vec2 dirE = slope / max(length(slope), 1e-4);
-    float lane = dot(P.xy, vec2(-dirE.y, dirE.x)) / thread;
-    float tuck = (vnoise(vec2(lane * 0.22, f.b * 2.0 + 3.0)) - 0.5) * edge;
-    float tuck2 = (vnoise(vec2(lane * 0.22 + 0.35, f.b * 2.0 + 3.0)) - 0.5) * edge;
-    vec2 pull = (dirE * edge * 0.20 + vec2(-dirE.y, dirE.x) * (tuck - tuck2) * 1.3) * held;
+    vec2 pull = vec2(0.0);
+    if (held > 0.01) {
+      vec2 tx = vec2(2.2 / 160.0) * vec2(1.0, stage.x / stage.y) * stage;
+      vec2 slope = vec2(field2(P.xy + vec2(tx.x, 0.0)) - field2(P.xy - vec2(tx.x, 0.0)), field2(P.xy + vec2(0.0, tx.y)) - field2(P.xy - vec2(0.0, tx.y)));
+      float edge = 1.0 - exp(-length(slope) * 3.0);
+      if (edge > 0.02) {
+        vec2 dirE = slope / max(length(slope), 1e-4);
+        float lane = dot(P.xy, vec2(-dirE.y, dirE.x)) / thread;
+        float tuck = vnoise(vec2(lane * 0.22, f.b * 2.0 + 3.0)) - vnoise(vec2(lane * 0.22 + 0.35, f.b * 2.0 + 3.0));
+        pull = (dirE * edge * 0.20 + vec2(-dirE.y, dirE.x) * tuck * edge * 1.3) * held;
+      }
+    }
     float flatT = clamp(f.r * 1.4, 0.0, 1.0) * was * press;    // pressed flat where thread lay
     vec2 br = texture(brush, P.xy / stage + 0.5).rg * 2.0 - 1.0;
     float rough = nap * (1.0 - 0.55 * flatT);
     vec3 N = normalize(vec3(-(g * 0.62 + g1n * 0.34 + g3 * 0.8) * rough + pull + tiltP + br * 0.5, 1.0));
     float hgt = mix(t0.r * 0.55 + t1.r * 0.45, t0.r * 0.4 + t1.r * 0.15 + t3.r * 0.45, micro);
-    float cloud = vnoise(w * 1.3) * 0.5 + vnoise(w * 3.7) * 0.3 + vnoise(w * 9.1) * 0.2 - 0.5;
+    float cloud = texture(clouds, w / 6.0).r - 0.5;
     float hole = b.w;
     vec3 own = cloth * (0.86 + (hgt - 0.46) * 2.5 * nap) * (1.0 + cloud * 0.3 * nap);
     own = mix(own, own * vec3(1.22, 1.16, 0.80), ((t0.g + t1.g) * 0.5 - 0.5) * 1.3 * nap);
@@ -259,14 +270,10 @@ void main() {
 }`;
 
 /** Depth of field. The cloth is a plane, so its blur follows from geometry and needs no depth buffer. */
-export const stitchLens = `#version 300 es
-precision highp float;
-in vec2 uv;
-out vec4 o;
-uniform sampler2D src, over;          // the lit cloth; needle and loose thread, already soft
+const stitchFocus = `
 uniform vec2 res;
 uniform vec3 eye, camR, camU, camF;
-uniform float fov, focus, aperture, vignette, turn, clear;
+uniform float fov, focus, aperture, turn;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float blurAt(vec2 at) {
   vec2 s = at * 2.0 - 1.0; s.x *= res.x / res.y;
@@ -274,21 +281,43 @@ float blurAt(vec2 at) {
   float d = -eye.z / min(rd.z, -0.05);
   return min(aperture * abs(d - focus) / d, res.y * 0.045);
 }
+/* A disc of samples. r is the blur in pixels of the full picture. */
+vec4 disc(sampler2D src, vec2 at, float r, int n) {
+  vec4 sum = texture(src, at);
+  float w = 1.0, a = h21(gl_FragCoord.xy) * 6.28 + turn;
+  for (int i = 1; i <= n; i++) {
+    float k = sqrt(float(i) / float(n));
+    a += 2.39996;
+    vec4 q = texture(src, at + vec2(cos(a), sin(a)) * k * r / res);
+    float g = 1.0 + 1.6 * smoothstep(0.55, 1.4, max(q.r, q.g));   // bright points hold their disc
+    sum += q * g; w += g;
+  }
+  return sum / w;
+}
+`;
+/** While playing, the soft parts of the picture are blurred at half size. */
+export const stitchSoft = `#version 300 es
+precision highp float;
+in vec2 uv;
+out vec4 o;
+uniform sampler2D src;
+${stitchFocus}
+void main() {
+  float r = blurAt(uv);
+  o = r > 0.7 ? disc(src, uv, r, 12) : texture(src, uv);
+}`;
+export const stitchLens = `#version 300 es
+precision highp float;
+in vec2 uv;
+out vec4 o;
+uniform sampler2D src, soft, over;    // the lit cloth; the same, blurred; needle and loose thread, already soft
+uniform float vignette, clear, quick;
+${stitchFocus}
 void main() {
   float r = blurAt(uv);
   vec4 c = texture(src, uv);
-  if (r > 0.6) {
-    float w = 1.0, a = h21(gl_FragCoord.xy) * 6.28 + turn;
-    vec4 sum = c;
-    for (int i = 1; i <= 18; i++) {
-      float k = sqrt(float(i) / 18.0);
-      a += 2.39996;
-      vec4 q = texture(src, uv + vec2(cos(a), sin(a)) * k * r / res);
-      float g = 1.0 + 1.6 * smoothstep(0.55, 1.4, max(q.r, q.g));   // bright points hold their disc
-      sum += q * g; w += g;
-    }
-    c = sum / w;
-  }
+  if (quick > 0.5) c = mix(c, texture(soft, uv), smoothstep(0.7, 1.9, r));
+  else if (r > 0.6) c = disc(src, uv, r, 18);
   vec2 v = (uv - 0.5) * vec2(res.x / max(res.x, res.y), res.y / max(res.x, res.y)) * 2.0;
   c.rgb *= 1.0 - vignette * smoothstep(0.25, 1.35, length(v)) * (1.0 - clear);
   vec4 t = texture(over, uv);
@@ -302,20 +331,44 @@ void main() {
 
 /** Needle and loose thread: ribbons that always face the lens. */
 export const stitchRibbonVert = `#version 300 es
-layout(location = 0) in vec4 pos;      // point, radius
-layout(location = 1) in vec4 way;      // direction, side -1/1
-layout(location = 2) in vec4 info;     // length so far in thread widths, slot, share along, weight
+layout(location = 0) in vec2 corner;   // points along, side -1/1
+layout(location = 1) in float copy;    // which moment inside this exposure
+uniform sampler2D ropes;               // a row per copy: position and length so far; deep rows on: slot, weight, total length
+uniform float first, deep, steel, thread;
+uniform vec4 tips[8];                  // the needle needs no rope: point and weight are enough
+uniform vec3 axis;
+uniform float reach;                   // needle length
+uniform vec2 cutEnds;                  // is this end of the thread free?
 uniform mat4 vp;
 uniform vec3 eye, camF, lamp;
 uniform float focus, aperture, resY, fov, shadow, smear;
 out vec2 q;
 out vec3 P, T, S;
-out float slot, part, soft, weight;
+out float slot, part, soft, weight, fray;
+const vec2 shape[12] = vec2[12](vec2(0.0, 0.02), vec2(0.012, 0.13), vec2(0.035, 0.27), vec2(0.065, 0.39), vec2(0.1, 0.48), vec2(0.14, 0.48), vec2(0.3, 0.5), vec2(0.6, 0.53), vec2(0.76, 0.56), vec2(0.8, 0.9), vec2(0.985, 0.9), vec2(1.0, 0.75));
 void main() {
-  vec3 p = pos.xyz;
-  float r = pos.w;
-  T = normalize(way.xyz + vec3(0.0, 0.0, 1e-5));
-  slot = info.y; part = info.z; weight = info.w;
+  vec3 p;
+  float r = thread * 0.5, run;
+  fray = 99.0;
+  if (steel > 0.5) {
+    vec2 s = shape[int(corner.x)];
+    p = tips[int(copy)].xyz + axis * reach * s.x;
+    T = axis; r = s.y * thread; slot = 0.0; part = s.x; weight = tips[int(copy)].w; run = s.x * reach;
+  } else {
+    // Catmull-Rom through the simulated points, so a coarse rope draws as a smooth thread.
+    int n = textureSize(ropes, 0).x, row = int(first + copy), i = min(int(corner.x), n - 2);
+    float u = corner.x - float(i);
+    vec4 A = texelFetch(ropes, ivec2(max(i - 1, 0), row), 0), B = texelFetch(ropes, ivec2(i, row), 0), C = texelFetch(ropes, ivec2(i + 1, row), 0), D = texelFetch(ropes, ivec2(min(i + 2, n - 1), row), 0);
+    vec3 k1 = C.xyz - A.xyz, k2 = 2.0 * A.xyz - 5.0 * B.xyz + 4.0 * C.xyz - D.xyz, k3 = 3.0 * (B.xyz - C.xyz) + D.xyz - A.xyz;
+    p = B.xyz + 0.5 * u * (k1 + u * (k2 + u * k3));
+    T = normalize(k1 + u * (2.0 * k2 + 3.0 * u * k3) + vec3(0.0, 0.0, 1e-5));
+    vec4 more = texelFetch(ropes, ivec2(i, row + int(deep)), 0);
+    run = mix(B.w, C.w, u);
+    slot = more.x; part = corner.x / float(n - 1); weight = more.y;
+    // A cut end comes untwisted: it opens into its fibres.
+    fray = min(cutEnds.x > 0.5 ? run : 1e4, cutEnds.y > 0.5 ? more.z - run : 1e4) / thread;
+    r *= 1.0 + 0.7 * (1.0 - smoothstep(0.0, 8.0, fray)) - 0.22 * (1.0 - smoothstep(6.0, 26.0, fray));
+  }
   P = p;
   float depth = max(dot(p - eye, camF), 1.0);
   float unit = depth * fov * 2.0 / resY;                              // world units per pixel here
@@ -337,14 +390,14 @@ void main() {
     weight *= r / (r + coc * 0.5);
     r += edge * 0.5;
   }
-  q = vec2(way.w, info.x);
-  gl_Position = vp * vec4(p + S * way.w * r, 1.0);
+  q = vec2(corner.y, run / thread);
+  gl_Position = vp * vec4(p + S * corner.y * r, 1.0);
 }`;
 export const stitchRibbonFrag = `#version 300 es
 precision highp float;
 in vec2 q;
 in vec3 P, T, S;
-in float slot, part, soft, weight;
+in float slot, part, soft, weight, fray;
 out vec4 o;
 uniform vec3 eye, palette[6];
 uniform float thread, steel, shadow;
@@ -353,7 +406,16 @@ vec3 yarn(float s) { int i = int(floor(s)); return mix(palette[min(i, 5)], palet
 void main() {
   if (P.z < -thread * 0.3) discard;
   float e = 1.0 - smoothstep(1.0 - soft * 1.0, 1.0, abs(q.x));
-  float w = e * weight;
+  float w = e * weight, open = 1.0 - smoothstep(0.0, 8.0, fray);
+  if (open > 0.0) {
+    float hair = 0.0;
+    for (int i = 0; i < 6; i++) {
+      float k = float(i), at = (k - 2.5) * 0.36 + sin(fray * 0.7 + k * 2.4) * 0.09, end = fract(k * 0.618 + 0.2) * 3.4;
+      float thick = mix(0.34, 0.075, open) + soft * 0.25;
+      hair = max(hair, (1.0 - smoothstep(thick * 0.55, thick, abs(q.x - at))) * smoothstep(end, end + 1.2, fray) * 0.2 / max(0.2, soft * 0.3));
+    }
+    w *= mix(1.0, hair, smoothstep(0.0, 0.35, open));
+  }
   if (shadow > 0.5) { o = vec4(w); return; }
   float x = clamp(q.x, -0.98, 0.98);
   vec3 V = normalize(eye - P), t = normalize(T), s = normalize(S), U = normalize(cross(s, t));

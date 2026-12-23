@@ -44,8 +44,10 @@ export function numberRow(session: Source, key: string, p: NumParam): Control {
   let y0 = 0;
   let raw = 0; // unrounded value under the finger
   let moved = false;
+  let onMark = false; // a tap on the reset mark; a drag that starts on it is still a drag
   el.addEventListener('pointerdown', (e) => {
     if (e.button || id >= 0 || e.target === field) return;
+    onMark = !!(e.target as Element).closest('.mark');
     id = e.pointerId;
     [x, y0, raw, moved] = [e.clientX, e.clientY, value, false];
     el.setPointerCapture(id);
@@ -55,7 +57,7 @@ export function numberRow(session: Source, key: string, p: NumParam): Control {
     if (e.pointerId !== id) return;
     const dx = e.clientX - x;
     if (!moved && Math.abs(dx) < 4) return;
-    if (!moved) { moved = true; x = e.clientX; return; }
+    if (!moved) { moved = true; x = e.clientX; session.begin?.(); return; }
     x = e.clientX;
     const away = Math.max(0, Math.abs(e.clientY - y0) - 36);
     const fine = (e.shiftKey ? 0.1 : 1) / (1 + away / 28);
@@ -69,6 +71,8 @@ export function numberRow(session: Source, key: string, p: NumParam): Control {
     if (e.pointerId !== id) return;
     id = -1;
     el.classList.remove('on', 'fine');
+    if (moved) session.commit?.();
+    else if (onMark) session.setOption(key, base);
     if (e.type !== 'pointerup' || moved) return;
     const r = figure.getBoundingClientRect();
     if (e.clientX > r.left - 6) edit();

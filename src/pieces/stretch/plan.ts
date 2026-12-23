@@ -1,27 +1,30 @@
 import { graphemes, hash, type Key, type Score } from '../../core';
 
-/** The poster as numbers: which cells exist, how big they want to be after every hit, and when the hits fall. */
+/** The choreography as data: which cells exist, how big they want to be after every hit, and when the hits fall. */
 export interface StretchPlan {
   /** Characters, row by row. An empty string is a blank cell. */
   rows: string[][];
   /** Index of each row's first cell. */
   first: number[];
   cells: string[];
-  /** Cell widths after 0, 1, 2… moves of the upright seams (one number per cell, relative within its row). */
-  cols: number[][];
-  /** Row heights after 0, 1, 2… moves of the level seams. */
-  bands: number[][];
-  /** The cell that carries the second colour after 0, 1, 2… hits. */
-  stars: number[];
-  /** When each of those moves lands, in beats. */
-  colBeats: number[];
-  bandBeats: number[];
-  starBeats: number[];
-  /** Beat of the final lock-up. */
+  /** What the grid wants after 0, 1, 2… hits. 0 = not opened yet. */
+  states: StretchState[];
+  /** When each hit lands, in beats. */
+  beats: number[];
+  /** The hit everything slams into place with. Only the aftershock comes later. */
   lock: number;
-  /** The widest cell of each row and the tallest row in the lock-up: they keep creeping while it holds. */
-  wide: number[];
-  tall: number;
+  /** Where the poster creeps to while it holds. */
+  drift: StretchState;
+}
+export interface StretchState {
+  /** One number per cell, relative within its row. */
+  cols: number[];
+  /** One number per row. */
+  bands: number[];
+  /** The cell that owns the second colour. */
+  star: number;
+  /** To be read at leisure: no extreme proportions. */
+  calm?: boolean;
 }
 interface StretchPlanSpec { text: string; perRow: number; contrast: number; seed: number }
 
@@ -40,6 +43,8 @@ function stretchRows(text: string, perRow: number): string[][] {
       out.push(line.slice(at, at + size));
       at += size;
     }
+    // A closing mark never starts a row.
+    for (let k = 1; k < out.length; k++) while (out[k].length > 1 && /^[、。，．・：；？！）」』!,.:;?)%]$/.test(out[k][0])) out[k - 1].push(out[k].shift()!);
     return out;
   };
   if (!lines.length) return [['', '']];
@@ -57,95 +62,115 @@ export function planStretch({ text, perRow, contrast, seed }: StretchPlanSpec): 
   const R = rows.length;
   const cells = rows.flat();
   const first = rows.map((_, r) => rows.slice(0, r).reduce((n, row) => n + row.length, 0));
-  const swell = 1 + contrast * 10; // the cell on stage against its neighbours
-  const lift = 1 + contrast * 7; // the row on stage against the others
+  const swell = 1 + contrast * 7; // the cell on stage against its neighbours
+  const lift = 1 + contrast * 4; // the row on stage against the others
 
   const star = rows.map(() => 0); // the widest cell of each row
   const open = rows.map(() => 1); // how many cells of each row have opened
   let band = 0; // the tallest row
   let seen = 1; // rows opened
-  const colsNow = () => rows.flatMap((row, r) => row.map((_, i) => (i >= open[r] ? 0 : i === star[r] ? swell : 1)));
-  const bandsNow = () => rows.map((_, r) => (r >= seen ? 0 : r === band ? lift : 1));
-
-  const cols = [colsNow()], bands = [bandsNow()], stars = [0];
-  const colBeats: number[] = [], bandBeats: number[] = [], starBeats: number[] = [];
-  const hit = (beat: number, what: 'cols' | 'bands' | 'both') => {
-    if (what !== 'bands') { cols.push(colsNow()); colBeats.push(beat); }
-    if (what !== 'cols') { bands.push(bandsNow()); bandBeats.push(beat); }
-    const next = first[band] + star[band];
-    if (next !== stars[stars.length - 1]) { stars.push(next); starBeats.push(beat); }
-  };
-
-  // Act one: every cell is opened from nothing by its own hit and takes the stage.
-  let at = START;
-  rows.forEach((row, r) => {
-    const quick = R > 4;
-    const groups = Math.min(row.length, quick ? 4 : 8);
-    const phrase = quick ? row.map((_, k) => (k * 0.5) / groups) : groups === 5 ? [0, 0.25, 0.5, 0.75, 1.5] : groups > 3 ? row.map((_, k) => k * 0.25) : [0, 0.5, 1.5];
-    for (let k = 0; k < groups; k++) {
-      open[r] = Math.ceil((row.length * (k + 1)) / groups);
-      star[r] = open[r] - 1;
-      if (r > 0 && k === 0) { band = r; seen = r + 1; cols[cols.length - 1] = colsNow(); hit(at, 'bands'); } else if (k > 0) hit(at + phrase[k], 'cols');
-    }
-    at += quick ? 0.5 : groups === 1 ? 1.5 : 2;
+  const now = (): StretchState => ({
+    cols: rows.flatMap((row, r) => row.map((_, i) => (i >= open[r] ? 0 : i === star[r] ? swell : 1))),
+    bands: rows.map((_, r) => (r >= seen ? 0 : r === band ? lift : 1)),
+    star: first[band] + star[band],
   });
-  // Act two: the seams of all rows, then the rows, then both; a stop; and everything slams into place.
-  at = Math.ceil(at - (rows[R - 1].length < 3 ? 1 : 0));
-  rows.forEach((row, r) => { star[r] = r % 2 ? 0 : row.length - 1; });
-  if (star[band] === stars[stars.length - 1] - first[band]) star[band] = rows[band].length - 1 - star[band];
-  hit(at, 'cols');
-  if (R > 1) { band = (band + 1) % R; hit(at + 0.5, 'bands'); }
-  rows.forEach((row, r) => { star[r] = (star[r] + 1) % row.length; });
-  if (R > 2) band = (band + 1) % R;
-  hit(at + 1.5, R > 2 ? 'both' : 'cols');
-  const lock = at + 3;
+  const states = [now()];
+  const beats: number[] = [];
+  const hit = (beat: number, s = now()) => { states.push(s); beats.push(beat); };
 
-  // The lock-up: long rows lie flat, one row stands tall, one cell in each row runs wide.
+  // Act one: every hit pushes a new character, or the rest of a row, in from outside.
+  let at = START;
+  const busy = R > 3;
+  const pace = R * 2 > 7 ? 0.5 : cells.length > 4 ? 0.75 : 1;
+  rows.forEach((row, r) => {
+    if (r > 0) {
+      band = r;
+      seen = r + 1;
+      if (busy) open[r] = row.length;
+      states[states.length - 1].cols = now().cols; // it is still shut: let it open with the right cells
+      hit((at += pace));
+    }
+    if (row.length > 1 && !(busy && r > 0)) {
+      open[r] = row.length;
+      star[r] = row.length - 1;
+      hit((at += pace));
+    }
+  });
+  // Act two: the weight jumps to the other end of every row, then to another row. A rest. The slam.
+  at = Math.ceil(at) + 1;
+  rows.forEach((row, r) => { star[r] = r === band ? 0 : row.length - 1; });
+  if (rows[band].length > 1 || R > 1) hit(at);
+  if (R > 1) {
+    band = (band + 1) % R;
+    star[band] = Math.min(rows[band].length - 1, 1);
+    hit(at + 1);
+  }
+  const slam = at + 2.5;
+
+  // The lock-up: one row stands tall, one cell in each row runs wide.
   const long = Math.max(...rows.map((r) => r.length));
   const even = rows.every((r) => r.length === long);
   const tall = even ? seed % R : rows.reduce((best, r, k) => (r.length < rows[best].length || (r.length === rows[best].length && hash(seed, k, 5) > hash(seed, best, 5)) ? k : best), 0);
   const wide = rows.map((r, k) => (k + seed) % r.length);
-  const slim = /^[iIjl1.,:;!|'’、。，．・：；！]$/;
-  cols.push(rows.flatMap((row, r) => row.map((ch, i) => (ch === '' ? 0.5 : (i === wide[r] ? 1 + contrast * 2.4 : 1 + contrast * 0.6 * hash(seed, r, i)) * (slim.test(ch) ? 0.6 : 1)))));
-  bands.push(rows.map((row, r) => (r === tall ? 1 + contrast * 1.1 : (1 + contrast * 0.4 * hash(seed, r, 9)) * (!even && row.length === long ? 1 - contrast * 0.55 : 1))));
-  colBeats.push(lock);
-  bandBeats.push(lock);
-  stars.push(first[tall] + wide[tall]);
-  starBeats.push(lock);
-  return { rows, first, cells, cols, bands, stars, colBeats, bandBeats, starBeats, lock, wide, tall };
+  const settle = (more: number, rise: number, calm = true): StretchState => ({
+    cols: rows.flatMap((row, r) => row.map((ch, i) => (ch === '' ? 0.6 : i === wide[r] ? 1 + contrast * 2.4 * more : 1 + contrast * 0.3 * hash(seed, r, i)))),
+    bands: rows.map((_, r) => (r === tall ? 1 + contrast * 1.3 * rise : 1 + contrast * 0.2 * hash(seed, r, 9))),
+    star: first[tall] + wide[tall],
+    calm,
+  });
+  hit(slam, settle(1.8, 2, false)); // too far
+  const lock = beats.length - 1;
+  hit(slam + 1, settle(0.8, 0.7)); // the aftershock: it recoils into the pose that stays
+  return { rows, first, cells, states, beats, lock, drift: settle(1.3, 1.05, false) };
 }
 
-export function scoreStretch(p: StretchPlan, bpm: number, swing: number): Score {
+/** Longest time any seam lags behind the first one, in steps. */
+export const STRETCH_LAGS = 4;
+
+export function scoreStretch(p: StretchPlan, bpm: number, swing: number, bounce: number): Score {
   const beat = 60 / bpm;
   // Swing leans on every half beat; quarters move along with it.
   const time = (b: number) => {
     const whole = Math.floor(b), f = b - whole, mid = 0.5 + swing / 6;
     return (whole + (f < 0.5 ? f * 2 * mid : mid + (f - 0.5) * 2 * (1 - mid))) * beat;
   };
-  /** A staircase: each move sets off just before its beat and lands on it. */
-  const steps = (beats: number[]): Key[] => {
-    const keys: Key[] = [];
-    beats.forEach((b, k) => {
-      const t = time(b), from = Math.max(t - 0.1, k ? time(beats[k - 1]) + 0.005 : 0);
-      keys.push({ t: from, v: k, e: [0.7, -0.35, 0.8, 0.5] }, { t, v: k + 1, e: 'hold' });
-    });
-    if (!keys.length) keys.push({ t: 0, v: 0 });
-    return keys;
-  };
   const go = time(START);
-  const slam = time(p.lock);
-  const hold = slam + Math.max(1.9, beat * 4);
+  const over = 0.03 + bounce * 0.12;
+  const each = 0.04;
+  // Every hit: pull back, travel, pass the mark on the beat, come home.
+  const push: Key[] = [{ t: 0, v: 0, e: 'hold' }];
+  const count: Key[] = [{ t: 0, v: 0, e: 'hold' }];
+  const field: Key[] = [{ t: 0, v: 0, e: 'hold' }];
+  p.beats.forEach((b, k) => {
+    const t = time(b);
+    const room = t - (k ? time(p.beats[k - 1]) : go);
+    const s = Math.min(1, room / (0.3 + 0.17 + each * 2)); // at a very quick pace everything gets shorter
+    const last = k === p.beats.length - 1;
+    const small = last ? 0.6 : 1;
+    if (k) count.push({ t: t - 0.3 * s, v: k, e: 'hold' });
+    push.push(
+      { t: t - 0.3 * s, v: 0, e: [0.3, 0, 0.6, 1] },
+      { t: t - 0.22 * s, v: -0.09 * small, e: [0.5, 0, 0.5, 1] },
+      { t, v: 1 + over, e: [0.45, 0, 0.5, 1] },
+      { t: t + 0.17 * s, v: 1, e: 'hold' },
+    );
+    if (p.states[k + 1].star !== p.states[k].star) field.push({ t: t - 0.07 * s, v: k + 1, e: 'hold' });
+  });
+  const slam = time(p.beats[p.lock]);
+  const after = time(p.beats[p.beats.length - 1]);
+  const hold = after + Math.max(1.9, beat * 3.5);
+  const shut = hold + 0.62;
   return {
     tracks: {
-      wide: { label: '線長', keys: [{ t: 0, v: 1, e: [0.8, -0.12, 0.7, 1] }, { t: go * 0.66, v: 0.04, e: [0.5, 0, 0.6, 0.4] }, { t: go - 0.05, v: 0.03, e: [0.5, 0, 0.3, 1] }, { t: go + 0.07, v: 1 }] },
-      tall: { label: '開口高', keys: [{ t: go - 0.03, v: 0, e: [0.5, 0, 0.6, 0.7] }, { t: go + 0.08, v: 1, e: [0.2, 0.7, 0.6, 1] }, { t: go + 0.15, v: 0.93, e: [0.4, 0, 0.5, 1] }, { t: go + 0.26, v: 1, e: 'hold' }, { t: hold, v: 1, e: [0.7, -0.05, 0.85, 0.5] }, { t: hold + beat * 0.5, v: 0.24, e: [0.15, 0.8, 0.3, 1] }, { t: hold + beat * 0.75, v: 0.3, e: [0.7, 0, 0.9, 0.5] }, { t: hold + beat * 1.5, v: 0 }] },
-      cols: { label: '直縫', unit: '拍', keys: steps(p.colBeats) },
-      bands: { label: '橫縫', unit: '拍', keys: steps(p.bandBeats) },
-      field: { label: '色塊', unit: '格', keys: steps(p.starBeats) },
-      drift: { label: '呼吸', keys: [{ t: slam + 0.3, v: 0, e: 'linear' }, { t: hold + beat, v: 1 }] },
+      wide: { label: '線長', keys: [{ t: 0, v: 1, e: [0.75, 0, 0.6, 1] }, { t: go - 0.24, v: 0.05, e: [0.4, 0, 0.6, 1] }, { t: go - 0.16, v: 0.03, e: [0.6, 0, 0.3, 1] }, { t: go + 0.04, v: 1 }] },
+      tall: { label: '開口高', keys: [{ t: go - 0.13, v: 0, e: [0.6, 0, 0.35, 1] }, { t: go + 0.08, v: 1 + over * 0.6, e: [0.4, 0, 0.5, 1] }, { t: go + 0.22, v: 1, e: 'hold' }, { t: hold, v: 1, e: [0.4, 0, 0.5, 1] }, { t: hold + 0.1, v: 1.02, e: [0.7, 0, 0.7, 0.9] }, { t: hold + 0.32, v: 0.2, e: [0.2, 0.6, 0.4, 1] }, { t: hold + 0.42, v: 0.25, e: [0.6, 0, 0.8, 0.6] }, { t: shut, v: 0 }] },
+      count: { label: '第幾下', unit: '下', each, count: STRETCH_LAGS, keys: count },
+      push: { label: '推擠', each, count: STRETCH_LAGS, keys: push },
+      field: { label: '色塊', unit: '下', keys: field },
+      drift: { label: '呼吸', keys: [{ t: after + 0.1, v: 0, e: [0.3, 0, 0.5, 1] }, { t: hold + 0.1, v: 0.65 }] },
     },
-    marks: [{ t: go, label: '打開' }, { t: time(p.colBeats[p.colBeats.length - 2] ?? p.lock), label: '急停' }, { t: slam, label: '定版' }, { t: hold + beat * 0.5, label: '壓扁' }],
+    marks: [{ t: go, label: '打開' }, { t: slam, label: '定版' }, { t: after, label: '餘震' }, { t: hold + 0.32, label: '壓扁' }],
     hold,
-    end: hold + beat * 1.5 + 0.12,
+    end: shut + 0.1,
   };
 }

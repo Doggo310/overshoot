@@ -1,9 +1,9 @@
 import type { Ease, ScoreEdit } from '../../../src/core';
 import type { Session } from '../session';
-import { publish } from './fonts';
+import { googleFonts, publish, type Used } from './fonts';
 
 /** Writes the call that reproduces what is on the stage. Only what differs from the piece's defaults. */
-export type Style = 'js' | 'react';
+export type Style = 'js' | 'react' | 'html';
 
 const num = (n: number) => String(Number(n.toFixed(4)));
 const str = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
@@ -41,37 +41,71 @@ function score(e: ScoreEdit, pad: string): string {
 }
 
 /** Everything in force that the library would not do by itself, so the paste looks like the stage. */
-export function difference(session: Session): { options: [string, unknown][]; edit?: ScoreEdit; fonts: string[] } {
+export function difference(session: Session): { options: [string, unknown][]; edit?: ScoreEdit; fonts: Used[] } {
   const { def } = session.entry.create;
   const shipped: Record<string, unknown> = { speed: 1, exit: false, loop: false, rest: 0.6, trigger: 'visible', seed: 1 };
   for (const [k, p] of Object.entries(def.params as Record<string, { default: unknown }>)) shipped[k] = p.default;
-  const fonts = new Set<string>();
+  const fonts: Used[] = [];
   const options: [string, unknown][] = [];
   for (const [k, d] of Object.entries(shipped)) {
     let v = session.value(k);
-    if (typeof v === 'string' && v.includes('"OS ')) {
+    if (def.params[k]?.kind === 'font' && typeof v === 'string') {
       const p = publish(v);
       v = p.font;
-      p.from.forEach((f) => fonts.add(f));
+      fonts.push(...p.from);
     }
     if (v !== undefined && JSON.stringify(v) !== JSON.stringify(d)) options.push([k, v]);
   }
   // The piece's own parameters first, playback last.
   const late = ['speed', 'exit', 'loop', 'rest', 'trigger', 'seed'];
   options.sort((a, b) => late.indexOf(a[0]) - late.indexOf(b[0]));
-  return { options, edit: session.edit(), fonts: [...fonts] };
+  return { options, edit: session.edit(), fonts };
 }
 
+/** What a second file needs to know to look the same: the stylesheet with the fonts in use. */
+export const fontLink = (session: Session) => googleFonts(difference(session).fonts);
+
 export function callCode(session: Session, style: Style): string {
-  const { id } = session.entry;
+  const { id, name } = session.entry;
   const { options, edit, fonts } = difference(session);
-  const note = fonts.length ? `// 字體：Google Fonts 的 ${fonts.join('、')}\n` : '';
-  if (style === 'js') {
-    const body = options.map(([k, v]) => `  ${ident(k)}: ${literal(v)},`);
-    if (edit) body.push(`  score: ${score(edit, '  ')},`);
-    const args = body.length ? `, {\n${body.join('\n')}\n}` : '';
-    return `${note}import { ${id} } from './overshoot/${id}.js';\n\nconst piece = ${id}('#stage'${args});\n`;
+  const list = (pad: string) => {
+    const body = options.map(([k, v]) => `${pad}  ${ident(k)}: ${literal(v)},`);
+    if (edit) body.push(`${pad}  score: ${score(edit, `${pad}  `)},`);
+    return body.length ? `, {\n${body.join('\n')}\n${pad}}` : '';
+  };
+  if (style === 'html') {
+    const href = googleFonts(fonts);
+    const text = Object.entries(session.entry.create.def.params as Record<string, { kind: string }>).find(([, p]) => p.kind === 'text')?.[0];
+    const title = String((text && session.value(text)) || name).split('\n')[0].replace(/[<>&]/g, '');
+    return `<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+${href ? `<link rel="stylesheet" href="${href.replaceAll('&', '&amp;')}">\n` : ''}<style>
+  body { margin: 0; }
+  #stage { height: 480px; }
+</style>
+</head>
+<body>
+
+<div id="stage"></div>
+
+<!-- 要經過本機伺服器開啟（例如 npx serve），直接點兩下檔案不會動 -->
+<script type="module">
+  import { ${id} } from './overshoot/${id}.js';
+
+  ${id}('#stage'${list('  ')});
+</script>
+
+</body>
+</html>
+`;
   }
+  const names = [...new Set(fonts.map((f) => `${f.family} ${f.weight}`))];
+  const note = names.length ? `// 字體：Google Fonts 的 ${names.join('、')}\n` : '';
+  if (style === 'js') return `${note}import { ${id} } from './overshoot/${id}.js';\n\nconst piece = ${id}('#stage'${list('')});\n`;
   const props = options.map(([k, v]) => {
     if (v === true) return `      ${k}`;
     if (typeof v === 'string' && !/["\\\n{}<>&]/.test(v)) return `      ${k}="${v}"`;

@@ -1,4 +1,4 @@
-import { clamp, hash, noise1, rgba, smooth, stream } from '../../core';
+import { clamp, hash, noise1, smooth, stream } from '../../core';
 
 /** One pull of the pencil, sampled along its path. */
 export interface RedlineStroke {
@@ -177,33 +177,50 @@ export function redlineTooth(): { data: Float32Array; size: number } {
   return { data: redlineToothMap, size: N };
 }
 
+/** Where wax sticks at each amount of pressure (white), and where it piles up (black): the same for every colour. */
+let redlineMoulds: { lit: HTMLCanvasElement; deep: HTMLCanvasElement }[] | null = null;
+function redlineMould() {
+  if (redlineMoulds) return redlineMoulds;
+  const { data, size } = redlineTooth();
+  const picture = (tone: number, alpha: (height: number) => number) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    const img = ctx.createImageData(size, size);
+    const px = new Uint32Array(img.data.buffer);
+    for (let i = 0; i < px.length; i++) px[i] = (Math.round(255 * alpha(data[i])) << 24) | tone;
+    ctx.putImageData(img, 0, 0);
+    return c;
+  };
+  redlineMoulds = Array.from({ length: REDLINE_LEVELS }, (_, l) => {
+    const cover = 0.1 + (0.88 * l) / (REDLINE_LEVELS - 1);
+    return {
+      lit: picture(0xffffff, (h) => 0.94 * clamp((cover - h) / 0.2 + 0.5)), // 1 on the peaks, 0 in the valleys
+      deep: picture(0, (h) => 0.12 * clamp((cover - h) * 1.4)), // a little darker and glossier
+    };
+  });
+  return redlineMoulds;
+}
+
 /** A coloured pencil: one tooth texture per amount of pressure, fixed to the paper. */
 export class RedlineWax {
   readonly color: string;
-  private tiles: HTMLCanvasElement[] = [];
+  private tiles: HTMLCanvasElement[];
   private fills = new WeakMap<CanvasRenderingContext2D, CanvasPattern[]>();
   constructor(color: string) {
     this.color = color;
-    const { data, size } = redlineTooth();
-    const [r, g, b] = rgba(color).map((v) => Math.round(v * 255));
-    for (let l = 0; l < REDLINE_LEVELS; l++) {
-      const cover = 0.1 + (0.88 * l) / (REDLINE_LEVELS - 1);
+    this.tiles = redlineMould().map(({ lit, deep }) => {
       const c = document.createElement('canvas');
-      c.width = c.height = size;
+      c.width = c.height = lit.width;
       const ctx = c.getContext('2d', { willReadFrequently: true })!; // kept in main memory: used by CPU and GPU canvases
-      const img = ctx.createImageData(size, size);
-      for (let i = 0; i < data.length; i++) {
-        const lit = clamp((cover - data[i]) / 0.2 + 0.5); // 1 on the peaks, 0 in the valleys
-        // Where wax piles up it is a little darker and glossier.
-        const deep = 1 - 0.12 * clamp((cover - data[i]) * 1.4);
-        img.data[i * 4] = r * deep;
-        img.data[i * 4 + 1] = g * deep;
-        img.data[i * 4 + 2] = b * deep;
-        img.data[i * 4 + 3] = 255 * lit * 0.94;
-      }
-      ctx.putImageData(img, 0, 0);
-      this.tiles.push(c);
-    }
+      ctx.drawImage(lit, 0, 0);
+      ctx.globalCompositeOperation = 'source-in';
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.drawImage(deep, 0, 0);
+      return c;
+    });
   }
   /** Tooth size in px per texel; the pattern stays put on the paper whatever the stroke does. */
   patterns(ctx: CanvasRenderingContext2D, grain: number): CanvasPattern[] {

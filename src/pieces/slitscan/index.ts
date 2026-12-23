@@ -1,5 +1,5 @@
 import {
-  GL, InputTrack, Sim, at, color, curves, define, distanceField, fitText, font, fontAt, glslKit, linear, num, pick, quadVert, text,
+  GL, InputTrack, Sim, at, color, curves, define, distanceField, font, fontAt, glslKit, graphemes, isCjk, layoutText, linear, measurer, num, pick, quadVert, text,
   type CommonOptions, type Host, type Renderer, type Score, type Tex, type Values,
 } from '../../core';
 
@@ -9,22 +9,24 @@ import {
  * Every pixel ray-casts the same solid object, but at its own moment: t minus the delay its place on
  * the screen is given by a time map. Nothing is bent. The ribbons are what a turning object looks like
  * when the top of the picture is newer than the bottom, and they vanish by themselves once it rests.
+ * The ground belongs to the side that faces you, so it changes in bands while the block goes round.
  * There is no frame history, so any moment can be asked for in any order.
  */
 const params = {
-  front: text('過去', '正面的字', { max: 30, hint: '先出現的一面' }),
-  back: text('現在', '背面的字', { max: 30, hint: '甩過去之後留下的一面，留空時兩面相同' }),
-  font: font('900 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
-  ground: color('#1733d6', '底色', { clear: true, hint: '可設為透明' }),
-  ink: color('#f3ead9', '字色'),
-  edge: color('#ff4a1c', '側面', { hint: '字的厚度，只在轉動時露出' }),
+  front: text('過去', '正面的字', { max: 30, multiline: true, hint: '先出現的一面，可以自己換行' }),
+  back: text('現在', '背面的字', { max: 30, multiline: true, hint: '甩過去之後留下的一面，留空時兩面相同' }),
+  font: font('900 "Noto Serif TC", "Songti TC", "PMingLiU", serif'),
+  ground: color('#1f3fd1', '正面底色', { clear: true, hint: '可設為透明' }),
+  reverse: color('#ff5a2b', '背面底色', { clear: true, hint: '轉到背面時換成這個顏色；和正面相同就是單色' }),
+  ink: color('#f6eedd', '字色'),
+  edge: color('#10142b', '側面', { hint: '字的厚度，只在轉動時露出' }),
   lag: num(0.7, '時間差', { min: 0, max: 1.6, step: 0.05, unit: '秒', hint: '畫面最早與最晚處相差的時間，0 = 剛體' }),
   map: pick('fall', '時間分布', { fall: '由上而下', core: '中央向外', slant: '斜向', ring: '放射', weave: '交錯橫帶' }, { hint: '哪裡先、哪裡後' }),
   steps: num(0, '分段', { min: 0, max: 40, step: 1, unit: '段', hint: '把時間切成整段，0 = 連續' }),
   depth: num(0.34, '厚度', { min: 0, max: 0.6, step: 0.01 }),
   size: num(1, '字級', { min: 0.5, max: 1.5, unit: '×', hint: '1 = 剛好填滿畫面，超過會出血' }),
   lens: num(0.5, '透視', { min: 0, max: 1, hint: '越高越像貼近的廣角' }),
-  shutter: num(20, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0 = 關閉' }),
+  shutter: num(0, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0 = 邊緣俐落' }),
 };
 type Options = Values<typeof params> & CommonOptions;
 
@@ -36,29 +38,29 @@ const PAST = 256; // steps of pointer history a pixel can look back on
 const TICK = 1 / 120;
 const SIDE = 1024; // longest side of the lettering's distance field
 
-function score({ lag }: Options): Score {
+function score({ lag, map }: Options): Score {
   const a = 1.65; // the leading row reads the front word
   const go = a + lag + 0.7; // every row has arrived and has been read
   const b = go + 2.05;
   const hold = b + lag + 1.35;
-  const out = 1;
+  const out = 1.25;
   return {
     tracks: {
       turn: {
         label: '轉身', unit: '°',
-        keys: [{ t: 0, v: -360, e: [0.5, 0.1, 0.3, 1] }, { t: 1.25, v: 14, e: curves.swing }, { t: a, v: 0, e: 'linear' }, { t: go, v: -5, e: [0.45, 0, 0.55, 1] },
-          { t: go + 0.6, v: -38, e: [0.46, 0, 0.42, 1] }, { t: go + 1.7, v: 558, e: curves.swing }, { t: b, v: 540, e: 'linear' }, { t: hold + out, v: 548 }],
+        keys: [{ t: 0, v: -360, e: [0.5, 0.1, 0.3, 1] }, { t: 1.25, v: 14, e: curves.swing }, { t: a, v: 4, e: 'linear' }, { t: go, v: -4, e: [0.45, 0, 0.55, 1] },
+          { t: go + 0.6, v: -38, e: [0.46, 0, 0.42, 1] }, { t: go + 1.7, v: 556, e: curves.swing }, { t: b, v: 544, e: 'linear' }, { t: hold, v: 536, e: [0.5, 0, 0.4, 1] }, { t: hold + 1.05, v: 720 }],
       },
-      roll: { label: '傾斜', unit: '°', keys: [{ t: 0.1, v: 22, e: curves.settle }, { t: a - 0.1, v: 0 }, { t: go + 0.1, v: 0, e: curves.swing }, { t: go + 0.66, v: -8, e: curves.swing }, { t: go + 1.2, v: 12, e: curves.swing }, { t: b, v: 0 }] },
+      roll: { label: '傾斜', unit: '°', keys: [{ t: 0.1, v: 22, e: curves.settle }, { t: a - 0.1, v: 0 }, { t: go + 0.1, v: 0, e: curves.swing }, { t: go + 0.66, v: -8, e: curves.swing }, { t: go + 1.2, v: 12, e: curves.swing }, { t: b, v: 0 }, { t: hold, v: 0, e: curves.swing }, { t: hold + 0.6, v: -7, e: curves.swing }, { t: hold + out, v: 0 }] },
       nod: { label: '俯仰', unit: '°', keys: [{ t: go, v: 0, e: curves.swing }, { t: go + 0.6, v: 12, e: curves.swing }, { t: go + 1.2, v: -16, e: curves.settle }, { t: b, v: 0 }] },
       scale: { label: '大小', unit: '×', keys: [{ t: 0, v: 1.3, e: curves.settle }, { t: a, v: 1 }, { t: go + 0.1, v: 1, e: curves.swing }, { t: go + 0.65, v: 0.92, e: curves.swing }, { t: go + 1.2, v: 1.5, e: curves.swing }, { t: b, v: 0.985, e: 'linear' }, { t: hold, v: 1.01 }] },
       lift: { label: '升降', keys: [{ t: 0.1, v: -0.9, e: [0.4, 0, 0.35, 1] }, { t: 1.15, v: 0.1, e: curves.swing }, { t: a, v: 0 }, { t: go, v: 0, e: curves.swing }, { t: go + 0.7, v: -0.3, e: [0.5, 0, 0.5, 1] }, { t: go + 1.65, v: 0.34, e: [0.5, 0, 0.4, 1] }, { t: b, v: 0 }] },
       slide: { label: '橫移', keys: [{ t: go + 0.1, v: 0, e: curves.swing }, { t: go + 0.66, v: -0.06, e: curves.swing }, { t: go + 1.2, v: 0.1, e: curves.swing }, { t: b, v: 0 }] },
-      dive: { label: '鑽進筆畫', keys: [{ t: 0, v: 1, e: [0.3, 0, 0.2, 1] }, { t: 1.1, v: 0 }, { t: hold, v: 0, e: [0.72, 0, 0.6, 1] }, { t: hold + out, v: 1 }] },
+      dive: { label: '鑽進筆畫', keys: [{ t: 0, v: 0.91, e: [0.12, 0.3, 0.2, 1] }, { t: 1.1, v: 0 }, { t: hold + 0.3, v: 0, e: [0.62, 0, 0.8, 0.72] }, { t: hold + out, v: 1 }] },
     },
-    marks: [{ t: a, label: '正面' }, { t: a + lag, label: '末列到位' }, { t: go + 1.05, label: '甩動' }, { t: b, label: '背面' }, { t: b + lag, label: '末列到位' }],
+    marks: [{ t: a, label: '正面' }, { t: a + lag, label: '末列到位' }, { t: go + 1.05, label: '甩動' }, { t: b, label: '背面' }, { t: b + lag, label: '末列到位' }, { t: hold + 0.5, label: '翻回正面' }],
     hold,
-    end: hold + out + lag,
+    end: hold + out - 0.04 + lag * (map === 'core' ? 0.62 : 1), // that map never uses the whole delay
   };
 }
 
@@ -72,7 +74,7 @@ uniform sampler2D past;     // yaw and nod added by the pointer, newest first
 uniform vec2 res, extent;
 uniform float now, rate, newest, live, lag, steps, open, thick, cam, size, samples, settle;
 uniform int map, steady;   // steady: march steps
-uniform vec4 ground, ink, edge;
+uniform vec4 ground, reverse, ink, edge;
 uniform vec3 aimA, aimB;    // the roomiest spot in each word's strokes, and how far to zoom to fill the frame with it
 ${glslKit}
 const float RAD = 0.017453292;
@@ -115,23 +117,25 @@ vec4 look(vec2 p, float t) {
   p = (p - vec2(b.x * res.x / res.y, b.y) * (1.0 - clamp(b.z, 0.0, 1.0))) / (a.w * size);
   // Diving scales the picture about a spot that lies inside a stroke, wherever that spot is right now.
   vec3 aim = mix(aimB, aimA, smoothstep(-0.35, 0.35, cy));
-  vec3 spot = R * vec3(aim.xy, thick * clamp(cy * 4.0, -1.0, 1.0));
+  float deep = max(thick * (1.0 - smoothstep(0.1, 0.8, b.z)), 0.002); // no side wall may stand in the way at the end
+  vec3 spot = R * vec3(aim.xy, deep * clamp(cy * 4.0, -1.0, 1.0));
   float zoom = exp(-b.z * aim.z);
-  p = p * zoom + spot.xy * (cam - thick) / (cam - spot.z) * (1.0 - zoom);
+  p = p * zoom + spot.xy * (cam - deep) / (cam - spot.z) * (1.0 - zoom);
   float px = 2.0 / res.y / (a.w * size) * zoom;
 
-  vec3 ro = vec3(0, 0, cam) * R, rd = vec3(p, thick - cam) * R;
+  vec3 ro = vec3(0, 0, cam) * R, rd = vec3(p, deep - cam) * R;
+  vec4 field = ro.z >= 0.0 ? ground : reverse;
   rd += vec3(1e-6);
-  vec3 box = vec3(extent, thick), k = 1.0 / rd, m = -ro * k, w = abs(k) * box;
+  vec3 box = vec3(extent, deep), k = 1.0 / rd, m = -ro * k, w = abs(k) * box;
   vec3 e0 = m - w, e1 = m + w;
   float t0 = max(max(e0.x, e0.y), e0.z), t1 = min(min(e1.x, e1.y), e1.z);
-  if (t0 >= t1) return ground;
+  if (t0 >= t1) return field;
   vec3 q = ro + rd * t0;
   float side = q.z >= 0.0 ? 1.0 : -1.0;
   // A sheet of ground colour lies between the two words, so neither shows through the other.
   // It has no edge, or slivers of the far word would peek out beside the near one.
   if (m.z > t0) t1 = min(t1, m.z);
-  else if (m.z > 0.0) return ground;
+  else if (m.z > 0.0) return field;
 
   float d = word(q.xy, side), seen = 0.0;
   if (e0.z >= t0) seen = clamp(0.5 - d / px, 0.0, 1.0);
@@ -147,7 +151,7 @@ vec4 look(vec2 p, float t) {
     before = d;
   }
   float wall = hit ? 1.0 : clamp(0.5 - near, 0.0, 1.0);
-  return mix(mix(ground, edge, wall), ink, seen);
+  return mix(mix(field, edge, wall), ink, seen);
 }
 
 void main() {
@@ -156,9 +160,9 @@ void main() {
   for (float i = 0.0; i < samples; i++) {
     // Flat ink: once the first few looks agree, the pixel is settled.
     if (i == settle && all(lessThan(hi - lo, vec4(0.002)))) break;
-    vec2 j = samples > 1.0 ? fract(vec2(0.7548777, 0.5698403) * (i + 0.5)) - 0.5 : vec2(0);
+    vec2 j = samples > 1.0 ? fract(vec2(0.7548777, 0.6180340) * i + vec2(0.3, 0.15)) - 0.5 : vec2(0); // the first three already span the pixel
     vec2 p = ((gl_FragCoord.xy + j) * 2.0 - res) / res.y;
-    float when = samples > 1.0 ? fract(seed + i * 0.6180340) - 0.5 : 0.0;
+    float when = samples > 1.0 && steps < 0.5 ? fract(seed + i * 0.6180340) - 0.5 : 0.0;
     vec4 c = look(p, now + when * open - lateness(p) * lag);
     lo = min(lo, c); hi = max(hi, c); sum += c; n++;
   }
@@ -168,32 +172,107 @@ void main() {
 
 interface Lettering { x: number; y: number; draw(ctx: CanvasRenderingContext2D, ppu: number): void }
 
-/** Set a word as large as the stage allows, then centre it on its ink rather than on its metrics. */
+const slitMark = /[、。，．・：；？！）〕］｝〉》」』】〙〞…—～々!),.:;?\]}%‰℃]/;
+const slitOpen = /[（〔［｛〈《「『【〘〝([{$£¥#]/;
+/** What it costs to start a new line before character i. */
+function slitCut(chars: string[], i: number): number {
+  const [a, b] = [chars[i - 1], chars[i]];
+  if (slitMark.test(b) || slitOpen.test(a)) return 50;
+  if (/\s/.test(a) || /\s/.test(b) || isCjk(a) || isCjk(b)) return 0;
+  return /[aeiouy]/i.test(a) && !/[aeiouy]/i.test(b) ? 0.7 : 1; // inside a Latin word, after a vowel if there is one
+}
+
+/** Break one paragraph into exactly n lines of nearly equal width. */
+function slitBreak(source: string, n: number, spec: string): { lines: string[]; torn: boolean } | null {
+  const chars = graphemes(source);
+  if (n > chars.length) return null;
+  const pen = measurer(spec, 100);
+  const run = [0];
+  for (const c of chars) run.push(run[run.length - 1] + pen.measureText(c).width);
+  const want = run[chars.length] / n;
+  // best[k][i]: the cheapest way to set the first i characters in k lines
+  const best = Array.from({ length: n + 1 }, () => new Array<number>(chars.length + 1).fill(Infinity));
+  const from = best.map((row) => row.map(() => 0));
+  best[0][0] = 0;
+  for (let k = 1; k <= n; k++) {
+    for (let i = k; i <= chars.length; i++) {
+      for (let j = k - 1; j < i; j++) {
+        if (best[k - 1][j] === Infinity) continue;
+        const cost = best[k - 1][j] + ((run[i] - run[j]) / want - 1) ** 2 + (j ? slitCut(chars, j) * 0.6 : 0);
+        if (cost < best[k][i]) { best[k][i] = cost; from[k][i] = j; }
+      }
+    }
+  }
+  const lines: string[] = [];
+  let torn = false;
+  for (let k = n, i = chars.length; k > 0; i = from[k--][i]) {
+    lines.unshift(chars.slice(from[k][i], i).join('').trim());
+    if (from[k][i] && slitCut(chars, from[k][i]) > 0) torn = true;
+  }
+  return lines.every(Boolean) ? { lines, torn } : null;
+}
+
+/** Set a word as large as the stage allows, on as many lines as that takes, every line centred on its ink. */
 function typeset(source: string, spec: string, aspect: number): Lettering {
   const U = 200;
-  const block = fitText(source, { font: spec, leading: 1.02, tracking: -0.02, align: 'center' }, { width: aspect * U, height: U, max: U * 1.4 });
+  const paragraphs = source.split('\n').map((l) => l.trim()).filter(Boolean);
   const pen = document.createElement('canvas').getContext('2d')!;
-  pen.font = fontAt(spec, block.size);
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const g of block.glyphs) {
-    const m = pen.measureText(g.ch);
-    x0 = Math.min(x0, g.x - m.actualBoundingBoxLeft);
-    x1 = Math.max(x1, g.x + m.actualBoundingBoxRight);
-    y0 = Math.min(y0, g.y - m.actualBoundingBoxAscent);
-    y1 = Math.max(y1, g.y + m.actualBoundingBoxDescent);
-  }
-  if (!(x1 > x0 && y1 > y0)) return { x: 0.1, y: 0.1, draw: () => {} };
+  pen.font = fontAt(spec, U);
   const fill = 0.94;
-  const k = Math.min((2 * aspect * fill) / (x1 - x0), (2 * fill) / (y1 - y0)); // stage units per layout px
-  return {
-    x: ((x1 - x0) / 2) * k,
-    y: ((y1 - y0) / 2) * k,
-    draw(ctx, ppu) {
-      const f = k * ppu;
-      ctx.font = fontAt(spec, block.size * f);
-      for (const g of block.glyphs) ctx.fillText(g.ch, ctx.canvas.width / 2 + (g.x - (x0 + x1) / 2) * f, ctx.canvas.height / 2 + (g.y - (y0 + y1) / 2) * f);
-    },
-  };
+  let won: Lettering = { x: 0.1, y: 0.1, draw: () => {} };
+  let top = 0;
+  for (let n = 1; n <= 8; n++) {
+    const parts = paragraphs.map((l) => slitBreak(l, n, spec));
+    if (!parts.length || parts.some((q) => !q)) break;
+    const lines = parts.flatMap((q) => q!.lines);
+    const placed: { ch: string; x: number; y: number }[] = [];
+    let y = 0, wide = 0, high = 0, low = 0;
+    lines.forEach((line, row) => {
+      const { glyphs } = layoutText(line, { font: spec, size: U, tracking: -0.02 });
+      // Two full-width marks in a row would leave a hole: close them up by half a square.
+      for (let i = 1, shut = 0; i < glyphs.length; i++) {
+        if (glyphs[i].cjk && glyphs[i - 1].cjk && slitMark.test(glyphs[i].ch) && slitMark.test(glyphs[i - 1].ch)) shut += U / 2;
+        glyphs[i].x -= shut;
+      }
+      const ink = glyphs.map((q) => {
+        const m = pen.measureText(q.ch);
+        return [q.x - m.actualBoundingBoxLeft, q.x + m.actualBoundingBoxRight, m.actualBoundingBoxAscent, m.actualBoundingBoxDescent];
+      });
+      if (!ink.length) return;
+      const up = Math.max(...ink.map((q) => q[2]));
+      const down = Math.max(...ink.map((q) => q[3]));
+      // Chinese sits in a square whatever the character; Latin lines close up on their own ink.
+      const square = glyphs.some((q) => q.cjk);
+      if (row) y += square ? U * 0.86 : up;
+      else high = -up;
+      // Marks at either end hang out half way, so the words look centred.
+      let i = 0, j = ink.length - 1;
+      while (j > 0 && slitMark.test(glyphs[j].ch)) j--;
+      while (i < j && slitOpen.test(glyphs[i].ch)) i++;
+      const middle = (ink[i][0] + ink[j][1] + ink[0][0] + ink[ink.length - 1][1]) / 4;
+      for (const q of glyphs) placed.push({ ch: q.ch, x: q.x - middle, y });
+      wide = Math.max(wide, ink[ink.length - 1][1] - middle, middle - ink[0][0]);
+      low = y + down;
+      y += square ? U * 0.14 : down + U * 0.1;
+    });
+    if (!(wide > 0 && low > high)) break;
+    const k = Math.min((aspect * fill) / wide, (2 * fill) / (low - high)); // stage units per layout px
+    const long = Math.max(...lines.map((l) => graphemes(l).length));
+    const lone = long > 2 && lines.some((l) => graphemes(l).length === 1);
+    const worth = k * (parts.some((q) => q!.torn) ? 0.66 : 1) * (lone ? 0.75 : 1);
+    if (worth <= top) continue;
+    top = worth;
+    won = {
+      x: wide * k,
+      y: ((low - high) / 2) * k,
+      draw(ctx, ppu) {
+        const f = k * ppu;
+        ctx.font = fontAt(spec, U * f);
+        for (const q of placed) ctx.fillText(q.ch, ctx.canvas.width / 2 + q.x * f, ctx.canvas.height / 2 + (q.y - (high + low) / 2) * f);
+      },
+    };
+  }
+  return won;
 }
 
 /** Both words as one two-channel distance field, plus the spot in each where a stroke is widest. */
@@ -226,7 +305,7 @@ function engrave(o: Options, aspect: number) {
       const worth = -u * (1 - 0.35 * (Math.hypot(x, y) / reach)); // wide, and not too far out
       if (worth > best) { best = worth; spot = [x, y]; room = -u; }
     }
-    return [c ? -spot[0] : spot[0], spot[1], Math.log((reach * 1.3) / room)];
+    return [c ? -spot[0] : spot[0], spot[1], Math.log(((reach / Math.min(o.size, 1) + Math.hypot(spot[0], spot[1])) * 1.45) / room)]; // far enough in that nothing but this stroke is left, wherever it sits
   });
   return { data, width, height, extent, aims };
 }
@@ -333,8 +412,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       program.use({
         words, strip, past, res: [g.canvas.width, g.canvas.height], extent,
         now: t, rate, newest: newest + t - clock, live: live ? 1 : 0, lag: o.lag, steps: o.steps, open, map: maps[o.map as keyof typeof maps],
-        thick: Math.max(o.depth / 2, 0.002), cam: Math.max(1.4, extent[0]) * (5.6 - 4 * o.lens), size: o.size, samples: still ? 24 : quality > 0.8 ? 7 : quality > 0.5 ? 5 : 4, settle: still ? 8 : 3, steady: still ? 64 : 28,
-        ground: linear(o.ground), ink: linear(o.ink), edge: linear(o.edge), aimA: aims[0], aimB: aims[1],
+        thick: Math.max(o.depth / 2, 0.002), cam: Math.max(1.4, extent[0]) * (5.6 - 4 * o.lens), size: o.size, samples: still ? 24 : quality > 0.8 ? 7 : quality > 0.5 ? 5 : 4, settle: still ? 8 : 3, steady: still ? 64 : 24,
+        ground: linear(o.ground), reverse: linear(o.reverse), ink: linear(o.ink), edge: linear(o.edge), aimA: aims[0], aimB: aims[1],
       });
       g.draw();
     },

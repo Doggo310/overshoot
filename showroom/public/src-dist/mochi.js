@@ -1,42 +1,64 @@
 /**
- * Mochi  麻糬
+ * 麻糬  Mochi
  * 每個字都是真的會壓扁、黏住、彈回來的麻糬，可以捏著拉長再丟出去。
  *
- * Overshoot, MIT licence. One file, no dependencies.
+ * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案，沒有相依套件。
  *
- *   import { mochi } from './mochi.js';
- *   const piece = mochi('#stage', { text: '軟Q麻糬' });   // a selector or an element
+ *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@900&display=swap">
+ *   <div id="stage" style="height: 480px"></div>
  *
- * piece.play() pause() replay() seek(seconds) set({ option: value }) on('end', fn) destroy()
- * piece.score lists every keyframe; pass { score: { tracks: { … } } } to retime it.
- * It fills its container. A container without a height gets 1.6:1.
+ *   import { mochi } from './mochi.js';   // 寫在 type="module" 的 script 裡
+ *   const piece = mochi('#stage', { text: '軟Q麻糬', font: '900 "Chiron GoRound TC", sans-serif' });
  *
- * Options
- *   text        '軟Q麻糬'               text, up to 32            文字：可換行；太長會自動分行疊起來
- *   font        CSS font without a size   字體
- *               '900 "Yuanti TC", "Hiragino Maru Gothic ProN", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
- *   palette     list of colors            麻糬顏色：依序分給每個字
- *               ['#ee6f3c', '#f9cf63', '#f4a3b4', '#fbf3e2', '#9dbb68']
- *   ground      '#bcdcf0'               color or 'transparent'    背景：選透明時只留字和影子
- *   size        1                       0.5–1.25 ×                大小
- *   inflate     1                       0.35–1.6                  蓬度：字鼓起來的厚度
- *   softness    0.5                     0–1                       柔軟：落地壓扁和拉長的程度
- *   bounce      0.5                     0–1                       彈性：低：悶，一下就停；高：晃比較久
- *   gravity     20                      6–40                      重力
- *   stickiness  0.5                     0–1                       黏性：黏住地板和旁邊的字，要用力才拔得開
- *   flour       0.6                     0–1                       手粉：字上、地上和落地揚起的粉
- *   sheen       0.7                     0–1.5                     光澤：柔光箱映在表面的亮度
- *   shadow      1                       0–1                       陰影
- *   shutter     180                     0–360 °                   快門角度：動態模糊的長度，0 = 關閉
+ * 網頁　要經過 http 伺服器（例如 npx serve）；直接點兩下 HTML 檔，瀏覽器會擋下 import。
+ * React　用同一批檔案裡的 react.tsx：<Overshoot of={mochi} style={{ height: 480 }} />，選項寫成屬性。
+ * 高度　作品填滿容器，請給容器 height。沒有高度，或只寫 min-height 時，舞台維持 1.78:1。
+ * 字體　`font` 只寫字重與字體名稱，不寫字級。字體要由頁面載入，沒載入就用系統字體。
+ * 環境　需要 WebGL2。沒有時改為直接顯示文字，piece.failed 是 true，不會丟出錯誤。一頁最好不超過八件。
+ * 手勢　拖曳與輕點會錄進時間軸，循環時回到示範動作；手指直向滑動仍是捲動頁面。不要互動就設 interactive: false。
+ * 無障礙　系統開了「減少動態效果」時不自動播放，停在代表畫面；程式呼叫 play() 仍然會播。
  *
- * Options every piece has
- *   speed       1                       0.1–3                     playback rate
- *   loop        false                   true | false              start again at the end
- *   rest        0.6                     0–4 s                     pause between loops
- *   exit        false                   true | false              play the exit instead of resting on the finished frame
- *   trigger     'visible'               visible | hover | click | manual  what starts it
- *   seed        1                       1–99                      same number, same motion
- *   quality     0                       0–1                       0 = adapt to the device, 1 = always full
+ * 方法　play() pause() replay() seek(秒) set({ 選項 }) destroy()　seek(秒, true) 會立刻畫完才返回
+ * 讀取　time duration playing score failed　rate 可寫　await piece.ready 等到字體與第一格就緒
+ * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change
+ * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
+ * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
+ * 軌道　drop 放手、heavy 最重的字、guide 引導歸位、breath 呼吸、pull 手指拉扯、tilt 地板傾斜、camera 鏡頭距離、light 柔光箱移動
+ * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
+ *
+ * · 兩到六個字最好看；換行會一排疊在一排上面，下排先落地。
+ * · 粗圓體最像麻糬，細字體會變成麵條，建議字重 700 以上。
+ * · 抓、拉、丟都會錄進時間軸，可以倒帶重看；手機上先橫向起手再拉，直向滑動留給頁面捲動。
+ * · 點字腳下的地板會震一下，站著的字會跟著跳；丟遠的字會自己跳回原位。
+ *
+ * 選項
+ *   text         '軟Q麻糬'             文字，最多 32 字          文字：可換行；太長會自動分行疊起來
+ *   font         字重與字體名稱                                  字體
+ *                '900 "Yuanti TC", "Hiragino Maru Gothic ProN", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
+ *   palette      顏色陣列                                        麻糬顏色：依序分給每個字
+ *                ['#ee6f3c', '#f9cf63', '#f4a3b4', '#fbf3e2', '#9dbb68']
+ *   ground       '#9ccbe6'             顏色或 'transparent'      背景：選透明時只留字和影子
+ *   size         1                     0.5–1.25 ×                大小
+ *   inflate      1                     0.35–1.6                  蓬度：字鼓起來的厚度
+ *   softness     0.5                   0–1                       柔軟：落地壓扁和拉長的程度
+ *   bounce       0.5                   0–1                       彈性：低：悶，一下就停；高：晃比較久
+ *   gravity      20                    6–40                      重力
+ *   stickiness   0.5                   0–1                       黏性：黏住地板和旁邊的字，要用力才拔得開
+ *   flour        0.6                   0–1                       手粉：字上、地上和落地揚起的粉
+ *   sheen        0.6                   0–1.5                     光澤：柔光箱映在表面的亮度
+ *   shadow       1                     0–1                       陰影
+ *   shutter      180                   0–360 °                   快門角度：動態模糊的長度，0 = 關閉
+ *
+ * 每件作品都有的選項
+ *   speed        1                     0.1–3 ×                   速度：播放速率，不影響曲線形狀
+ *   loop         false                 true | false              循環：播完後從頭再來
+ *   rest         0.6                   0–4 秒                    循環間隔：每次循環之間停多久
+ *   exit         false                 true | false              含退場：關閉時停在完成畫面，適合標題；開啟時會演完退場
+ *   trigger      'visible'             visible | hover | click | manual  觸發方式
+ *   interactive  true                  true | false              可以拖曳：關閉後不理會滑鼠和手指
+ *   keepTake     false                 true | false              保留手勢：循環時重播剛才的手勢，而不是回到示範
+ *   seed         1                     1–99                      隨機種子：同一個數字永遠得到同一段動作
+ *   quality      0                     0–1                       畫質：0 = 依裝置自動調整，1 = 固定最高
  */
 
 /* ================================================================================= core/params */
@@ -62,6 +84,8 @@ const commonParams = {
   rest: num(0.6, '循環間隔', { min: 0, max: 4, step: 0.1, unit: '秒', hint: '每次循環之間停多久' }),
   exit: flag(false, '含退場', { hint: '關閉時停在完成畫面，適合標題；開啟時會演完退場' }),
   trigger: pick('visible', '觸發方式', { visible: '進入畫面', hover: '滑過', click: '點擊', manual: '手動' }),
+  interactive: flag(true, '可以拖曳', { hidden: true, hint: '關閉後不理會滑鼠和手指' }),
+  keepTake: flag(false, '保留手勢', { hidden: true, hint: '循環時重播剛才的手勢，而不是回到示範' }),
   seed: num(1, '隨機種子', { min: 1, max: 99, step: 1, hint: '同一個數字永遠得到同一段動作' }),
   quality: num(0, '畫質', { min: 0, max: 1, step: 0.05, hidden: true, hint: '0 = 依裝置自動調整，1 = 固定最高' }),
 };
@@ -220,13 +244,12 @@ function at(score, id, t, i = 0) {
 
 /* ================================================================================== core/piece */
 
-/* One requestAnimationFrame for the whole page. It stops when nothing is moving. */
+/* One requestAnimationFrame for every piece made from this file. It stops when nothing is moving. */
 const running = new Set();
 let raf = 0;
 const beat = (now) => {
-  raf = 0;
+  raf = running.size ? requestAnimationFrame(beat) : 0;
   for (const fn of [...running]) fn(now);
-  if (running.size && !raf) raf = requestAnimationFrame(beat);
 };
 const start = (fn) => {
   running.add(fn);
@@ -234,18 +257,34 @@ const start = (fn) => {
 };
 
 const steps = [1, 0.7, 0.48, 0.3, 0.18];
+/** Options that never change a picture: no layout needed. */
+const clockOnly = new Set(['speed', 'loop', 'rest', 'trigger', 'quality', 'interactive', 'keepTake']);
+/** How long autoplay and `ready` wait for web fonts before going on without them. */
+const patience = 2500;
+const within = (ms, ...all) => Promise.race([Promise.all(all), new Promise((r) => setTimeout(r, ms))]);
 
 /** Turn a definition into something you call with an element. */
 function define(def) {
   const defaults = {};
   for (const [k, p] of Object.entries({ ...commonParams, ...def.params })) defaults[k] = p.default;
 
+  /** Drop undefined, turn '500' into 500, and say so when a name is wrong. */
+  const tidy = (o) => {
+    const out = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (v === undefined) continue;
+      if (!(k in defaults)) { console.warn(`overshoot: ${def.id} has no option "${k}". It knows: ${Object.keys(defaults).join(', ')}`); continue; }
+      out[k] = typeof defaults[k] === 'number' ? (Number.isFinite(Number(v)) ? Number(v) : defaults[k]) : v;
+    }
+    return out;
+  };
+
   const create = (target, options = {}) => {
     const el = typeof target === 'string' ? document.querySelector(target) : target;
     if (!el) throw new Error(`overshoot: nothing matches "${target}"`);
 
     let { score: edit, ...given } = options;
-    let opts = { ...defaults, ...clean(given) };
+    let opts = { ...defaults, ...tidy(given) };
 
     /* ---- stage ---- */
     const root = document.createElement('div');
@@ -255,15 +294,20 @@ function define(def) {
     voice.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap;';
     const art = document.createElement('div');
     art.setAttribute('aria-hidden', 'true');
-    art.style.cssText = 'position:absolute;inset:0;';
+    // Text styles of the page around it must not reach what the piece measured for itself.
+    art.style.cssText = 'position:absolute;inset:0;text-transform:none;text-indent:0;letter-spacing:normal;word-spacing:normal;direction:ltr;';
     root.append(voice, art);
+    // Only counts when the container gives no height of its own.
+    root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
     el.append(root);
-    if (el.clientHeight < 2) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const canvases = [];
     const listeners = new Map();
-    const emit = (e) => listeners.get(e)?.forEach((fn) => fn());
+    const emit = (e) => listeners.get(e)?.forEach((fn) => {
+      // A mistake in somebody's callback must not stop the clock.
+      try { fn(); } catch (err) { reportError(err); }
+    });
 
     let width = 0;
     let height = 0;
@@ -277,6 +321,10 @@ function define(def) {
     let playing = false;
     let visible = false;
     let begun = false;
+    let held = false; // paused or seeked on purpose: autoplay keeps its hands off
+    let posing = false; // `time` is the poster frame, not a place to continue from
+    let failed = false;
+    let loaded = false; // the take came from loadTake()
     let dirty = true;
     let dead = false;
     let resting = 0;
@@ -289,7 +337,7 @@ function define(def) {
     const input = new InputTrack();
     const quality = () => opts.quality || (still ? 1 : steps[tier]);
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
-    const length = () => Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd);
+    const length = () => (score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host = {
       root: art,
@@ -310,6 +358,7 @@ function define(def) {
       },
       needFont(spec, sample) {
         const css = fontAt(spec, 64);
+        wanted.add(spec);
         // check() is true when the fonts are loaded or are not web fonts at all.
         let have = true;
         try { have = document.fonts.check(css, sample); } catch { return; }
@@ -319,13 +368,33 @@ function define(def) {
       invalidate: () => wake(),
     };
     const fonts = [];
+    const wanted = new Set();
+    // A stylesheet may bring the font after the piece exists.
+    const lateFont = (e) => {
+      const names = e.fontfaces.map((f) => f.family.replace(/["']/g, ''));
+      if (names.some((n) => [...wanted].some((w) => w.includes(n)))) mark('font');
+    };
+    document.fonts?.addEventListener('loadingdone', lateFont);
 
-    let renderer = def.mount(host);
+    /* The renderer is made when the piece first gets near the screen, or when someone asks for it. */
+    let renderer = null;
+    const mount = () => {
+      try {
+        renderer = def.mount(host);
+      } catch (err) {
+        failed = true;
+        console.warn(`overshoot: ${def.id} cannot run here, showing its text instead.`, err);
+        art.replaceChildren();
+        canvases.length = 0;
+        voice.style.cssText = 'position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:1em;font-size:clamp(20px,6vmin,56px);white-space:pre-wrap;';
+        voice.textContent = def.say(opts);
+      }
+    };
     const remount = () => {
-      renderer.dispose?.();
+      renderer?.dispose?.();
       canvases.length = 0;
       art.replaceChildren();
-      renderer = def.mount(host);
+      mount();
       mark('*');
     };
 
@@ -335,11 +404,12 @@ function define(def) {
       wake();
     }
     function relayout() {
+      if (!renderer && !failed) mount();
       if (!pending.size) return;
       const what = pending;
       pending = new Set();
       score ??= def.score(opts, 1);
-      units = Math.max(1, renderer.layout(what));
+      units = Math.max(1, renderer ? renderer.layout(what) : 1);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) input.touches = def.demo ? def.demo(opts, score) : [];
       voice.textContent = def.say(opts);
@@ -347,6 +417,7 @@ function define(def) {
     }
     function paint(t) {
       relayout();
+      if (!renderer) return;
       const w = Math.max(1, Math.round(width * host.dpr));
       const h = Math.max(1, Math.round(height * host.dpr));
       for (const c of canvases) {
@@ -361,8 +432,6 @@ function define(def) {
 
     /* ---- clock ---- */
     let before = 0;
-    let slow = 0;
-    let quick = 0;
     function frame(now) {
       const gap = before ? now - before : 0;
       before = now;
@@ -378,11 +447,12 @@ function define(def) {
         const end = length();
         if (time >= end) {
           time = end;
-          if (opts.loop && !takeEnd) {
+          if (opts.loop) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
               time = 0;
+              if (takeEnd && !opts.keepTake && !loaded) dropTake();
               emit('loop');
             }
           } else {
@@ -401,11 +471,31 @@ function define(def) {
       }
       if (!playing && !dirty && !pending.size) sleep();
     }
+    /**
+     * Fewer pixels when frames come late. Judged by effect: a browser that caps itself at 30 fps does not
+     * get faster by drawing less, so a step that did not help is taken back and not tried again.
+     */
+    let sum = 0;
+    let count = 0;
+    let prior = 0; // average gap before the last step down
+    let calmRuns = 0;
+    let climbs = 1; // every climb waits longer, so quality does not flicker
+    let capped = 0; // the gap that turned out to be the browser's own pace
     function govern(gap) {
       if (opts.quality || !gap || gap > 250) return;
-      if (gap > 24) { slow++; quick = 0; } else { quick++; if (slow) slow -= 0.25; }
-      if (slow > 14 && tier < steps.length - 1) { tier++; slow = 0; quick = 0; }
-      if (quick > 600 && tier > 0) { tier--; quick = -3000; slow = 0; }
+      sum += gap;
+      if (++count < 24) return;
+      const avg = sum / count;
+      sum = count = 0;
+      if (prior) {
+        if (avg > prior * 0.88) { capped = avg; tier = Math.max(0, tier - 1); }
+        prior = 0;
+        return;
+      }
+      if (capped && avg < capped * 1.25) return;
+      if (avg > 23 && tier < steps.length - 1) { prior = avg; tier++; calmRuns = 0; capped = 0; }
+      else if (avg < 18.5 && tier > 0 && ++calmRuns > 12 * climbs) { tier--; climbs *= 3; calmRuns = 0; }
+      else if (avg >= 18.5) calmRuns = 0;
     }
     const wake = () => {
       dirty = true;
@@ -420,35 +510,53 @@ function define(def) {
     const play = () => {
       if (dead || playing) return;
       begun = true;
-      if (score && time >= length() - 1e-3) { time = 0; resting = 0; }
+      held = false;
+      if (posing || (score && time >= length() - 1e-3)) { time = 0; resting = 0; }
+      posing = false;
       playing = true;
       before = 0;
       if (visible) start(frame);
       emit('play');
     };
     const pause = () => {
+      begun = held = true;
       if (!playing) return;
       playing = false;
       wake();
       emit('pause');
     };
-    const seek = (t) => {
-      begun = true;
+    const seek = (t, at = false) => {
+      begun = held = true;
+      posing = false;
       const was = playing;
       playing = false;
       relayoutIfSized();
       time = Math.max(0, Math.min(score ? length() : t, t));
       resting = 0;
       const now = performance.now();
-      draft = now - lastSeek < 90;
+      draft = !at && now - lastSeek < 90;
       lastSeek = now;
       clearTimeout(refine);
+      if (at && roomy() && !fixed) { still = true; paint(time); }
       if (draft) refine = setTimeout(() => { draft = false; wake(); }, 130);
       wake();
       if (was) emit('pause');
     };
     const relayoutIfSized = () => { if (roomy()) relayout(); };
-    const replay = () => { time = 0; resting = 0; playing = false; play(); };
+    const replay = () => {
+      if (takeEnd && !opts.keepTake && !loaded) dropTake();
+      time = 0;
+      resting = 0;
+      playing = false;
+      play();
+    };
+    const dropTake = () => {
+      takeEnd = 0;
+      loaded = false;
+      pending.add('take'); // brings the demo pass back
+      renderer?.onInput?.(0);
+      wake();
+    };
 
     /* ---- gestures become recordings ---- */
     const off = [];
@@ -456,58 +564,96 @@ function define(def) {
       root.addEventListener(type, fn, o);
       off.push(() => root.removeEventListener(type, fn, o));
     };
-    if (def.interactive) {
-      root.style.touchAction = def.touch ?? 'pan-y';
-      let held = -1;
-      const record = (e, down, over) => {
+    if (def.interactive && opts.interactive) {
+      const touch = def.touch ?? 'pan-y';
+      root.style.touchAction = touch;
+      let finger = -1;
+      let fresh = null; // how things were before this finger began a take
+      let maybe = null; // a touch that may still turn out to be a scroll
+      const spot = (e) => {
         const r = root.getBoundingClientRect();
-        if (!r.width) return;
+        return r.width ? { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height } : null;
+      };
+      const record = (e, down, over) => {
+        const at = spot(e);
+        if (!at || !renderer || !opts.interactive) return;
         const first = !takeEnd;
         if (first) {
           // First contact: the demo pass is kept up to now, the visitor owns the rest.
           if (score) time = Math.min(time, score.hold);
           input.touches = input.touches.filter((q) => q.t < time);
         }
+        loaded = false;
+        resting = 0;
+        posing = false;
         takeEnd = time + (def.settle ?? 2);
         if (first) emit('take');
-        input.record({ t: time + 1e-4, x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, down, over });
+        input.record({ t: time + 1e-4, ...at, down, over });
         renderer.onInput?.(time);
-        if (!playing) { playing = true; before = 0; begun = true; emit('play'); }
+        if (!playing) { playing = true; before = 0; begun = true; held = false; emit('play'); }
         wake();
       };
-      listen('pointerdown', (e) => {
-        if (e.button || held >= 0) return;
-        held = e.pointerId;
-        root.setPointerCapture(e.pointerId);
+      const press = (e) => {
+        maybe = null;
+        finger = e.pointerId;
+        fresh = takeEnd ? null : { playing, time };
+        try { root.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
         record(e, true, true);
+      };
+      const drop = () => { if (maybe) clearTimeout(maybe.timer); maybe = null; };
+      listen('pointerdown', (e) => {
+        const at = spot(e);
+        if (e.button || finger >= 0 || !at || !renderer || (renderer.grab && !renderer.grab(at.x, at.y))) return;
+        if (e.pointerType === 'mouse' || touch === 'none') return press(e);
+        drop();
+        maybe = { e, timer: setTimeout(() => press(e), 160) };
       });
       listen('pointermove', (e) => {
-        if (held === e.pointerId) record(e, true, true);
-        else if (held < 0 && def.interactive === 'hover' && e.pointerType === 'mouse') record(e, false, true);
+        if (maybe && maybe.e.pointerId === e.pointerId) {
+          const dx = Math.abs(e.clientX - maybe.e.clientX);
+          const dy = Math.abs(e.clientY - maybe.e.clientY);
+          if (Math.max(dx, dy) < 5) return;
+          const scrolls = touch === 'pan-y' ? dy > dx : dx > dy;
+          const from = maybe.e;
+          drop();
+          if (!scrolls) press(from);
+        }
+        if (finger === e.pointerId) record(e, true, true);
+        else if (finger < 0 && def.interactive === 'hover' && e.pointerType === 'mouse') record(e, false, true);
       });
-      const up = (e) => {
-        if (held !== e.pointerId) return;
-        held = -1;
+      listen('pointerup', (e) => {
+        if (maybe && maybe.e.pointerId === e.pointerId) { const from = maybe.e; drop(); press(from); } // a tap
+        if (finger !== e.pointerId) return;
+        finger = -1;
         record(e, false, e.pointerType === 'mouse');
-      };
-      listen('pointerup', up);
-      listen('pointercancel', up);
-      if (def.interactive === 'hover') listen('pointerleave', (e) => { if (held < 0 && takeEnd) record(e, false, false); });
+      });
+      listen('pointercancel', (e) => {
+        drop();
+        if (finger !== e.pointerId) return;
+        finger = -1;
+        if (!fresh) return record(e, false, false);
+        // The browser took the finger away to scroll the page: as if it had never touched the piece.
+        dropTake();
+        time = fresh.time;
+        if (!fresh.playing) pause();
+      });
+      off.push(drop);
+      if (def.interactive === 'hover') listen('pointerleave', (e) => { if (finger < 0 && takeEnd && e.pointerType === 'mouse') record(e, false, false); });
     }
-    listen('pointerenter', (e) => { if (opts.trigger === 'hover' && e.pointerType === 'mouse' && !playing) replay(); });
+    listen('pointerenter', (e) => { if (opts.trigger === 'hover' && e.pointerType === 'mouse' && !playing && !reduced.matches) replay(); });
     listen('click', () => { if (opts.trigger === 'click' || (opts.trigger === 'hover' && matchMedia('(hover: none)').matches)) replay(); });
 
     /* ---- the outside world ---- */
     const poster = () => (score ? score.hold : 0) * (def.poster ?? 1);
+    const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
-      if (begun || !visible || !roomy() || opts.trigger === 'manual') return;
+      if (begun || !visible || !roomy()) return;
       relayout();
-      if (reduced.matches) { begun = true; time = poster(); wake(); return; }
-      if (opts.trigger !== 'visible') { time = poster(); wake(); return; }
+      if (reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
-      const go = () => { if (!dead && !playing && time === 0) play(); };
-      if (fonts.length) void Promise.race([Promise.all(fonts), new Promise((r) => setTimeout(r, 2500))]).then(go);
+      const go = () => { if (!dead && !playing && !held && opts.trigger === 'visible' && (posing || time === 0)) play(); };
+      if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
     const sizes = new ResizeObserver(() => {
@@ -521,10 +667,18 @@ function define(def) {
       if (w === width && h === height) return false;
       width = w;
       height = h;
+      if (roomy()) { sized.forEach((fn) => fn()); sized.length = 0; }
       return true;
     }
+    const sized = [];
+    let warned = false;
+    const near = new IntersectionObserver((list) => { if (list[list.length - 1].isIntersecting) { near.disconnect(); void boot(); } }, { rootMargin: '600px' });
     const seen = new IntersectionObserver((list) => {
       visible = list[list.length - 1].isIntersecting;
+      if (visible && !roomy() && !warned) {
+        warned = true;
+        console.warn(`overshoot: ${def.id} has no room (${root.clientWidth}×${root.clientHeight} px). Give its container a width and a height.`, el);
+      }
       if (!visible) return sleep();
       before = 0;
       wake();
@@ -533,22 +687,27 @@ function define(def) {
     measure();
     sizes.observe(root);
     seen.observe(root);
+    near.observe(root);
 
-    const ready = (async () => {
-      while (!dead && !roomy()) await new Promise((r) => setTimeout(r, 30));
+    let booting = null;
+    const boot = () => (booting ??= (async () => {
+      if (!roomy()) await new Promise((r) => sized.push(r));
       if (dead) return;
       relayout();
-      for (let i = 0; i < fonts.length; i++) await fonts[i]; // the list may grow while waiting
+      // The list may grow while waiting: new text can need another slice of the font.
+      const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
+      await within(patience, all());
       if (dead) return;
-      if (!begun && opts.trigger !== 'visible') time = poster();
-      paint(time);
+      if (!begun && (opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!fixed) paint(time);
       emit('ready');
-    })();
+    })());
+    let queue = Promise.resolve();
 
     const piece = {
       el,
       root,
-      get duration() { relayoutIfSized(); return score ? length() : 0; },
+      get duration() { relayoutIfSized(); return length(); },
       get time() { return time; },
       get playing() { return playing; },
       get taken() { return takeEnd > 0; },
@@ -557,38 +716,41 @@ function define(def) {
       get options() { return { ...opts, score: edit }; },
       input,
       get rate() { return rate; },
-      set rate(r) { rate = r; },
+      set rate(r) { rate = Math.max(0, r); },
       play,
       pause,
       replay,
       seek,
-      ready,
+      get ready() { return boot(); },
+      get failed() { return failed; },
       set(next) {
         const { score: s, ...rest } = next;
         if ('score' in next) { edit = s; pending.add('score'); }
-        for (const [k, v] of Object.entries(clean(rest))) {
+        for (const [k, v] of Object.entries(tidy(rest))) {
           if (opts[k] === v) continue;
           opts = { ...opts, [k]: v };
+          if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if ('trigger' in next) wantStart();
         if (!pending.size) return;
         relayoutIfSized();
         pending.size || (dirty = true);
         time = Math.min(time, score ? length() : time);
+        if (posing) time = poster();
         wake();
       },
       clearTake() {
         if (!takeEnd) return;
-        takeEnd = 0;
-        mark('take');
-        renderer.onInput?.(0);
+        dropTake();
         replay();
       },
       loadTake(touches) {
         if (!touches.length) return;
         input.touches = touches.slice();
         takeEnd = input.last + (def.settle ?? 2);
-        renderer.onInput?.(0);
+        loaded = true;
+        renderer?.onInput?.(0);
         emit('take');
         wake();
       },
@@ -613,8 +775,12 @@ function define(def) {
         wake();
         return copy;
       },
-      async capture(o, each) {
-        await ready;
+      capture(o, each) {
+        const run = async () => {
+        await boot();
+        if (dead) return;
+        const hold = el.style.minHeight;
+        el.style.minHeight = `${el.offsetHeight}px`; // the stage leaves the flow for a while
         const css = root.style.cssText;
         const [w, h] = [width, height];
         fixed = { width: o.width, height: o.height, scale: o.scale ?? 1 };
@@ -626,7 +792,7 @@ function define(def) {
         pending.add('size');
         try {
           relayout();
-          for (let i = 0; i < fonts.length; i++) await fonts[i];
+          await within(patience, ...fonts);
           const from = o.from ?? 0;
           const n = Math.max(1, Math.round(((o.to ?? length()) - from) * o.fps));
           for (let i = 0; i < n && !dead; i++) {
@@ -638,11 +804,17 @@ function define(def) {
           fixed = null;
           still = was;
           root.style.cssText = css;
+          el.style.minHeight = hold;
           width = w;
           height = h;
           measure();
           mark('size');
         }
+        };
+        // One at a time: two exports would fight over the same stage.
+        const job = queue.then(run);
+        queue = job.catch(() => {});
+        return job;
       },
       destroy() {
         if (dead) return;
@@ -652,155 +824,16 @@ function define(def) {
         off.forEach((fn) => fn());
         sizes.disconnect();
         seen.disconnect();
+        near.disconnect();
+        document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
-        renderer.dispose?.();
+        renderer?.dispose?.();
         root.remove();
       },
     };
     return piece;
   };
   return Object.assign(create, { def });
-}
-
-function clean(o) {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
-}
-
-/* ================================================================================== core/glyph */
-
-let seg;
-function graphemes(s) {
-  seg ??= typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' }) : null;
-  return seg ? Array.from(seg.segment(s), (p) => p.segment) : Array.from(s);
-}
-
-const isCjk = (ch) => /[\u2e80-\u303f\u3040-\u30ff\u3100-\u312f\u31a0-\u31ef\u3400-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[\ud840-\ud888]/.test(ch);
-
-/* Kinsoku: what may not begin a line, and what may not end one. */
-const noStart = new Set('、。，．・：；？！）〕］｝〉》」』】〗〙〞’”…‥—～ー々!),.:;?]}%‰℃');
-const noEnd = new Set('（〔［｛〈《「『【〖〘〝‘“([{$£¥#');
-
-let pen;
-/** A shared 2D context for measuring. */
-function measurer(spec, px) {
-  pen ??= document.createElement('canvas').getContext('2d');
-  pen.font = fontAt(spec, px);
-  return pen;
-}
-
-/** Break, measure and place text. Newlines are honoured; Latin words stay whole. */
-function layoutText(source, spec) {
-  const { font, size, tracking = 0, leading = 1.2, width = Infinity, align = 'left' } = spec;
-  const ctx = measurer(font, size);
-  const gap = tracking * size;
-  const box = ctx.measureText('國Ågj');
-  const ascent = box.actualBoundingBoxAscent;
-  const descent = box.actualBoundingBoxDescent;
-
-  const rows = [];
-  for (const para of source.split('\n')) {
-    // 1. atoms: a CJK glyph, a Latin word, or a run of spaces
-    const atoms = [];
-    let word = [];
-    const push = (chars, space = false) => {
-      if (!chars.length) return;
-      const ws = chars.map((c, k) => {
-        if (space || k === chars.length - 1) return ctx.measureText(c).width;
-        return ctx.measureText(c + chars[k + 1]).width - ctx.measureText(chars[k + 1]).width; // keeps kerning
-      });
-      atoms.push({ chars, ws, w: ws.reduce((a, b) => a + b + gap, 0), space });
-    };
-    for (const ch of graphemes(para)) {
-      if (/^\s$/.test(ch)) { push(word); word = []; push([ch], true); }
-      else if (isCjk(ch)) { push(word); word = []; push([ch]); }
-      else word.push(ch);
-    }
-    push(word);
-    // 2. lines
-    let row = [];
-    let used = 0;
-    const flush = () => {
-      while (row.length && row[row.length - 1].space) row.pop();
-      rows.push(row);
-      row = [];
-      used = 0;
-    };
-    for (const a of atoms) {
-      if (used + a.w - gap > width + 0.01 && row.some((r) => !r.space) && !a.space) {
-        const carry = [];
-        const solid = () => row.filter((r) => !r.space).length;
-        // Move atoms down until the break is legal on both sides.
-        let head = a;
-        while (solid() > 1) {
-          const tail = row[row.length - 1];
-          if (tail.space) break;
-          if (!noStart.has(head.chars[0]) && !noEnd.has(tail.chars[tail.chars.length - 1])) break;
-          carry.unshift(row.pop());
-          head = tail;
-        }
-        flush();
-        for (const c of carry) { row.push(c); used += c.w; }
-      }
-      if (!row.length && a.space) continue;
-      row.push(a);
-      used += a.w;
-    }
-    flush();
-  }
-
-  // 3. place
-  const lineH = leading * size;
-  const lines = [];
-  const glyphs = [];
-  const widths = rows.map((r) => r.reduce((w, a) => w + a.w, 0) - (r.length ? gap : 0));
-  const full = Math.max(0, ...widths);
-  const outer = width === Infinity ? full : Math.max(width, full);
-  rows.forEach((r, k) => {
-    let x = align === 'left' ? 0 : align === 'center' ? (outer - widths[k]) / 2 : outer - widths[k];
-    const y = ascent + k * lineH;
-    const from = glyphs.length;
-    lines.push({ x, y, w: widths[k], from, to: from });
-    for (const a of r) {
-      a.chars.forEach((ch, q) => {
-        if (!a.space) glyphs.push({ ch, x, y, w: a.ws[q], line: k, i: glyphs.length, cjk: isCjk(ch) });
-        x += a.ws[q] + gap;
-      });
-    }
-    lines[k].to = glyphs.length;
-  });
-  return { glyphs, lines, width: outer, height: ascent + descent + (rows.length - 1) * lineH, size, ascent, descent };
-}
-
-/** The largest size at which the text fits a box, wrapping allowed. */
-function fitText(source, spec, box) {
-  let lo = 4;
-  let hi = box.max ?? Math.max(box.width, box.height) * 1.5;
-  const tryAt = (size) => layoutText(source, { ...spec, size, width: box.wrap === false ? undefined : box.width });
-  const words = (b) => b.lines.every((l) => l.w <= box.width + 0.5);
-  for (let i = 0; i < 14; i++) {
-    const mid = (lo + hi) / 2;
-    const b = tryAt(mid);
-    if (b.height <= box.height && words(b)) lo = mid;
-    else hi = mid;
-  }
-  return tryAt(lo);
-}
-function rasterize(ch, font, px, pad = 2) {
-  const m = measurer(font, px).measureText(ch);
-  const ox = Math.ceil(m.actualBoundingBoxLeft) + pad;
-  const oy = Math.ceil(m.actualBoundingBoxAscent) + pad;
-  const width = Math.max(1, ox + Math.ceil(m.actualBoundingBoxRight) + pad);
-  const height = Math.max(1, oy + Math.ceil(m.actualBoundingBoxDescent) + pad);
-  const c = document.createElement('canvas');
-  c.width = width;
-  c.height = height;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-  ctx.font = fontAt(font, px);
-  ctx.fillText(ch, ox, oy);
-  const rgba = ctx.getImageData(0, 0, width, height).data;
-  const data = new Uint8ClampedArray(width * height);
-  for (let i = 0; i < data.length; i++) data[i] = rgba[i * 4 + 3];
-  return { data, width, height, ox, oy };
 }
 
 /* ===================================================================================== core/gl */
@@ -825,6 +858,8 @@ class GL {
   /** Render targets may hold half floats (nearly everywhere). */
   half;
   trash = [];
+
+  canvas;
 
   constructor(canvas, opts = {}) {
     this.canvas = canvas;
@@ -1062,6 +1097,7 @@ class Shutter {
   scene;
   add;
   out;
+  g;
   constructor(g, o = {}) {
     this.g = g;
     this.scene = g.target(4, 4, { float: true, depth: o.depth });
@@ -1124,12 +1160,14 @@ layout(location = 3) in vec4 n1;
 layout(location = 4) in vec4 w0;
 layout(location = 5) in vec4 w1;
 layout(location = 6) in float side;
+vec2 drift = vec2(0);      // speed of this vertex
 vec4 cellAt(int i) { return texelFetch(nodes, ivec2(i & 511, i >> 9), 0); }
 void bend(float n, float w, inout vec2 p, inout vec4 f) {
   if (w <= 0.0) return;
   int i = int(n) * 2;
   vec4 a = cellAt(i), b = cellAt(i + 1);
   p += w * (a.xy + a.zw * lag);
+  drift += w * a.zw;
   f += w * b;
 }
 /* World position of this vertex; f = deformation gradient (row major), thick = how much it bulges. */
@@ -1141,18 +1179,6 @@ vec3 dough(out vec4 f, out float thick) {
   thick = pow(clamp(f.x * f.w - f.y * f.z, 0.3, 2.6), -0.7);
   return vec3(p, side * puff * thick * sqrt(rest.z));
 }`;
-
-const mochiDepthVert = `#version 300 es
-precision highp float;${skin}
-uniform vec4 lx, ly, lz;   // light space rows
-void main() {
-  vec4 f; float t;
-  vec4 p = vec4(dough(f, t), 1.0);
-  gl_Position = vec4(dot(lx, p), dot(ly, p), dot(lz, p), 1.0);
-}`;
-const mochiDepthFrag = `#version 300 es
-precision mediump float;
-void main() {}`;
 
 /** Straight-on map of the letters: colour and height. Blurred, it answers "what is near this point?" */
 const mochiFrontVert = `#version 300 es
@@ -1171,6 +1197,22 @@ precision highp float;
 in vec4 v; out vec4 o;
 void main() { o = vec4(v.rgb, 0.25 + v.a); }`;
 
+/** The same view, but how fast everything moves. Blurred, it also covers the air a letter is about to pass through. */
+const mochiDriftVert = `#version 300 es
+precision highp float;${skin}
+uniform vec4 frame;
+out vec4 v;
+void main() {
+  vec4 f; float t;
+  vec3 p = dough(f, t);
+  v = vec4(drift, 0.0, 1.0);
+  gl_Position = vec4((p.xy - frame.xy) / frame.zw * 2.0 - 1.0, 0.0, 1.0);
+}`;
+const mochiDriftFrag = `#version 300 es
+precision highp float;
+in vec4 v; out vec4 o;
+void main() { o = v; }`;
+
 const mochiBlurFrag = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 o;
@@ -1178,66 +1220,86 @@ uniform sampler2D src;
 uniform vec2 dir;
 void main() {
   vec4 c = vec4(0); float s = 0.0;
-  for (int i = -6; i <= 6; i++) { float x = float(i) / 3.0, w = exp(-0.5 * x * x); c += w * texture(src, uv + dir * float(i)); s += w; }
+  for (int i = -5; i <= 5; i++) { float x = float(i) / 2.4, w = exp(-0.5 * x * x); c += w * texture(src, uv + dir * float(i)); s += w; }
   o = c / s;
+}`;
+
+const mochiCopyFrag = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D src;
+uniform float weight;
+void main() { o = texture(src, uv) * weight; }`;
+
+/** Motion blur while playing: one drawing, smeared along the speed found at each place. A paused frame gets the real thing. */
+const mochiSmearFrag = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D src, drift;
+uniform vec4 frame;
+uniform vec3 eye0, camR, camU, camF, lens;
+uniform float open, taps;
+void main() {
+  // Where this pixel meets the plane the letters stand in.
+  vec2 q = (uv * 2.0 - 1.0) / lens.xy;
+  vec3 ray = camF + camR * q.x + camU * q.y;
+  float far = -eye0.z / ray.z;
+  vec2 at = eye0.xy + ray.xy * far;
+  vec4 d = texture(drift, (at - frame.xy) / frame.zw);
+  vec2 go = d.a > 0.004 ? d.xy / d.a * open / far : vec2(0.0);
+  go = 0.5 * lens.xy * vec2(dot(vec3(go, 0.0), camR), dot(vec3(go, 0.0), camU));
+  if (dot(go, go) < 1e-6) { o = texture(src, uv); return; }
+  float a = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+  o = vec4(0.0);
+  for (float i = 0.5; i < taps; i++) o += texture(src, uv + go * ((i + a * 0.7) / taps - 0.5));
+  o /= taps;
+}`;
+
+/** The hand-made part, baked into a tile that repeats every two em: dents and tooth (xy), flour in patches (z), loose grains (w). */
+const mochiNoiseFrag = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float n(vec2 p, float cells) {
+  p *= cells;
+  vec2 i = floor(p), f = fract(p), j = mod(i + 1.0, cells); i = mod(i, cells); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i + cells), h21(vec2(j.x, i.y) + cells), f.x), mix(h21(vec2(i.x, j.y) + cells), h21(j + cells), f.x), f.y);
+}
+/* One grain per cell, some missing. */
+float grains(vec2 p, float cells, float some) {
+  p *= cells;
+  vec2 i = mod(floor(p), cells), f = fract(p) - 0.5;
+  vec2 c = vec2(h21(i + 3.1), h21(i + 7.7)) - 0.5;
+  float r = 0.10 + 0.22 * h21(i + 1.3);
+  return step(h21(i + 9.2), some) * smoothstep(r, r * 0.3, length(f - c * 0.5));
+}
+void main() {
+  vec2 e = vec2(0.01, 0.0), k = e * 0.2;
+  vec2 dent = vec2(n(uv + e, 14.0), n(uv + e.yx, 14.0)) - n(uv, 14.0);
+  vec2 tooth = vec2(n(uv + k, 240.0), n(uv + k.yx, 240.0)) - n(uv, 240.0);
+  float patchy = smoothstep(0.40, 0.85, n(uv, 9.0) * 0.6 + n(uv, 23.0) * 0.4);
+  float loose = grains(uv, 92.0, 0.12 + 0.5 * patchy) + 0.7 * grains(uv, 166.0, 0.14 + 0.6 * patchy);
+  o = vec4(0.5 - dent * 0.84 + tooth * 0.12, patchy, clamp(loose * 0.6, 0.0, 1.0));
 }`;
 
 /* Everything that both the dough and the ground need to know about light. */
 const light = `
-uniform sampler2D shadowMap, near1, near2;
-uniform vec4 lx, ly, lz, frame;
+uniform sampler2D near1, near2, near3, noise;
+uniform vec4 frame;
 uniform vec3 toLight, eye;
 uniform vec3 ground;
-uniform float shade, turnBy, flour, taps, span;
-${glslKit}
-float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-float vnoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
-}
-/* Loose grains: one per cell, some missing. */
-float grains(vec2 p, float some) {
-  vec2 i = floor(p), f = fract(p) - 0.5;
-  vec2 o = vec2(h21(i + 3.1), h21(i + 7.7)) - 0.5;
-  float r = 0.08 + 0.2 * h21(i + 1.3);
-  return step(h21(i + 9.2), some) * smoothstep(r, r * 0.35, length(f - o * 0.5));
-}
-vec4 close1(vec2 p) { return texture(near1, (p - frame.xy) / frame.zw); }
-vec4 close2(vec2 p) { return texture(near2, (p - frame.xy) / frame.zw); }
-/* Shadow of a wide softbox: sharp where things touch, wide where they do not. */
-float keyShadow(vec3 p) {
-  vec4 q = vec4(p, 1.0);
-  vec3 s = vec3(dot(lx, q), dot(ly, q), dot(lz, q)) * 0.5 + 0.5;
-  if (s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0 || s.z > 1.0) return 1.0;
-  vec2 unit = vec2(length(lx.xyz), length(ly.xyz)) * 0.5;   // em to map
-  float depth = 2.0 / length(lz.xyz);                       // map to em
-  float a = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) + turnBy) * 6.2831853;
-  float found = 0.0, sum = 0.0;
-  for (float i = 0.5; i < 8.0; i++) {
-    float r = sqrt(i / 8.0) * 0.26, t = i * 2.3999632 + a;
-    float z = textureLod(shadowMap, s.xy + vec2(cos(t), sin(t)) * r * unit, 0.0).r;
-    if (z < s.z - 0.006) { found++; sum += z; }
-  }
-  if (found < 0.5) return 1.0;
-  float wide = clamp((s.z - sum / found) * depth * 0.42, 0.012, 0.5);
-  float lit = 0.0;
-  for (float i = 0.5; i < taps; i++) {
-    float r = sqrt(i / taps) * wide, t = i * 2.3999632 + a;
-    lit += step(s.z - 0.004 - r * 0.02, textureLod(shadowMap, s.xy + vec2(cos(t), sin(t)) * r * unit, 0.0).r);
-  }
-  return lit / taps;
-}
+uniform float shade, flour, span;
+vec2 onMap(vec2 p) { return (p - frame.xy) / frame.zw; }
 vec3 shoulder(vec3 c) { return mix(c, 0.78 + 0.22 * (1.0 - exp(-(c - 0.78) / 0.22)), step(0.78, c)); }
 `;
 
 const view = `
 uniform vec3 eye0, camR, camU, camF;
 uniform vec3 lens;         // focal / aspect, focal, -
-uniform vec2 jitter;
 vec4 project(vec3 p) {
   vec3 q = p - eye0;
   float w = dot(q, camF);
-  return vec4(vec2(dot(q, camR) * lens.x, dot(q, camU) * lens.y) + jitter * w, (w - 1.0) / 60.0 * 2.0 * w - w, w);
+  return vec4(vec2(dot(q, camR) * lens.x, dot(q, camU) * lens.y), (w - 1.0) / 60.0 * 2.0 * w - w, w);
 }`;
 
 const mochiGroundFrag = `#version 300 es
@@ -1245,38 +1307,47 @@ precision highp float;
 in vec2 uv; out vec4 o;
 ${light}
 uniform vec3 camR, camU, camF, lens;
-uniform vec2 jitter;
 uniform float solid;
+/* The letters stand in one plane, so the shadow at a point behind them is what the light crosses there: sharp near the foot, wide further back. */
+float fallen(vec3 p) {
+  float s = max(-p.z, 0.0) / toLight.z;
+  vec2 at = p.xy + toLight.xy * s, m = onMap(at);
+  float soft = 0.05 + 0.18 * s;
+  float a = mix(texture(near1, m).a * 3.0, texture(near2, m).a * 2.9, smoothstep(0.05, 0.17, soft));
+  a = mix(a, texture(near3, m).a * 2.7, smoothstep(0.17, 0.42, soft));
+  return smoothstep(0.05, 1.0, a) * smoothstep(0.10, -0.04, p.z);
+}
 void main() {
-  vec2 q = (uv * 2.0 - 1.0 - jitter) / lens.xy;
+  vec2 q = (uv * 2.0 - 1.0) / lens.xy;
   vec3 rd = normalize(camF + camR * q.x + camU * q.y);
   float t = rd.y < -0.001 ? -eye.y / rd.y : 1e3;
   t = min(t, 1e3);
   vec3 p = eye + rd * t;
   // The sweep: the floor curves up into the backdrop without a line.
   float back = smoothstep(0.34, 0.02, -rd.y);
-  float pooled = exp(-dot(vec2(p.x, p.z * 1.3) / span, vec2(p.x, p.z * 1.3) / span) * 0.45);
-  vec3 base = ground * (0.90 + 0.17 * pooled);
-  base = mix(base, mix(ground, vec3(1.0), 0.55), back * 0.85);
+  vec2 d = vec2(p.x, p.z * 1.3) / (span + 0.4);
+  vec3 base = ground * (0.88 + 0.20 * exp(-dot(d, d) * 0.45));
+  base = mix(base, mix(ground, vec3(1.0), 0.42), back * 0.85);
   float fall = 1.0;
   vec3 tone = vec3(1.0), glow = vec3(0.0);
   if (-p.z < 6.0) {
     float z = abs(p.z);
     // What stands close by takes light from the dome and gives some of its own colour back.
-    vec4 a = close1(vec2(p.x, 0.05)), b = close2(vec2(p.x, 0.22));
-    float touch = smoothstep(0.0, 0.3, a.a) * exp(-z * z / 0.022);
+    vec4 a = texture(near1, onMap(vec2(p.x, 0.05))), b = texture(near2, onMap(vec2(p.x, 0.22)));
+    float touch = smoothstep(0.02, 0.32, a.a) * exp(-z * z / 0.020);
     float stand = smoothstep(0.0, 0.42, b.a) * exp(-z / 0.42);
-    float ao = (1.0 - 0.72 * touch * shade) * (1.0 - 0.5 * stand * shade);
-    float key = mix(1.0, keyShadow(p + vec3(0.0, 0.004, 0.0)), shade * smoothstep(6.0, 4.0, -p.z));
-    vec3 dim = ground * vec3(0.46, 0.55, 0.72) * 0.9;
-    tone = mix(dim + 0.06, vec3(1.0), key) * mix(ground * 0.6, vec3(1.0), ao);
+    float ao = (1.0 - 0.80 * touch * shade) * (1.0 - 0.5 * stand * shade);
+    float key = 1.0 - fallen(p) * 0.92 * shade * smoothstep(6.0, 3.5, -p.z);
+    vec3 dim = ground * vec3(0.44, 0.52, 0.68) * 0.9;
+    tone = mix(dim + 0.05, vec3(1.0), key) * mix(ground * 0.55, vec3(1.0), ao);
     fall = key * ao;
-    glow = b.rgb * exp(-z / 0.42) * 0.17 * ground;
+    glow = b.rgb * exp(-z / 0.42) * 0.20 * ground;
     // A dusting of flour where the letters come down.
-    float zone = exp(-z * z / 0.10) * smoothstep(span + 0.9, span - 0.4, abs(p.x));
-    float drift = smoothstep(0.35, 0.85, vnoise(p.xz * vec2(3.0, 6.0) + 3.0));
-    float grain = grains(p.xz * 38.0, 0.12 + 0.5 * drift) * 0.8 + grains(p.xz * 71.0 + 5.0, 0.2 + 0.6 * drift) * 0.6 + 0.35 * drift * vnoise(p.xz * 24.0);
-    base = mix(base, vec3(0.97), clamp(grain * zone * flour * 0.62, 0.0, 0.8));
+    float zone = exp(-z * z / 0.10) * smoothstep(span + 0.9, span - 0.4, abs(p.x)) * flour;
+    if (zone > 0.004) {
+      vec2 n = texture(noise, p.xz * vec2(0.46, 0.7) + 0.3).zw;
+      base = mix(base, vec3(0.97), clamp((n.y * 1.1 + 0.30 * n.x) * zone * 0.8, 0.0, 0.85));
+    }
   }
   if (solid > 0.5) o = vec4(shoulder(base * tone + glow), 1.0);
   else o = vec4(0.0, 0.0, 0.0, clamp((1.0 - fall) * 0.62, 0.0, 1.0));
@@ -1322,65 +1393,61 @@ void main() {
   // height = puff * sqrt(swell): written this way the normal stays finite right up to the edge.
   vec3 n = normalize(vec3(-0.5 * puff * bulge * g, sqrt(swell) + 1e-4));
   n.z *= who.y;
-  // Hand-made: slow dents and a powdery tooth, fixed to the dough.
-  vec2 s = tex / 160.0 + who.x * 7.3;
-  vec2 e = vec2(0.02, 0.0);
-  float d0 = vnoise(s * 7.0);
-  n.xy += (vec2(vnoise((s + e) * 7.0), vnoise((s + e.yx) * 7.0)) - d0) * -0.42;
-  float t0 = vnoise(s * 120.0);
-  n.xy += (vec2(vnoise((s + e * 0.2) * 120.0), vnoise((s + e.yx * 0.2) * 120.0)) - t0) * 0.075 * (0.3 + flour);
-  n = normalize(n);
+  vec4 hand = texture(noise, tex / 320.0 + who.x * vec2(0.37, 0.61));
+  vec2 bump = hand.xy - 0.5;
+  n = normalize(vec3(n.xy + bump * (0.5 + 0.3 * flour), n.z));
   vec3 v = normalize(eye - at);
   float nv = clamp(dot(n, v), 0.0, 1.0);
 
   /* flour clings in patches, more on top */
-  float patchy = smoothstep(0.42, 0.85, vnoise(s * 4.5 + 2.0) * 0.6 + vnoise(s * 11.0) * 0.4);
-  float speck = grains(s * 46.0, 0.10 + 0.5 * patchy) + 0.7 * grains(s * 83.0 + 4.0, 0.12 + 0.6 * patchy);
-  float dusted = clamp((patchy * 0.30 + speck * 0.30) * (0.8 + 0.35 * n.y) * flour, 0.0, 0.7);
+  float dusted = clamp((0.10 + hand.z * 0.34 + hand.w * 0.62) * (0.75 + 0.4 * n.y) * flour, 0.0, 0.72);
   vec3 skinTone = mix(own, vec3(0.98, 0.955, 0.925), dusted);
 
   /* key: a wide softbox; red travels furthest inside the dough, so the terminator is warm */
   float ndl = dot(n, toLight);
-  vec3 wrap = vec3(0.58, 0.36, 0.26);
+  vec3 wrap = vec3(0.62, 0.40, 0.30);
   vec3 lam = clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0);
   lam *= lam * (0.35 / (lam + 0.35)) * 1.35;
-  float key = mix(1.0, keyShadow(at + n * 0.03), shade * smoothstep(-0.35, 0.15, ndl));
+  // Strokes shade each other: is there dough higher than the ray, a little and a bit further towards the light?
+  vec3 s1 = at + toLight * 0.10, s2 = at + toLight * 0.27;
+  vec4 a = texture(near1, onMap(s1.xy)), b = texture(near2, onMap(at.xy + n.xy * 0.27));
+  float hid = smoothstep(0.0, 0.13, a.a - 0.25 - s1.z) * 0.55 + smoothstep(0.0, 0.16, texture(near2, onMap(s2.xy)).a - 0.24 - s2.z) * 0.5;
+  float key = 1.0 - clamp(hid, 0.0, 1.0) * shade * smoothstep(-0.35, 0.15, ndl);
   vec3 lit = pow(vec3(key), vec3(0.62, 0.88, 1.0));
 
   /* the rest of the room, and what neighbours take away from it */
-  vec4 a = close1(at.xy + n.xy * 0.085), b = close2(at.xy + n.xy * 0.27);
-  float occ = smoothstep(0.02, 0.30, a.a - 0.17 - max(at.z, 0.0) * 0.8) * 0.55 * (1.0 - n.z * 0.6);
-  occ += smoothstep(0.05, 0.40, b.a - 0.06 - max(at.z, 0.0) * 0.7) * 0.34 * (1.0 - n.z * 0.5);
+  float up = max(at.z, 0.0);
+  float occ = smoothstep(0.02, 0.30, texture(near1, onMap(at.xy + n.xy * 0.085)).a - 0.17 - up * 0.8) * 0.55 * (1.0 - n.z * 0.6);
+  occ += smoothstep(0.05, 0.40, b.a - 0.06 - up * 0.7) * 0.34 * (1.0 - n.z * 0.5);
   float down = exp(-max(at.y, 0.0) / 0.10) * clamp(0.45 - n.y, 0.0, 1.0);
   float ao = clamp(1.0 - (occ + down * 0.7) * shade, 0.08, 1.0);
   // Light trapped between coloured walls picks up their colour instead of going grey.
   vec3 ao3 = max(vec3(ao), ((skinTone * 2.0404 - 0.3324) * -ao + (skinTone * 4.7951 - 0.6417)) * -ao * ao + ao * (skinTone * 2.7552 + 0.6903));
   ao3 = mix(vec3(ao), clamp(ao3, 0.0, 1.0), 0.8);
   vec3 sky = mix(ground, vec3(1.0), 0.62);
-  vec3 dome = mix(ground * 0.52, sky, 0.5 + 0.5 * n.y) * 0.50 + vec3(0.13) * clamp(n.z, 0.0, 1.0);
+  vec3 dome = mix(ground * 0.52, sky, 0.5 + 0.5 * n.y) * 0.44 + vec3(0.10) * clamp(n.z, 0.0, 1.0);
   vec3 kin = b.rgb * clamp(length(n.xy), 0.0, 1.0) * 0.30 * smoothstep(0.05, 0.3, b.a);
 
-  vec3 light = vec3(1.03, 0.99, 0.94) * lam * lit * 0.92 + dome * ao3 + kin * ao;
+  vec3 light = vec3(1.03, 0.99, 0.94) * lam * lit * 1.02 + dome * ao3 + kin * ao;
   // Where little light arrives it has travelled through more dough: deeper colour, not greyer.
   float dimness = 1.0 - clamp(dot(light, vec3(0.34)), 0.0, 1.0);
   vec3 c = pow(skinTone, vec3(1.0 + 0.55 * dimness)) * light * (1.0 + 0.12 * dimness);
 
-  /* thin edges let light through */
-  float thin = exp(-swell * 170.0);
-  c += own * own * vec3(1.0, 0.72, 0.55) * thin * (0.10 + 0.16 * clamp(dot(-v, toLight) + 0.6, 0.0, 1.0)) * ao;
+  /* thin parts let light through */
+  float thin = exp(-swell * 110.0);
+  c += own * own * vec3(1.0, 0.72, 0.55) * thin * (0.14 + 0.24 * clamp(dot(-v, toLight) + 0.6, 0.0, 1.0)) * ao;
 
-  /* reflections: the softbox itself, a strip behind, and the dusty rim that only powder has */
+  /* reflections: the softbox itself, broken up by powder, a strip behind, and the velvet rim that only powder has */
   vec3 r = reflect(-v, n);
-  vec3 side = normalize(cross(vec3(0, 1, 0), toLight)), up = cross(toLight, side);
+  vec3 side = normalize(cross(vec3(0, 1, 0), toLight)), upper = cross(toLight, side);
   float rl = dot(r, toLight);
-  vec2 box = abs(vec2(dot(r, side), dot(r, up)) / max(rl, 1e-3)) - vec2(0.62, 0.40);
-  float edge = 0.17 + 0.5 * dusted;
+  vec2 box = abs(vec2(dot(r, side), dot(r, upper)) / max(rl, 1e-3)) - vec2(0.58, 0.36);
+  float edge = 0.30 + 0.55 * dusted;
   float soft = rl > 0.0 ? smoothstep(edge, -edge, box.x) * smoothstep(edge, -edge, box.y) : 0.0;
-  float fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-  float tooth = 0.75 + 0.5 * t0;
-  c += soft * (0.13 + fres * 0.5) * sheen * lit * (1.0 - dusted * 0.8) * tooth;
-  c += smoothstep(0.35, 0.95, dot(r, normalize(vec3(0.75, 0.55, -0.6)))) * 0.10 * ao * sheen;
-  c += mix(own, vec3(1.0), 0.6) * pow(1.0 - nv, 3.0) * 0.16 * (0.4 + 0.6 * ao) * (0.5 + 0.5 * n.y) * ao;
+  float nf = 1.0 - nv, fres = 0.04 + 0.96 * nf * nf * nf * nf * nf;
+  c += soft * (0.19 + fres * 0.5) * sheen * lit * (1.0 - dusted * 0.9) * (0.8 + bump.x * 2.0);
+  c += smoothstep(0.35, 0.95, dot(r, vec3(0.692, 0.507, -0.553))) * 0.10 * ao * sheen;
+  c += mix(own, vec3(1.0), 0.6) * nf * nf * (0.10 + 0.14 * flour) * (0.4 + 0.6 * ao) * (0.55 + 0.45 * n.y) * ao;
   o = vec4(shoulder(c), 1.0);
 }`;
 
@@ -1400,6 +1467,14 @@ precision highp float;
 in vec2 c; in float a; out vec4 o;
 void main() {
   float d = dot(c, c);
+  if (a > 1.0) {
+    // The fingertip: a soft disc with a clear edge, over a little shadow of its own.
+    float r = sqrt(d), k = a - 1.0;
+    float disc = smoothstep(0.80, 0.74, r) * (0.30 + 0.70 * smoothstep(0.54, 0.70, r)) * k;
+    float dark = smoothstep(1.0, 0.6, r) * 0.28 * k * (1.0 - disc);
+    o = vec4(vec3(1.0) * disc, disc + dark);
+    return;
+  }
   float f = d < 1.0 ? (1.0 - d) * (1.0 - d) * a : 0.0;
   o = vec4(vec3(0.97, 0.965, 0.95) * f, f);
 }`;
@@ -1425,20 +1500,27 @@ const smooth = (a, b, x) => {
 /* ========================================================================== pieces/mochi/world */
 
 /**
- * Soft bodies in a plane: springs and area-keeping cells solved with small-step XPBD, one pass per
- * 1/240 s. Bodies touch through skin discs, stick to each other and to a floor that is itself a
- * springy board, so a heavy landing travels sideways and makes the neighbours hop.
- * Units: em and seconds. Angles are counter-clockwise.
+ * Soft bodies in a plane. Every lattice cell is pulled towards the nearest rotation of its rest shape,
+ * so a cell that was turned inside out always finds its way back, and none stretches past a limit.
+ * One Gauss-Seidel sweep per 1/240 s. Bodies touch through skin discs and stick to the floor; a guide
+ * brings each letter back to its place, on its feet if it can, with a hop if it cannot.
+ *
+ * Units: em and seconds, angles counter-clockwise. Nothing here knows how large the canvas is, so the
+ * same word always falls the same way.
  */
 const MOCHI_DT = 1 / 240;
 const MOCHI_DUST = 220;
-const BOARD = 28;
-const PATCH = 20;
+const PATCH = 28;
+/** Seconds from letting go to the height where the physics takes over. */
+const LEAD = 0.1;
+/** Seconds a letter crouches before it hops. */
+const CROUCH = 0.12;
 
 function mochiWorld(
   places,
   feel,
   room,
+  pinch,
   cue,
   pick,
 ) {
@@ -1446,16 +1528,15 @@ function mochiWorld(
   const B = places.length;
   const from = new Int32Array(B + 1);
   const discFrom = new Int32Array(B + 1);
-  const springFrom = new Int32Array(B + 1);
   const cellFrom = new Int32Array(B + 1);
   places.forEach(({ body }, b) => {
     from[b + 1] = from[b] + body.mass.length;
     discFrom[b + 1] = discFrom[b] + body.discRadius.length;
-    springFrom[b + 1] = springFrom[b] + body.length.length;
-    cellFrom[b + 1] = cellFrom[b] + body.area.length;
+    cellFrom[b + 1] = cellFrom[b] + body.firm.length;
   });
   const N = from[B];
   const D = discFrom[B];
+  const C = cellFrom[B];
   const mass = new Float64Array(N);
   const im = new Float64Array(N);
   const qx = new Float64Array(N); // rest shape around its own centre of mass
@@ -1466,17 +1547,17 @@ function mochiWorld(
   const goalX = new Float64Array(B);
   const goalY = new Float64Array(B);
   const inertia = new Float64Array(B);
-  const sa = new Int32Array(springFrom[B]);
-  const sb = new Int32Array(springFrom[B]);
-  const sl = new Float64Array(springFrom[B]);
-  const sk = new Float64Array(springFrom[B]);
-  const cell = new Int32Array(cellFrom[B] * 4);
-  const cellArea = new Float64Array(cellFrom[B]);
+  const cell = new Int32Array(C * 4);
+  const cellK = new Float64Array(C);
+  const cellX = new Float64Array(C); // offset of the cell's centre of mass from its middle
+  const cellY = new Float64Array(C);
+  const cellT = new Float64Array(C); // the same for the twist pattern + - + -
   const dn = new Int32Array(D * 4);
   const dw = new Float64Array(D * 4);
   const dr = new Float64Array(D);
+  const discX = new Float64Array(D); // where the disc is once the word can be read
   const di = new Float64Array(D); // how easily the disc moves: Σ w² / m
-  const stiffness = 17000 * 0.11 ** feel.softness;
+  const elastic = 0.62 * 0.075 ** feel.softness; // share of the strain taken back per step
   places.forEach(({ body, size, x, y, heavy }, b) => {
     const o = from[b];
     let m = 0, cx = 0, cy = 0;
@@ -1493,49 +1574,50 @@ function mochiWorld(
     goalX[b] = x + cx;
     goalY[b] = y + cy;
     for (let n = o; n < from[b + 1]; n++) { qx[n] = restX[n] - cx; qy[n] = restY[n] - cy; inertia[b] += mass[n] * (qx[n] ** 2 + qy[n] ** 2); }
-    for (let i = 0; i < body.length.length; i++) {
-      const k = springFrom[b] + i;
-      sa[k] = o + body.springs[i * 2];
-      sb[k] = o + body.springs[i * 2 + 1];
-      sl[k] = body.length[i] * size;
-      sk[k] = 1 / (stiffness * body.stiff[i] * heavy * dt * dt);
-    }
-    for (let i = 0; i < body.area.length; i++) {
+    const hx = (body.cellWidth * size) / 2, hy = (body.cellHeight * size) / 2;
+    for (let i = 0; i < body.firm.length; i++) {
       const k = cellFrom[b] + i;
-      for (let e = 0; e < 4; e++) cell[k * 4 + e] = o + body.cells[i * 4 + e];
-      cellArea[k] = body.area[i] * size * size;
+      const e = [0, 1, 2, 3].map((q) => (cell[k * 4 + q] = o + body.cells[i * 4 + q])).map((n) => mass[n]);
+      const all = e[0] + e[1] + e[2] + e[3];
+      cellK[k] = body.firm[i];
+      cellX[k] = (hx * (e[1] + e[2] - e[0] - e[3])) / all;
+      cellY[k] = (hy * (e[2] + e[3] - e[0] - e[1])) / all;
+      cellT[k] = (e[0] - e[1] + e[2] - e[3]) / all;
     }
     for (let i = 0; i < body.discRadius.length; i++) {
       const k = discFrom[b] + i;
       dr[k] = body.discRadius[i] * size;
+      discX[k] = x;
       for (let e = 0; e < 4; e++) {
         dn[k * 4 + e] = o + body.discNode[i * 4 + e];
         dw[k * 4 + e] = body.discWeight[i * 4 + e];
+        discX[k] += restX[dn[k * 4 + e]] * dw[k * 4 + e];
         di[k] += dw[k * 4 + e] ** 2 * im[dn[k * 4 + e]];
       }
     }
   });
-  // The softer the dough and the stronger gravity, the more of its weight the guide takes, or it could not stand.
-  const support = Math.max(0.35, 1 - (0.5 * stiffness * 20) / (5600 * feel.gravity));
   const px = new Float64Array(N);
   const py = new Float64Array(N);
   const X = new Float64Array(D);
   const Y = new Float64Array(D);
   const box = new Float64Array(B * 4);
   const active = new Uint8Array(B);
+  const ghost = new Uint8Array(B);
   const midX = new Float64Array(B);
   const midY = new Float64Array(B);
-  const lost = new Uint8Array(B);
+  const home = new Float64Array(B);
+  const sinB = new Float64Array(B);
+  const cosB = new Float64Array(B);
   const listA = new Int32Array(96);
   const listB = new Int32Array(96);
 
   const g = feel.gravity;
-  const calm = 1.6 + 15 * (1 - feel.bounce) ** 1.5;
-  const viscous = 0.9 + 2.6 * (1 - feel.bounce);
-  const span = room.half + 1.5;
-  const cellW = (span * 2) / (BOARD - 1);
-  const boardMass = 34 - 22 * feel.bounce;
+  const beat = Math.sqrt(20 / g); // everything ballistic keeps its shape and only changes pace
+  const calm = 1.3 + 13 * (1 - feel.bounce) ** 1.6;
   const tack = feel.stickiness;
+  // Soft dough under strong gravity could not stand: the guide takes part of its weight once it has a footing.
+  const support = clamp(0.25 + 0.55 * feel.softness + (g - 20) * 0.012, 0.2, 0.92);
+  const reachMax = Math.max(0, ...places.map((p) => Math.abs(p.x) + (p.body.width * p.size) / 2));
 
   /** Where a disc is right now. Discs share nodes, so moving one moves others: always look again. */
   const locate = (d) => {
@@ -1575,208 +1657,517 @@ function mochiWorld(
     }
   };
 
+  /* ---- the way in: every letter passes the same height at the same speed, whatever the frame ---- */
+  const last = (p) => p.rank === B - 1 && B > 1;
+  const entryY = (b) => goalY[b] + 1.3;
+  const entryV = (b) => (last(places[b]) ? 5.2 : 3.2 + 1.2 * hash(b, feel.seed, 5)) / beat;
+  /** Put a waiting letter `left` seconds before that height. */
+  const hang = (s, b, left) => {
+    const p = places[b];
+    const w = (hash(b, feel.seed, 4) - 0.5) * 2;
+    const turn = (hash(b, feel.seed, 1) - 0.5) * (last(p) ? 0.3 : 1) - w * left;
+    const c = Math.cos(turn), q = Math.sin(turn);
+    const v = entryV(b);
+    // A tall frame means a longer way to fall in the same time: fast at first, the right speed at the end.
+    const extra = Math.max(0, room.top + p.body.height * p.size * 0.8 + 0.1 - entryY(b) - v * LEAD) / LEAD ** 2;
+    const cx = goalX[b] + (hash(b, feel.seed, 2) - 0.5) * 0.16;
+    const cy = entryY(b) + v * left + extra * left * left;
+    for (let n = from[b]; n < from[b + 1]; n++) {
+      const X0 = qx[n] * c - qy[n] * q, Y0 = qx[n] * q + qy[n] * c;
+      s.x[n] = cx + X0;
+      s.y[n] = cy + Y0;
+      s.vx[n] = -w * Y0;
+      s.vy[n] = -v - 2 * extra * left + w * X0;
+    }
+  };
+
   function init() {
     const s = {
       x: new Float64Array(N), y: new Float64Array(N), vx: new Float64Array(N), vy: new Float64Array(N),
-      h: new Float64Array(BOARD), hv: new Float64Array(BOARD),
-      stuck: new Float64Array(D).fill(NaN), landed: new Float64Array(B).fill(-1), free: new Float64Array(B).fill(9),
-      down: false, grip: -1, fx: 0, fy: 0, held: 0,
+      stuck: new Float64Array(D).fill(NaN), air: new Float64Array(B), landed: new Float64Array(B).fill(-1), free: new Float64Array(B).fill(9),
+      hop: new Float64Array(B).fill(9), fly: new Float64Array(B), bump: new Float64Array(B).fill(9), lift: new Float64Array(B),
+      home: new Uint8Array(B), knot: new Float64Array(B), thud: -1, slide: 0, foot: new Uint8Array(B), gone: new Uint8Array(B),
+      down: false, demo: false, grip: -1, fx: 0, fy: 0, fvx: 0, fvy: 0, held: 0,
       patch: new Int32Array(PATCH), patchW: new Float64Array(PATCH), patchX: new Float64Array(PATCH), patchY: new Float64Array(PATCH),
       dust: new Float64Array(MOCHI_DUST * 8).fill(9), next: 0, step: 0,
     };
-    places.forEach((p, b) => {
-      // Each letter waits above the frame, a little askew, already on its way down.
-      const last = p.rank === B - 1 && B > 1;
-      const turn = (hash(b, feel.seed, 1) - 0.5) * (last ? 0.35 : 1.1);
-      const c = Math.cos(turn), q = Math.sin(turn);
-      const cx = goalX[b] + (hash(b, feel.seed, 2) - 0.5) * 0.18;
-      const cy = room.top + p.body.height * p.size * 0.75 + 0.25 + p.row * 2.6;
-      const w = (hash(b, feel.seed, 4) - 0.5) * 2.4;
-      const fall = (last ? 4.2 : 2.6 + 1.4 * hash(b, feel.seed, 5)) * Math.sqrt(g / 20);
-      for (let n = from[b]; n < from[b + 1]; n++) {
-        const X0 = qx[n] * c - qy[n] * q, Y0 = qx[n] * q + qy[n] * c;
-        s.x[n] = cx + X0;
-        s.y[n] = cy + Y0;
-        s.vx[n] = -w * Y0;
-        s.vy[n] = -fall + w * X0;
-      }
-    });
+    places.forEach((_, b) => hang(s, b, LEAD));
     return s;
   }
 
-  const clone = (s) => ({
-    ...s, x: s.x.slice(), y: s.y.slice(), vx: s.vx.slice(), vy: s.vy.slice(), h: s.h.slice(), hv: s.hv.slice(),
-    stuck: s.stuck.slice(), landed: s.landed.slice(), free: s.free.slice(),
-    patch: s.patch.slice(), patchW: s.patchW.slice(), patchX: s.patchX.slice(), patchY: s.patchY.slice(), dust: s.dust.slice(),
-  });
+  const clone = (s) => {
+    const c = { ...s };
+    for (const k in c) { const v = c[k]; if (ArrayBuffer.isView(v)) c[k] = v.slice(); }
+    return c;
+  };
+
+  /** Distance from a point to the dough of one body. */
+  const distance = (s, b, x, y) => {
+    let best = 1e3;
+    for (let d = discFrom[b]; d < discFrom[b + 1]; d++) {
+      let u = 0, v = 0;
+      for (let e = d * 4; e < d * 4 + 4; e++) { u += s.x[dn[e]] * dw[e]; v += s.y[dn[e]] * dw[e]; }
+      best = Math.min(best, Math.hypot(u - x, v - y) - dr[d]);
+    }
+    return best;
+  };
+  const there = (s, b) => !s.gone[b] && (s.landed[b] >= 0 || s.air[b] >= LEAD);
 
   /** Take hold of the dough nearest to the finger. */
-  function grab(s) {
-    let best = 0.34, who = -1;
-    for (let b = 0; b < B; b++) {
-      if (!active[b]) continue;
-      for (let d = discFrom[b]; d < discFrom[b + 1]; d++) {
-        let x = 0, y = 0;
-        for (let e = d * 4; e < d * 4 + 4; e++) { x += s.x[dn[e]] * dw[e]; y += s.y[dn[e]] * dw[e]; }
-        const q = Math.hypot(x - s.fx, y - s.fy) - dr[d];
+  function grab(s, who) {
+    if (who < 0) {
+      let best = MOCHI_CATCH;
+      for (let b = 0; b < B; b++) {
+        if (!there(s, b)) continue;
+        const q = distance(s, b, s.fx, s.fy);
         if (q < best) { best = q; who = b; }
       }
     }
     s.grip = who;
     s.held = 0;
-    if (who < 0) {
-      // Nothing there: tap the board instead, and everybody standing on it feels it.
-      const k = clamp((s.fx + span) / cellW, 1, BOARD - 2);
-      for (let i = 0; i < BOARD; i++) s.hv[i] -= 5.5 * Math.exp(-((i - k) ** 2) / 4);
-      return;
-    }
+    if (who < 0) return shake(s, s.fx, 3.4); // nothing there: a slap on the floor, and everybody hops
+    s.hop[who] = 9;
+    s.fly[who] = 0;
+    s.bump[who] = 9;
     const near = [];
     for (let n = from[who]; n < from[who + 1]; n++) near.push([Math.hypot(s.x[n] - s.fx, s.y[n] - s.fy), n]);
     near.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const reach = Math.max(0.3 * places[who].size, near[Math.min(2, near.length - 1)][0] * 1.4);
+    // A handful, not a point: that is what keeps a pull from drawing a spike.
+    const reach = Math.max(0.35 * places[who].size, near[Math.min(4, near.length - 1)][0] * 1.35);
     for (const [r, n] of near) {
       if (r >= reach || s.held >= PATCH) break;
-      const w = (1 - (r / reach) ** 2) ** 2;
       s.patch[s.held] = n;
-      s.patchW[s.held] = w;
-      // Fingers pinch: what they hold gathers a little.
-      s.patchX[s.held] = (s.x[n] - s.fx) * 0.78;
-      s.patchY[s.held] = (s.y[n] - s.fy) * 0.78;
+      s.patchW[s.held] = 0.34 * (1 - (r / reach) ** 2) ** 4; // firm in the middle, barely there at the rim
+      s.patchX[s.held] = (s.x[n] - s.fx) * 0.8; // fingers pinch
+      s.patchY[s.held] = (s.y[n] - s.fy) * 0.8;
       s.held++;
     }
+  }
+
+  const middle = (s, b) => {
+    let x = 0;
+    for (let n = from[b]; n < from[b + 1]; n++) x += s.x[n] * mass[n];
+    return x / heft[b];
+  };
+  /** A jolt in the floor at x: it runs outwards and throws up whoever stands on it. */
+  function shake(s, x, speed, not = -1) {
+    for (let b = 0; b < B; b++) {
+      if (b === not || s.landed[b] < 0 || s.grip === b) continue;
+      const far = Math.abs(middle(s, b) - x);
+      s.bump[b] = 0.02 + far * 0.06;
+      s.lift[b] = (speed * Math.exp(-far * 0.12)) / beat;
+    }
+  }
+
+  /** The finger: where it is, and what happens when it closes and opens. */
+  function hand(s, q, c, t) {
+    const demo = q.down && !q.over;
+    let tx, ty;
+    if (demo && pinch) {
+      const shiver = smooth(0.75, 1, c.pull) * 0.012;
+      tx = pinch.x + pinch.dx * c.pull + Math.sin(t * 61) * shiver;
+      ty = pinch.y + pinch.dy * c.pull + Math.sin(t * 47) * shiver;
+    } else [tx, ty] = pick(q.x, q.y, t);
+    const onFloor = ty < -0.05; // in front of their feet: that is the floor, not a letter
+    ty = Math.max(0.05, ty);
+    // A visitor's hand takes over from the demo's, even in the middle of its pull.
+    if (q.down && (!s.down || s.demo !== demo) && (!demo || pinch)) {
+      s.down = true;
+      s.demo = demo;
+      s.fx = tx;
+      s.fy = ty;
+      s.fvx = s.fvy = 0;
+      s.grip = -1;
+      s.held = 0;
+      if (onFloor) shake(s, tx, 3.4);
+      else grab(s, demo ? pinch.who : -1);
+    }
+    if (q.down) {
+      // Pointer events come 60 times a second at best; glide between them.
+      const k = 1 - Math.exp(-dt * 60);
+      const mx = (tx - s.fx) * k, my = (ty - s.fy) * k;
+      s.fx += mx;
+      s.fy += my;
+      const v = 1 - Math.exp(-dt * 28);
+      s.fvx += (mx / dt - s.fvx) * v;
+      s.fvy += (my / dt - s.fvy) * v;
+    } else {
+      if (s.grip >= 0) {
+        const b = s.grip;
+        s.free[b] = 0;
+        // The swing of the hand goes into the whole letter, not only into the part that was held.
+        const swing = Math.hypot(s.fvx, s.fvy);
+        if (swing > 1.2) for (let n = from[b]; n < from[b + 1]; n++) { s.vx[n] += (s.fvx - s.vx[n]) * 0.65; s.vy[n] += (s.fvy - s.vy[n]) * 0.65; }
+      }
+      s.down = false;
+      s.grip = -1;
+      s.held = 0;
+    }
+  }
+
+  /** One letter as a whole: gravity, guidance, hops, inner friction. */
+  function lead(s, b, c, gx, gy, level, rush) {
+    const tipped = level <= 0;
+    const p = places[b];
+    if (s.gone[b]) { active[b] = 0; return; }
+    if (s.landed[b] < 0) {
+      if (s.air[b] === 0 && c.held(p.rank) > 0.5) { active[b] = 0; return; }
+      s.air[b] += dt;
+      if (s.air[b] <= LEAD + 1e-9) { hang(s, b, LEAD - s.air[b]); active[b] = 0; return; }
+    } else s.landed[b] += dt;
+    active[b] = 1;
+    if (s.grip !== b && s.free[b] < 9) s.free[b] = Math.min(8.9, s.free[b] + dt); // 9 = never touched
+    const mine = s.grip === b;
+    const a0 = from[b], a1 = from[b + 1];
+    let cx = 0, cy = 0, vx = 0, vy = 0;
+    for (let n = a0; n < a1; n++) { const m = mass[n]; cx += s.x[n] * m; cy += s.y[n] * m; vx += s.vx[n] * m; vy += s.vy[n] * m; }
+    const im0 = 1 / heft[b];
+    cx *= im0; cy *= im0; vx *= im0; vy *= im0;
+    midX[b] = cx;
+    midY[b] = cy;
+    let cs = 0, sn = 0, spin = 0, xx = 0, xy = 0, yy = 0;
+    for (let n = a0; n < a1; n++) {
+      const m = mass[n], X0 = s.x[n] - cx, Y0 = s.y[n] - cy;
+      cs += m * (qx[n] * X0 + qy[n] * Y0);
+      sn += m * (qx[n] * Y0 - qy[n] * X0);
+      spin += m * (X0 * s.vy[n] - Y0 * s.vx[n]);
+      xx += m * X0 * X0; xy += m * X0 * Y0; yy += m * Y0 * Y0;
+    }
+    const angle = Math.atan2(sn, cs);
+    spin /= xx + yy || 1;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    sinB[b] = sin;
+    cosB[b] = cos;
+
+    if (c.guide < 0.5 && !mine && s.landed[b] > 1 && (cx > room.edge + 1.2 || cy < -3)) { s.gone[b] = 1; active[b] = 0; return; }
+
+    const dx = goalX[b] - cx;
+    const dy = goalY[b] - cy;
+    s.hop[b] = Math.min(9, s.hop[b] + dt);
+    const flight = s.hop[b] - CROUCH;
+    const hopping = flight < s.fly[b];
+    ghost[b] = +(hopping && flight > 0);
+
+    /* a bump in the floor arrives */
+    if (s.bump[b] < 9) {
+      s.bump[b] -= dt;
+      // Caught in the air, a letter gets it when it touches down.
+      if (s.bump[b] <= 0 && (s.foot[b] || s.bump[b] < -0.2)) {
+        const missed = s.bump[b] < -0.2;
+        s.bump[b] = 9;
+        if (!missed && !hopping && !mine) {
+          const twist = (hash(b, s.step, 3) - 0.5) * 0.9 * s.lift[b];
+          for (let n = a0; n < a1; n++) { s.vx[n] -= twist * (s.y[n] - cy); s.vy[n] += s.lift[b] + twist * (s.x[n] - cx); }
+          for (let d = discFrom[b]; d < discFrom[b + 1]; d++) s.stuck[d] = NaN;
+          vy += s.lift[b];
+          spin += twist;
+        }
+      }
+    }
+
+    /* lost its place: crouch, then hop back to it */
+    const settled = s.landed[b] > 0.75 && s.free[b] > 1.15 && !mine && s.hop[b] > s.fly[b] + 0.7;
+    const arriving = s.free[b] >= 9 && s.landed[b] < 1;
+    const adrift = Math.abs(dx) > 0.2 || Math.abs(dy) > 0.24 || Math.abs(angle) > 0.42;
+    s.home[b] = adrift || hopping ? 0 : 1;
+    let astray = adrift || s.knot[b] > 0.3;
+    // A pile is rebuilt from the bottom up.
+    if (astray && p.y > 0.05 && s.free[b] < 3) for (let e = 0; e < B; e++) if (places[e].y < p.y - 0.3 && !s.home[e] && s.landed[e] >= 0) { astray = false; break; }
+    if (settled && astray && c.guide > 0.6 && s.foot[b] && level > 0.99 && Math.abs(vx) + Math.abs(vy) < 1.4) {
+      s.hop[b] = 0;
+      s.knot[b] = 0;
+      s.fly[b] = 9;
+    }
+    if (hopping && s.fly[b] === 9 && flight >= 0) {
+      const up = Math.max(0, dy);
+      // High enough to clear whoever stands in between.
+      const rise = up + 0.34 + 0.16 * Math.min(2, Math.abs(dx));
+      const v = Math.sqrt(2 * g * rise);
+      s.fly[b] = (v + Math.sqrt(Math.max(0, v * v - 2 * g * dy))) / g;
+      const w = -angle / s.fly[b];
+      for (let n = a0; n < a1; n++) {
+        s.vx[n] = s.vx[n] * 0.3 + dx / s.fly[b] - w * (s.y[n] - cy);
+        s.vy[n] = s.vy[n] * 0.3 + v + w * (s.x[n] - cx);
+      }
+      vx = dx / s.fly[b] + vx * 0.3;
+      vy = v + vy * 0.3;
+      spin = w + spin * 0.3;
+      ghost[b] = 1;
+      for (let d = discFrom[b]; d < discFrom[b + 1]; d++) s.stuck[d] = NaN;
+    }
+    const crouch = hopping && flight < 0 ? Math.sin((s.hop[b] / CROUCH) * Math.PI * 0.5) : 0;
+
+    /* the guide: a hand that is never strong, but never gives up */
+    const awake = s.landed[b] < 0 ? 0 : smooth(0.02, 0.5, s.landed[b]);
+    // Thrown far away it may lie where it fell for a while; it will hop home by itself.
+    const away = Math.abs(dx) > 0.35 && s.free[b] < 1.3;
+    const will = hopping || mine || away ? 0 : c.guide * awake * smooth(0.05, 0.6, s.free[b]);
+    const close = Math.abs(dx) < 0.3 ? 1 : 0.3;
+    let ax = will * clamp(dx * 190 * close - vx * 20, -60, 60) + gx;
+    home[b] = will;
+    let steer = 0;
+    let ay = gy;
+    const standing = s.foot[b] > 0;
+    if (s.foot[b]) ay += g * support * Math.max(will, mine ? 0 : 0.25) * level;
+    if (p.y > 0.05 && (standing || arriving)) {
+      // Upper rows: near its place a letter carries itself, or the whole pile would sag and slide apart.
+      // On the way in it is caught there even if whoever belongs underneath is still bouncing.
+      const near = c.guide * level * (mine ? 0 : 1) * smooth(0.4, 0.15, Math.abs(dx)) * (arriving ? +(dy > 0) : smooth(0.5, 0.3, Math.abs(dy)) * smooth(0, 0.12, s.landed[b]));
+      if (arriving && near > 0 && s.landed[b] < 0) s.landed[b] = 0;
+      ay += near * (g * Math.max(0, 0.96 - (standing ? support * will : 0)) + clamp(dy * 260 - vy * 22, -14, 140));
+    }
+    if (!level || c.tilt > 0.05) ax += rush * (1 + 9 * Math.max(0, s.slide - 0.3)) * (0.85 + 0.3 * hash(b, feel.seed, 8));
+    if (hopping && flight > 0) {
+      // Whatever it brushed against on the way, it comes down where it belongs.
+      const rem = Math.max(0.05, s.fly[b] - flight);
+      ax += clamp((dx / rem - vx) * 40, -90, 90);
+      ay += clamp((dy / rem + (g * rem) / 2 - vy) * 40, -90, 90);
+      steer = clamp((-angle / rem - spin) * 40, -260, 260);
+    }
+    const turn = steer + will * clamp(-angle * 900 - spin * 38, -260, 260) - (mine ? angle * 14 + spin * 3 : 0)
+      - (tipped ? (3 + 9 * hash(b, feel.seed, 9)) * (spin > -7 ? 1 : 0) : 0);
+
+    // Jelly: the slow, large wobble rings on, the fast, small one dies at once.
+    let l0 = 0, l1 = 0, l2 = 0, l3 = 0;
+    for (let n = a0; n < a1; n++) {
+      const m = mass[n], X0 = s.x[n] - cx, Y0 = s.y[n] - cy;
+      const u = s.vx[n] - vx + spin * Y0, w = s.vy[n] - vy - spin * X0;
+      l0 += m * u * X0; l1 += m * u * Y0; l2 += m * w * X0; l3 += m * w * Y0;
+    }
+    const det = 1 / (xx * yy - xy * xy + 1e-12);
+    const a = (l0 * yy - l1 * xy) * det, bb = (l1 * xx - l0 * xy) * det, cc = (l2 * yy - l3 * xy) * det, d = (l3 * xx - l2 * xy) * det;
+    // On the floor most of a landing goes into the dough and stays there.
+    const slow = calm * (mine ? 1.6 : (p.heavy > 2 ? (standing ? 3.2 : 1.8) : 1) * (standing ? 4.5 - 3 * feel.bounce : 1)) * (0.7 + 0.5 * will);
+    const keep = Math.exp(-slow * dt), quick = Math.exp(-(slow * 2 + 16) * dt);
+    const crushed = Math.max(0, 0.8 - Math.sqrt(cs * cs + sn * sn) / inertia[b]);
+    const memory = 190 * (1.25 - feel.softness) * (mine ? 0.35 : 1 + 9 * crushed + 3 * will + (hopping ? 2 : 0)) * dt;
+    const flat = 1 - 0.3 * crouch, broad = 1 + 0.2 * crouch;
+    const force = crouch ? memory * 6 : memory;
+    for (let n = a0; n < a1; n++) {
+      const X0 = s.x[n] - cx, Y0 = s.y[n] - cy;
+      const rx = vx - spin * Y0, ry = vy + spin * X0;
+      const fx = a * X0 + bb * Y0, fy = cc * X0 + d * Y0;
+      const ox = qx[n] * broad, oy = qy[n] * flat;
+      s.vx[n] = rx + fx * keep + (s.vx[n] - rx - fx) * quick + (ax - turn * Y0) * dt + (ox * cos - oy * sin - X0) * force;
+      s.vy[n] = ry + fy * keep + (s.vy[n] - ry - fy) * quick + (ay + turn * X0) * dt + (ox * sin + oy * cos - Y0) * force;
+    }
+    s.foot[b] = 0;
+  }
+
+  /** The dough itself: every cell towards its rest shape. */
+  function knead(s, b, c, t) {
+    const { body, size } = places[b];
+    const swell = 1 + c.breath * 0.012 * Math.sin(t * 2.1 + b * 1.7);
+    const hx = (body.cellWidth * size) / 2, hy = (body.cellHeight * size) / 2;
+    const ex = 0.25 / hx, ey = 0.25 / hy;
+    const first = cellFrom[b], count = cellFrom[b + 1] - first;
+    const give = elastic * (s.grip === b ? 0.3 : 1); // worked by hand, dough gives
+    // A pull or a hard landing has to be felt at the far end at once.
+    const sweeps = s.grip === b || (s.landed[b] >= 0 && s.landed[b] < 0.25) ? 2 : 1;
+    for (let j = 0; j < count * sweeps; j++) {
+      // Up, then down, so neither end is always last.
+      const k = first + ((s.step + ((j / count) | 0)) & 1 ? j % count : count - 1 - (j % count));
+      const o = k * 4;
+      const n0 = cell[o], n1 = cell[o + 1], n2 = cell[o + 2], n3 = cell[o + 3];
+      const x0 = px[n0], x1 = px[n1], x2 = px[n2], x3 = px[n3], y0 = py[n0], y1 = py[n1], y2 = py[n2], y3 = py[n3];
+      // Deformation of the cell: F takes the rest rectangle to where it is now.
+      const f0 = (x1 + x2 - x0 - x3) * ex, f1 = (x2 + x3 - x0 - x1) * ey;
+      const f2 = (y1 + y2 - y0 - y3) * ex, f3 = (y2 + y3 - y0 - y1) * ey;
+      // Nearest rotation, always a proper one: a cell inside out is told to turn back, not to stay.
+      let co = f0 + f3, si = f2 - f1;
+      const r = Math.sqrt(co * co + si * si);
+      if (r > 0.12) { co /= r; si /= r; } else { co = cosB[b]; si = sinB[b]; }
+      // F = R S. S is the stretch, symmetric.
+      let sa = co * f0 + si * f2, sb = 0.5 * (co * f1 + si * f3 - si * f0 + co * f2), sd = co * f3 - si * f1;
+      const wa = sa, wb = sb, wd = sd;
+      const e = give * cellK[k];
+      sa += (swell - sa) * e; sb -= sb * e; sd += (swell - sd) * e;
+      const area = sa * sd - sb * sb;
+      if (area > 0.05) { const z = 1 + 0.4 * (swell / Math.sqrt(area) - 1); sa *= z; sb *= z; sd *= z; }
+      // Limits: dough thins and thickens only so far.
+      const mid = (sa + sd) / 2, dev = Math.sqrt(((sa - sd) / 2) ** 2 + sb * sb);
+      const hi = Math.min(STRETCH, mid + dev), lo = Math.max(SQUEEZE, mid - dev);
+      if (hi < mid + dev || lo > mid - dev) {
+        const m2 = (hi + Math.min(lo, hi)) / 2, z = dev > 1e-9 ? Math.max(0, hi - lo) / 2 / dev : 0;
+        sa = m2 + (sa - mid) * z; sd = m2 + (sd - mid) * z; sb *= z;
+      }
+      const ga = sa - wa, gb = sb - wb, gd = sd - wd;
+      const m0 = co * ga - si * gb, m1 = co * gb - si * gd, m2 = si * ga + co * gb, m3 = si * gb + co * gd;
+      // The pattern no stretch can describe (a trapezoid) is mostly noise.
+      const tx = (x0 - x1 + x2 - x3) * 0.25 * 0.3, ty = (y0 - y1 + y2 - y3) * 0.25 * 0.3;
+      const ux = -cellX[k], uy = -cellY[k];
+      const bx = m0 * ux + m1 * uy + tx * cellT[k], by = m2 * ux + m3 * uy + ty * cellT[k];
+      const ax = m0 * hx, ay = m2 * hx, vx = m1 * hy, vy = m3 * hy;
+      px[n0] = x0 + bx - ax - vx - tx; py[n0] = y0 + by - ay - vy - ty;
+      px[n1] = x1 + bx + ax - vx + tx; py[n1] = y1 + by + ay - vy + ty;
+      px[n2] = x2 + bx + ax + vx - tx; py[n2] = y2 + by + ay + vy - ty;
+      px[n3] = x3 + bx - ax + vx + tx; py[n3] = y3 + by - ay + vy + ty;
+    }
+  }
+
+  /** Two letters touch. */
+  function touch(s, a, b, glue, level) {
+    // Somebody hopping home passes in front of the others.
+    if (ghost[a] || ghost[b]) return;
+    const x0 = Math.max(box[a * 4], box[b * 4]), x1 = Math.min(box[a * 4 + 2], box[b * 4 + 2]);
+    if (x0 >= x1) return;
+    const y0 = Math.max(box[a * 4 + 1], box[b * 4 + 1]), y1 = Math.min(box[a * 4 + 3], box[b * 4 + 3]);
+    if (y0 >= y1) return;
+    // Only discs inside the shared box can meet; usually a handful of each.
+    let na = 0, nb = 0;
+    for (let d = discFrom[a]; d < discFrom[a + 1] && na < 96; d++) { const r = dr[d] + glue; if (X[d] + r > x0 && X[d] - r < x1 && Y[d] + r > y0 && Y[d] - r < y1) listA[na++] = d; }
+    for (let d = discFrom[b]; d < discFrom[b + 1] && nb < 96; d++) { const r = dr[d] + glue; if (X[d] + r > x0 && X[d] - r < x1 && Y[d] + r > y0 && Y[d] - r < y1) listB[nb++] = d; }
+    // Just back from a hop, or tangled: ease apart instead of bursting.
+    const gentle = 0.75 * (0.12 + 0.88 * smooth(0, 0.35, Math.min(s.hop[a] - CROUCH - s.fly[a], s.hop[b] - CROUCH - s.fly[b])));
+    let met = false;
+    // Back in their places they let go of each other, or the gaps would never come out even.
+    const cling = tack * level * (1 - 0.92 * Math.min(home[a], home[b]));
+    // Tangled letters push apart along the line between them, not disc by disc, or they would lock.
+    let deep = 0;
+    for (let i = 0; i < na; i++) for (let j = 0; j < nb; j++) { const r = (dr[listA[i]] + dr[listB[j]]) * 0.55; if ((X[listB[j]] - X[listA[i]]) ** 2 + (Y[listB[j]] - Y[listA[i]]) ** 2 < r * r) deep++; }
+    const over = places[b].y > places[a].y + 0.05 || (places[b].y > places[a].y - 0.05 && places[b].rank > places[a].rank) ? b : a;
+    s.knot[over] = clamp(s.knot[over] + (deep > 3 ? dt : -dt * 0.5), 0, 1);
+    for (let i = 0; i < na; i++) {
+      const d = listA[i];
+      for (let j = 0; j < nb; j++) {
+        const e = listB[j];
+        const r = dr[d] + dr[e];
+        let dx = X[e] - X[d], dy = Y[e] - Y[d];
+        if (dx * dx + dy * dy >= (r + glue) * (r + glue)) continue;
+        locate(d);
+        locate(e);
+        dx = X[e] - X[d];
+        dy = Y[e] - Y[d];
+        const l2 = dx * dx + dy * dy;
+        if (l2 >= (r + glue) * (r + glue)) continue;
+        const l = Math.sqrt(l2) + 1e-9;
+        let nxv = dx / l, nyv = dy / l;
+        const gap = l - r;
+        if (deep > 1 || l < r * 0.45) {
+          const ox = midX[b] - midX[a], oy = midY[b] - midY[a], ol = Math.hypot(ox, oy) + 1e-9;
+          nxv = ox / ol;
+          nyv = oy / ol;
+        }
+        const share = di[d] / (di[d] + di[e]);
+        if (gap < 0) {
+          met = true;
+          const push = Math.min(0.05, -gap * gentle);
+          spread(d, -nxv * push * share, -nyv * push * share);
+          spread(e, nxv * push * (1 - share), nyv * push * (1 - share));
+          if (nyv > 0.5) s.foot[b] = 1;
+          else if (nyv < -0.5) s.foot[a] = 1;
+          // Sideways: skin drags skin.
+          let ux = 0, uy = 0;
+          for (let k = 0; k < 4; k++) {
+            const n = dn[d * 4 + k], m = dn[e * 4 + k];
+            ux += (px[m] - s.x[m]) * dw[e * 4 + k] - (px[n] - s.x[n]) * dw[d * 4 + k];
+            uy += (py[m] - s.y[m]) * dw[e * 4 + k] - (py[n] - s.y[n]) * dw[d * 4 + k];
+          }
+          const slip = ux * -nyv + uy * nxv;
+          const most = push * (0.25 * level + 0.8 * cling);
+          const f = clamp(slip, -most, most) * 0.6;
+          spread(d, -nyv * f * share, nxv * f * share);
+          spread(e, nyv * f * (1 - share), -nxv * f * (1 - share));
+        } else {
+          const pull = gap * 0.012 * cling * (s.grip === a || s.grip === b ? 5 : 1);
+          spread(d, nxv * pull * share, nyv * pull * share);
+          spread(e, -nxv * pull * (1 - share), -nyv * pull * (1 - share));
+        }
+      }
+    }
+    if (met) {
+      if (s.landed[a] < 0 && s.landed[b] >= 0) s.landed[a] = 0;
+      else if (s.landed[b] < 0 && s.landed[a] >= 0) s.landed[b] = 0;
+      // On top of a pile the heavy one never meets the floor, but the camera still feels it.
+      const c1 = last(places[a]) ? a : b;
+      if (s.thud < 0 && last(places[c1]) && places[c1].y > 0.05 && s.landed[c1] === 0) s.thud = 0;
+    }
+  }
+
+  /** The floor, and the sides of the frame for whatever was thrown. */
+  function ground(s, b, c, level) {
+    const tipped = level <= 0;
+    const o = b * 4;
+    if (s.free[b] < 8.9 && s.grip !== b && level > 0) {
+      const l = -room.half - box[o], r = box[o + 2] - room.half, u = box[o + 3] - room.top - 0.9;
+      if (l > 0 || r > 0 || u > 0) {
+        for (let d = discFrom[b]; d < discFrom[b + 1]; d++) {
+          const p = -room.half + dr[d] - X[d], q = X[d] - room.half + dr[d], v = Y[d] + dr[d] - room.top - 0.9;
+          if (p > 0) spread(d, Math.min(0.025, p * 0.4), 0);
+          else if (q > 0) spread(d, -Math.min(0.025, q * 0.4), 0);
+          if (v > 0) spread(d, 0, -Math.min(0.008, v * 0.1));
+        }
+      }
+    }
+    if (box[o + 1] > 0.4 || (hopsUp(s, b))) { for (let d = discFrom[b]; d < discFrom[b + 1]; d++) s.stuck[d] = NaN; return; }
+    // Dough that has been sitting for a while does not want to leave when somebody pulls.
+    const rested = s.grip === b ? smooth(0.2, 1.2, s.landed[b]) : 0;
+    const tear = (0.0008 + 0.0045 * tack * (0.15 * (1 - home[b]) + 26 * rested)) * level;
+    let hit = 0;
+    for (let d = discFrom[b]; d < discFrom[b + 1]; d++) {
+      const free = s.stuck[d] !== s.stuck[d];
+      if (Y[d] - dr[d] > 0.25 && free) continue;
+      locate(d);
+      if (tipped && X[d] > room.edge) { s.stuck[d] = NaN; continue; } // a tipped floor has an edge
+      const gap = Y[d] - dr[d];
+      if (gap < -0.8) continue; // fell off that edge
+      if (gap <= 0) {
+        const speed = -gap / dt;
+        spread(d, 0, -gap);
+        s.foot[b] = 1;
+        if (free && level > 0) {
+          hit = Math.max(hit, speed);
+          if (speed > 2.2 && feel.flour > 0 && hash(s.step, d, 7) < 0.8) puff(s, X[d], 0, speed, d);
+          s.stuck[d] = X[d];
+        }
+      } else if (!free) {
+        // Peeling: the skin stays down until it is pulled hard enough.
+        if (gap > tear) { s.stuck[d] = NaN; continue; }
+        spread(d, 0, -gap * 0.96);
+        s.foot[b] = 1;
+      }
+      if (s.stuck[d] === s.stuck[d]) {
+        s.stuck[d] += ((X[d] - s.stuck[d]) * c.guide * 16 + clamp(discX[d] - s.stuck[d], -0.3, 0.3) * home[b] * 7) * dt; // feet shuffle home, slowly
+        const slide = X[d] - s.stuck[d];
+        const most = 0.002 + 0.02 * level * (0.4 + tack);
+        if (Math.abs(slide) > most) s.stuck[d] = X[d] - Math.sign(slide) * most;
+        spread(d, -slide * 0.55 * level * (0.4 + 0.6 * tack), 0);
+      }
+    }
+    if (s.landed[b] < 0 && s.foot[b]) s.landed[b] = 0;
+    if (last(places[b]) && s.thud < 0 && hit > 0) {
+      // The last one is the heavy one, and everybody finds out.
+      s.thud = 0;
+      shake(s, middle(s, b), 3.4 + 1.1 * feel.bounce, b);
+    } else if (hit > 5 && s.free[b] < 2) shake(s, middle(s, b), Math.min(3.2, hit * 0.3), b); // dropped from high up by hand
   }
 
   function advance(s, t, input) {
     const c = cue(t);
     const gx = Math.sin(c.tilt) * g;
     const gy = -Math.cos(c.tilt) * g;
-    const level = 1 - smooth(0.03, 0.2, Math.abs(c.tilt));
+    const level = 1 - smooth(0.05, 0.25, Math.abs(c.tilt));
+    // On its way out nothing may stay behind: whatever gravity is, everybody is gone within a second.
+    const rush = Math.max(0, 2.9 * (room.edge + reachMax + 1.4) - gx) * (1 - level);
     s.step++;
-
-    /* ---- finger ---- */
+    if (level <= 0) s.slide += dt;
+    if (s.thud >= 0) s.thud += dt;
     const q = input.at(t);
-    if (q.down || s.down) {
-      const [tx, ty] = pick(q.x, q.y, t);
-      if (q.down && !s.down) { s.fx = tx; s.fy = Math.max(0.03, ty); s.down = true; grab(s); }
-      // Pointer events come 60 times a second at best; glide between them.
-      const k = 1 - Math.exp(-dt * 70);
-      s.fx += (tx - s.fx) * k;
-      s.fy += (Math.max(0.03, ty) - s.fy) * k;
-      if (!q.down) { if (s.grip >= 0) s.free[s.grip] = 0; s.down = false; s.grip = -1; s.held = 0; }
-    }
-
-    /* ---- each body as a whole: gravity, guidance, inner friction ---- */
-    for (let b = 0; b < B; b++) {
-      const p = places[b];
-      active[b] = c.held(p.rank) > 0.5 && s.landed[b] < 0 ? 0 : 1;
-      if (!active[b]) continue;
-      const a0 = from[b], a1 = from[b + 1];
-      if (s.landed[b] >= 0) s.landed[b] += dt;
-      if (s.grip !== b) s.free[b] += dt;
-      let cx = 0, cy = 0, vx = 0, vy = 0;
-      for (let n = a0; n < a1; n++) { const m = mass[n]; cx += s.x[n] * m; cy += s.y[n] * m; vx += s.vx[n] * m; vy += s.vy[n] * m; }
-      const im0 = 1 / heft[b];
-      cx *= im0; cy *= im0; vx *= im0; vy *= im0;
-      midX[b] = cx;
-      midY[b] = cy;
-      let cs = 0, sn = 0, spin = 0, wide = 0;
-      for (let n = a0; n < a1; n++) {
-        const m = mass[n], X0 = s.x[n] - cx, Y0 = s.y[n] - cy;
-        cs += m * (qx[n] * X0 + qy[n] * Y0);
-        sn += m * (qx[n] * Y0 - qy[n] * X0);
-        spin += m * (X0 * s.vy[n] - Y0 * s.vx[n]);
-        wide += m * (X0 * X0 + Y0 * Y0);
-      }
-      const angle = Math.atan2(sn, cs);
-      spin /= wide || 1;
-      const cos = Math.cos(angle), sin = Math.sin(angle);
-
-      // The guide: a hand that is never strong, but never gives up.
-      const awake = s.landed[b] < 0 ? 0 : smooth(0.02, 0.7, s.landed[b]);
-      const mine = s.grip === b ? 0.35 : 0.15 + 0.85 * smooth(0.1, 0.9, s.free[b]);
-      const will = c.guide * awake * mine;
-      const dx = goalX[b] - cx;
-      // Too far from home with neighbours in between: go over them, not through them.
-      const over = s.grip === b ? 0 : smooth(0.3, 0.75, Math.abs(dx)) * 1.15;
-      const dy = goalY[b] + over - cy;
-      // Still blocked after a while (thrown under the others): slip past behind them, there is depth to spare.
-      lost[b] = +(c.guide > 0.6 && s.landed[b] > 1 && s.free[b] > 1.6 && s.grip !== b && Math.hypot(dx, goalY[b] - cy) > 0.42);
-      const carried = Math.max(p.floats ? 1 : 0, over > 0.05 ? 1 : 0, support, p.y > 0.05 ? 0.75 : 0);
-      let ax = will * (clamp(dx * 150, -60, 60) - vx * 12);
-      let ay = will * (clamp(dy * (over || p.floats ? 80 : 34), -30, 34) - vy * (over || p.floats ? 11 : 3.5) + g * carried);
-      const turn = will * (clamp(-angle * 300, -330, 330) - spin * 17);
-      ax += gx;
-      ay += gy;
-      const keep = Math.exp(-calm * (s.grip === b ? 1.7 : p.heavy > 2 ? 2 : 1) * dt);
-      // The whole letter remembers its shape: faintly, but more and more the further it is crushed.
-      const crushed = Math.max(0, 0.78 - Math.sqrt(cs * cs + sn * sn) / inertia[b]);
-      const memory = 170 * (1.25 - feel.softness) * (1 + 14 * crushed + (s.grip === b ? 0 : 3 * will)) * dt;
-      const astray = s.grip === b ? 0 : 60 * will; // a foot folded under itself finds its way out
-      for (let n = a0; n < a1; n++) {
-        const X0 = s.x[n] - cx, Y0 = s.y[n] - cy;
-        const rx = vx - spin * Y0, ry = vy + spin * X0;
-        const mx = qx[n] * cos - qy[n] * sin - X0, my = qx[n] * sin + qy[n] * cos - Y0;
-        const back = memory * (1 + astray * (mx * mx + my * my));
-        s.vx[n] = rx + (s.vx[n] - rx) * keep + (ax - turn * Y0) * dt + mx * back;
-        s.vy[n] = ry + (s.vy[n] - ry) * keep + (ay + turn * X0) * dt + my * back;
-      }
-    }
-
-    /* ---- predict ---- */
+    if (q.down || s.down) hand(s, q, c, t);
+    for (let b = 0; b < B; b++) lead(s, b, c, gx, gy, level, rush);
     for (let b = 0; b < B; b++) {
       const go = active[b] ? dt : 0;
       for (let n = from[b]; n < from[b + 1]; n++) { px[n] = s.x[n] + s.vx[n] * go; py[n] = s.y[n] + s.vy[n] * go; }
     }
-
-    /* ---- dough ---- */
-    for (let b = 0; b < B; b++) {
-      if (!active[b]) continue;
-      const thick = places[b].heavy > 2 ? viscous * 2.5 : viscous; // the heavy one lands with a thud, not a bounce
-      const swell = 1 + c.breath * 0.011 * Math.sin(t * 2.1 + b * 1.7);
-      for (let k = springFrom[b]; k < springFrom[b + 1]; k++) {
-        const i = sa[k], j = sb[k];
-        const dx = px[j] - px[i], dy = py[j] - py[i];
-        const len = Math.sqrt(dx * dx + dy * dy) + 1e-9;
-        const rest = sl[k] * swell;
-        const w = im[i] + im[j];
-        // Beyond these limits dough stops being elastic and simply will not go further.
-        const hard = len > rest * 2.7 || len < rest * 0.4;
-        const want = len > rest * 2.7 ? rest * 2.7 : len < rest * 0.4 ? rest * 0.4 : rest;
-        // Dough is viscous: neighbours resist moving relative to each other, which also keeps contacts quiet.
-        const flow = ((dx - s.x[j] + s.x[i]) * dx + (dy - s.y[j] + s.y[i]) * dy) / len;
-        const f = hard ? (len - want) / (len * w) : (len - want + thick * flow) / (len * ((1 + thick) * w + (len > want ? sk[k] * 2.6 : sk[k]))); // gives more when pulled than when pressed
-        const mx = dx * f, my = dy * f;
-        px[i] += mx * im[i]; py[i] += my * im[i];
-        px[j] -= mx * im[j]; py[j] -= my * im[j];
-      }
-      const puffed = swell * swell;
-      for (let k = cellFrom[b]; k < cellFrom[b + 1]; k++) {
-        const o = k * 4;
-        const n0 = cell[o], n1 = cell[o + 1], n2 = cell[o + 2], n3 = cell[o + 3];
-        // Shoelace over the diagonals; its gradient is the opposite diagonal turned a quarter.
-        const ex = px[n2] - px[n0], ey = py[n2] - py[n0], fx = px[n3] - px[n1], fy = py[n3] - py[n1];
-        const miss = 0.5 * (ex * fy - ey * fx) - cellArea[k] * puffed;
-        const e2 = (ex * ex + ey * ey) * 0.25, f2 = (fx * fx + fy * fy) * 0.25;
-        const w = f2 * (im[n0] + im[n2]) + e2 * (im[n1] + im[n3]);
-        const l = (0.5 * miss) / (w + cellArea[k] * 0.02);
-        const lim = clamp(l, -0.2, 0.2) * 0.8;
-        px[n0] += lim * fy * im[n0]; py[n0] -= lim * fx * im[n0];
-        px[n2] -= lim * fy * im[n2]; py[n2] += lim * fx * im[n2];
-        px[n1] -= lim * ey * im[n1]; py[n1] += lim * ex * im[n1];
-        px[n3] += lim * ey * im[n3]; py[n3] -= lim * ex * im[n3];
-      }
-    }
-
-    /* ---- finger holds its patch ---- */
+    for (let b = 0; b < B; b++) if (active[b]) knead(s, b, c, t);
     for (let k = 0; k < s.held; k++) {
       const n = s.patch[k];
-      const w = s.patchW[k] * 0.55;
+      const w = s.patchW[k];
       px[n] += (s.fx + s.patchX[k] - px[n]) * w;
       py[n] += (s.fy + s.patchY[k] - py[n]) * w;
     }
 
-    /* ---- skin ---- */
-    const glue = (s.grip < 0 ? 0.05 : 0.09) * tack;
+    const glue = 0.045 * tack * level;
     for (let b = 0; b < B; b++) {
       const o = b * 4;
       box[o] = box[o + 1] = 1e9;
@@ -1792,136 +2183,10 @@ function mochiWorld(
         if (y + r > box[o + 3]) box[o + 3] = y + r;
       }
     }
-    for (let a = 0; a < B; a++) {
-      for (let b = a + 1; b < B; b++) {
-        if (lost[a] || lost[b]) continue;
-        const x0 = Math.max(box[a * 4], box[b * 4]), x1 = Math.min(box[a * 4 + 2], box[b * 4 + 2]);
-        if (x0 >= x1) continue;
-        const y0 = Math.max(box[a * 4 + 1], box[b * 4 + 1]), y1 = Math.min(box[a * 4 + 3], box[b * 4 + 3]);
-        if (y0 >= y1) continue;
-        // Only discs inside the shared box can meet; usually a handful of each.
-        let na = 0, nb = 0;
-        for (let d = discFrom[a]; d < discFrom[a + 1] && na < 96; d++) { const r = dr[d] + glue; if (X[d] + r > x0 && X[d] - r < x1 && Y[d] + r > y0 && Y[d] - r < y1) listA[na++] = d; }
-        for (let d = discFrom[b]; d < discFrom[b + 1] && nb < 96; d++) { const r = dr[d] + glue; if (X[d] + r > x0 && X[d] - r < x1 && Y[d] + r > y0 && Y[d] - r < y1) listB[nb++] = d; }
-        let met = false;
-        // Tangled letters push apart along the line between them, not disc by disc, or they would lock.
-        let deep = 0;
-        for (let i = 0; i < na; i++) for (let j = 0; j < nb; j++) { const r = (dr[listA[i]] + dr[listB[j]]) * 0.55; if ((X[listB[j]] - X[listA[i]]) ** 2 + (Y[listB[j]] - Y[listA[i]]) ** 2 < r * r) deep++; }
-        for (let i = 0; i < na; i++) {
-          const d = listA[i];
-          for (let j = 0; j < nb; j++) {
-            const e = listB[j];
-            const r = dr[d] + dr[e];
-            let dx = X[e] - X[d], dy = Y[e] - Y[d];
-            if (dx * dx + dy * dy >= (r + glue) * (r + glue)) continue;
-            locate(d);
-            locate(e);
-            dx = X[e] - X[d];
-            dy = Y[e] - Y[d];
-            const l2 = dx * dx + dy * dy;
-            if (l2 >= (r + glue) * (r + glue)) continue;
-            const l = Math.sqrt(l2) + 1e-9;
-            let nxv = dx / l, nyv = dy / l;
-            const gap = l - r;
-            if (deep > 1 || l < r * 0.45) {
-              const ox = midX[b] - midX[a], oy = midY[b] - midY[a], ol = Math.hypot(ox, oy) + 1e-9;
-              nxv = ox / ol;
-              nyv = oy / ol;
-            }
-            const share = di[d] / (di[d] + di[e]);
-            if (gap < 0) {
-              met = true;
-              const push = -gap * 0.75;
-              spread(d, -nxv * push * share, -nyv * push * share);
-              spread(e, nxv * push * (1 - share), nyv * push * (1 - share));
-              // Sideways: skin drags skin.
-              let ux = 0, uy = 0;
-              for (let k = 0; k < 4; k++) {
-                const n = dn[d * 4 + k], m = dn[e * 4 + k];
-                ux += (px[m] - s.x[m]) * dw[e * 4 + k] - (px[n] - s.x[n]) * dw[d * 4 + k];
-                uy += (py[m] - s.y[m]) * dw[e * 4 + k] - (py[n] - s.y[n]) * dw[d * 4 + k];
-              }
-              const slip = ux * -nyv + uy * nxv;
-              const most = push * (0.25 + 0.8 * tack) * level + 1e-5;
-              const f = clamp(slip, -most, most) * 0.6;
-              spread(d, -nyv * f * share, nxv * f * share);
-              spread(e, nyv * f * (1 - share), -nxv * f * (1 - share));
-            } else {
-              const pull = gap * 0.012 * tack * level * (s.grip === a || s.grip === b ? 12 : 1);
-              spread(d, nxv * pull * share, nyv * pull * share);
-              spread(e, -nxv * pull * (1 - share), -nyv * pull * (1 - share));
-            }
-          }
-        }
-        if (met) {
-          if (s.landed[a] < 0 && s.landed[b] >= 0) s.landed[a] = 0;
-          else if (s.landed[b] < 0 && s.landed[a] >= 0) s.landed[b] = 0;
-        }
-      }
-    }
+    for (let a = 0; a < B; a++) for (let b = a + 1; b < B; b++) if (active[a] && active[b]) touch(s, a, b, glue, level);
+    for (let b = 0; b < B; b++) if (active[b]) ground(s, b, c, level);
 
-    /* ---- floor and side walls ---- */
-    const open = Math.abs(c.tilt) > 0.02;
-    for (let b = 0; b < B; b++) {
-      if (!active[b]) continue;
-      // Dough that has been sitting for a while does not want to leave when somebody pulls.
-      const rested = s.grip === b ? smooth(0.2, 1.2, s.landed[b]) : 0;
-      const tear = (0.001 + 0.004 * tack) * (1 + 28 * tack * rested * level);
-      if (!open && (box[b * 4] < -room.half || box[b * 4 + 2] > room.half)) {
-        for (let d = discFrom[b]; d < discFrom[b + 1]; d++) {
-          const l = -room.half + dr[d] - X[d], r = X[d] - room.half + dr[d];
-          if (l > 0 && l < 0.6) spread(d, l * 0.8, 0);
-          else if (r > 0 && r < 0.6) spread(d, -r * 0.8, 0);
-        }
-      }
-      if (box[b * 4 + 1] > 0.4) { for (let d = discFrom[b]; d < discFrom[b + 1]; d++) s.stuck[d] = NaN; continue; }
-      for (let d = discFrom[b]; d < discFrom[b + 1]; d++) {
-        if (Y[d] > 0.45 && s.stuck[d] !== s.stuck[d]) continue;
-        locate(d);
-        if (open && X[d] > room.half + 0.35) { s.stuck[d] = NaN; continue; } // a tipped floor has an edge, just out of sight
-        const at = clamp((X[d] + span) / cellW, 0, BOARD - 1.001);
-        const k = at | 0, f = at - k;
-        const h = s.h[k] * (1 - f) + s.h[k + 1] * f;
-        const gap = Y[d] - dr[d] - h;
-        if (gap < -0.7) continue; // fell off the edge earlier
-        if (gap <= 0) {
-          const m = 1 / di[d];
-          const hit = -gap / dt;
-          spread(d, 0, -gap);
-          const kick = hit > 0.25 ? (m * hit) / (boardMass * 1.1) : 0;
-          s.hv[k] -= kick * (1 - f);
-          s.hv[k + 1] -= kick * f;
-          if (hit > 2.2 && feel.flour > 0 && s.stuck[d] !== s.stuck[d] && hash(s.step, d, 7) < 0.8) puff(s, X[d], h, hit, d);
-          if (s.landed[b] < 0) s.landed[b] = 0;
-          if (s.stuck[d] !== s.stuck[d]) s.stuck[d] = X[d];
-        } else if (s.stuck[d] === s.stuck[d]) {
-          // Peeling: the skin stays down until it is pulled hard enough.
-          if (gap > tear * level) { s.stuck[d] = NaN; continue; }
-          spread(d, 0, -gap * 0.96);
-        }
-        if (s.stuck[d] === s.stuck[d]) {
-          s.stuck[d] += (X[d] - s.stuck[d]) * c.guide * 14 * dt; // feet shuffle home, slowly
-          const slide = X[d] - s.stuck[d];
-          const most = 0.002 + 0.02 * level * (0.4 + tack);
-          if (Math.abs(slide) > most) s.stuck[d] = X[d] - Math.sign(slide) * most;
-          spread(d, -slide * (0.08 + 0.5 * level * (0.4 + 0.6 * tack)), 0);
-        }
-      }
-    }
-
-    /* ---- the board: a stretched string on springs ---- */
-    const kb = 700, cb = 9, wave = 34000;
-    let left = s.h[0];
-    for (let i = 0; i < BOARD; i++) {
-      const here = s.h[i];
-      const right = i < BOARD - 1 ? s.h[i + 1] : 0;
-      s.hv[i] += (wave * (left - 2 * here + right) - kb * here - cb * s.hv[i]) * dt;
-      left = here;
-    }
-    for (let i = 0; i < BOARD; i++) { s.hv[i] = clamp(s.hv[i], -4.5, 4.5); s.h[i] = clamp(s.h[i] + s.hv[i] * dt, -0.14, 0.12); }
-
-    /* ---- velocities ---- */
-    const top = 15 * dt;
+    const top = 17 * dt;
     for (let b = 0; b < B; b++) {
       if (!active[b]) continue;
       for (let n = from[b]; n < from[b + 1]; n++) {
@@ -1935,7 +2200,6 @@ function mochiWorld(
       }
     }
 
-    /* ---- flour ---- */
     const drag = Math.exp(-6.5 * dt);
     for (let o = 0; o < s.dust.length; o += 8) {
       if (s.dust[o + 6] > 1.6) continue;
@@ -1946,7 +2210,156 @@ function mochiWorld(
     }
   }
 
-  return { nodes: N, from, restX, restY, init, clone, advance };
+  const reach = (s, x, y) => {
+    let best = 1e3;
+    for (let b = 0; b < B; b++) if (there(s, b)) best = Math.min(best, distance(s, b, x, y));
+    return best;
+  };
+  return { nodes: N, from, restX, restY, reach, init, clone, advance };
+}
+
+/** The first moment of a hop, when the feet must not catch the floor again. */
+const hopsUp = (s, b) => { const f = s.hop[b] - CROUCH; return f >= 0 && f < Math.min(0.08, s.fly[b]); };
+/** How far beside the dough a finger may land and still take it. */
+const MOCHI_CATCH = 0.34;
+const STRETCH = 2.2;
+const SQUEEZE = 0.48;
+
+/* ================================================================================== core/glyph */
+
+let seg;
+function graphemes(s) {
+  seg ??= typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' }) : null;
+  return seg ? Array.from(seg.segment(s), (p) => p.segment) : Array.from(s);
+}
+
+const isCjk = (ch) => /[\u2e80-\u303f\u3040-\u30ff\u3100-\u312f\u31a0-\u31ef\u3400-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[\ud840-\ud888]/.test(ch);
+
+/* Kinsoku: what may not begin a line, and what may not end one. */
+const noStart = new Set('、。，．・：；？！）〕］｝〉》」』】〗〙〞’”…‥—～ー々!),.:;?]}%‰℃');
+const noEnd = new Set('（〔［｛〈《「『【〖〘〝‘“([{$£¥#');
+
+let pen;
+/** A shared 2D context for measuring. */
+function measurer(spec, px) {
+  pen ??= document.createElement('canvas').getContext('2d');
+  pen.font = fontAt(spec, px);
+  return pen;
+}
+
+/** Break, measure and place text. Newlines are honoured; Latin words stay whole. */
+function layoutText(source, spec) {
+  const { font, size, tracking = 0, leading = 1.2, width = Infinity, align = 'left' } = spec;
+  const ctx = measurer(font, size);
+  const gap = tracking * size;
+  const box = ctx.measureText('國Ågj');
+  const ascent = box.actualBoundingBoxAscent;
+  const descent = box.actualBoundingBoxDescent;
+
+  const rows = [];
+  for (const para of source.split('\n')) {
+    // 1. atoms: a CJK glyph, a Latin word, or a run of spaces
+    const atoms = [];
+    let word = [];
+    const push = (chars, space = false) => {
+      if (!chars.length) return;
+      const ws = chars.map((c, k) => {
+        if (space || k === chars.length - 1) return ctx.measureText(c).width;
+        return ctx.measureText(c + chars[k + 1]).width - ctx.measureText(chars[k + 1]).width; // keeps kerning
+      });
+      atoms.push({ chars, ws, w: ws.reduce((a, b) => a + b + gap, 0), space });
+    };
+    for (const ch of graphemes(para)) {
+      if (/^\s$/.test(ch)) { push(word); word = []; push([ch], true); }
+      else if (isCjk(ch)) { push(word); word = []; push([ch]); }
+      else word.push(ch);
+    }
+    push(word);
+    // 2. lines
+    let row = [];
+    let used = 0;
+    const flush = () => {
+      while (row.length && row[row.length - 1].space) row.pop();
+      rows.push(row);
+      row = [];
+      used = 0;
+    };
+    for (const a of atoms) {
+      if (used + a.w - gap > width + 0.01 && row.some((r) => !r.space) && !a.space) {
+        const carry = [];
+        const solid = () => row.filter((r) => !r.space).length;
+        // Move atoms down until the break is legal on both sides.
+        let head = a;
+        while (solid() > 1) {
+          const tail = row[row.length - 1];
+          if (tail.space) break;
+          if (!noStart.has(head.chars[0]) && !noEnd.has(tail.chars[tail.chars.length - 1])) break;
+          carry.unshift(row.pop());
+          head = tail;
+        }
+        flush();
+        for (const c of carry) { row.push(c); used += c.w; }
+      }
+      if (!row.length && a.space) continue;
+      row.push(a);
+      used += a.w;
+    }
+    flush();
+  }
+
+  // 3. place
+  const lineH = leading * size;
+  const lines = [];
+  const glyphs = [];
+  const widths = rows.map((r) => r.reduce((w, a) => w + a.w, 0) - (r.length ? gap : 0));
+  const full = Math.max(0, ...widths);
+  const outer = width === Infinity ? full : Math.max(width, full);
+  rows.forEach((r, k) => {
+    let x = align === 'left' ? 0 : align === 'center' ? (outer - widths[k]) / 2 : outer - widths[k];
+    const y = ascent + k * lineH;
+    const from = glyphs.length;
+    lines.push({ x, y, w: widths[k], from, to: from });
+    for (const a of r) {
+      a.chars.forEach((ch, q) => {
+        if (!a.space) glyphs.push({ ch, x, y, w: a.ws[q], line: k, i: glyphs.length, cjk: isCjk(ch) });
+        x += a.ws[q] + gap;
+      });
+    }
+    lines[k].to = glyphs.length;
+  });
+  return { glyphs, lines, width: outer, height: ascent + descent + (rows.length - 1) * lineH, size, ascent, descent };
+}
+
+/** The largest size at which the text fits a box, wrapping allowed. */
+function fitText(source, spec, box) {
+  let lo = 4;
+  let hi = box.max ?? Math.max(box.width, box.height) * 1.5;
+  const tryAt = (size) => layoutText(source, { ...spec, size, width: box.wrap === false ? undefined : box.width });
+  const words = (b) => b.lines.every((l) => l.w <= box.width + 0.5);
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    const b = tryAt(mid);
+    if (b.height <= box.height && words(b)) lo = mid;
+    else hi = mid;
+  }
+  return tryAt(lo);
+}
+function rasterize(ch, font, px, pad = 2) {
+  const m = measurer(font, px).measureText(ch);
+  const ox = Math.ceil(m.actualBoundingBoxLeft) + pad;
+  const oy = Math.ceil(m.actualBoundingBoxAscent) + pad;
+  const width = Math.max(1, ox + Math.ceil(m.actualBoundingBoxRight) + pad);
+  const height = Math.max(1, oy + Math.ceil(m.actualBoundingBoxDescent) + pad);
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.font = fontAt(font, px);
+  ctx.fillText(ch, ox, oy);
+  const rgba = ctx.getImageData(0, 0, width, height).data;
+  const data = new Uint8ClampedArray(width * height);
+  for (let i = 0; i < data.length; i++) data[i] = rgba[i * 4 + 3];
+  return { data, width, height, ox, oy };
 }
 
 /* ==================================================================================== core/sdf */
@@ -2016,6 +2429,8 @@ function transform(grid, w, h) {
  * One glyph turned into dough. Everything here is measured in em, y up, origin at the middle of
  * the ink's underside, and never changes afterwards: the simulation only moves the nodes.
  */
+
+const MOCHI_BIN = 0.02;
 
 /** Solve ∇²u = -2 inside the ink, u = 0 on its outline. √u is then a round, crease-free puff. */
 function swellField(sd, w, h) {
@@ -2125,7 +2540,7 @@ function mochiBody(ch, font, px, cell, fine) {
   // Thin typefaces are fattened, heavy ones hardly at all.
   const depths = sd.filter((v) => v < 0).sort();
   const heavy = depths.length ? -depths[(depths.length * 0.12) | 0] / px : 0;
-  sd = plump(sd, w, h, Math.min(0.032, Math.max(0.004, 0.078 - heavy)) * px, 0.016 * px);
+  sd = plump(sd, w, h, Math.min(0.032, Math.max(0.004, 0.078 - heavy)) * px, 0.026 * px);
   sd = soften(sd, w, h, 3);
   let x0 = w, x1 = -1, y0 = h, y1 = -1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (sd[y * w + x] < 0) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
@@ -2182,12 +2597,7 @@ function mochiBody(ch, font, px, cell, fine) {
   const nodes = [];
   const mass = [];
   const cells = [];
-  const area = [];
-  const spring = new Map();
-  const link = (a, b, k) => {
-    const key = Math.min(a, b) * 65536 + Math.max(a, b);
-    spring.set(key, Math.max(spring.get(key) ?? 0, k));
-  };
+  const firm = [];
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
       const k = live[j * nx + i];
@@ -2199,22 +2609,25 @@ function mochiBody(ch, font, px, cell, fine) {
         return id[s];
       });
       cells.push(...q);
-      area.push(sx * sy);
-      const s = k * (0.55 + 0.45 * Math.min(1, ink[j * nx + i] * 1.6));
-      for (let e = 0; e < 4; e++) link(q[e], q[(e + 1) % 4], s);
-      link(q[0], q[2], s * 0.8);
-      link(q[1], q[3], s * 0.8);
+      firm.push(k * (0.55 + 0.45 * Math.min(1, ink[j * nx + i] * 1.6)));
     }
   }
-  const springs = [];
-  const length = [];
-  const stiff = [];
-  for (const [key, k] of spring) {
-    const a = Math.floor(key / 65536);
-    const b = key % 65536;
-    springs.push(a, b);
-    length.push(Math.hypot(nodes[a * 2] - nodes[b * 2], nodes[a * 2 + 1] - nodes[b * 2 + 1]));
-    stiff.push(k);
+
+  /* ---- silhouettes, for even gaps and for standing on each other ---- */
+  const left = new Float32Array(Math.ceil(H / MOCHI_BIN)).fill(1e3);
+  const right = new Float32Array(left.length).fill(-1e3);
+  const under = new Float32Array(Math.ceil(W / MOCHI_BIN)).fill(1e3);
+  const top = new Float32Array(under.length).fill(-1e3);
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (sd[y * w + x] >= 0) continue;
+      const X = (x + 0.5 - cx) / px, Y = (base - y - 0.5) / px;
+      const j = Math.min(left.length - 1, (Y / MOCHI_BIN) | 0), i = Math.min(top.length - 1, ((X + W / 2) / MOCHI_BIN) | 0);
+      left[j] = Math.min(left[j], X);
+      right[j] = Math.max(right[j], X);
+      under[i] = Math.min(under[i], Y);
+      top[i] = Math.max(top[i], Y);
+    }
   }
 
   /* ---- skin discs: big ones first, then whatever they leave uncovered ---- */
@@ -2365,8 +2778,8 @@ function mochiBody(ch, font, px, cell, fine) {
   return {
     width: W, height: H, rise: (r.oy - base) / px, shift: (cx - r.ox) / px,
     nodes: Float64Array.from(nodes), mass: Float64Array.from(mass),
-    springs: Uint16Array.from(springs), length: Float64Array.from(length), stiff: Float64Array.from(stiff),
-    cells: Uint16Array.from(cells), area: Float64Array.from(area),
+    cells: Uint16Array.from(cells), cellWidth: sx, cellHeight: sy, firm: Float64Array.from(firm),
+    left, right, top, under,
     discNode: Uint16Array.from(discNode), discWeight: Float64Array.from(discWeight), discRadius: Float64Array.from(discRadius),
     surface: Float32Array.from(surface), pixel: Float32Array.from(pixel), node8, weight8, index: Uint32Array.from(index),
     tile, tileWidth: w, tileHeight: h,
@@ -2398,6 +2811,31 @@ function mochiOrder(weight, row, seed) {
   return rank;
 }
 
+/**
+ * How far apart the middles of two neighbours have to be for their outlines to just touch, `a` on the left.
+ * Shapes may lean into each other (A after V), but only a little: a word is read by its rhythm.
+ */
+function mochiNest(a, ka, b, kb) {
+  let need = -1e3;
+  const slack = 3; // bins above and below that count as the same height
+  for (let i = 0; i < a.right.length; i++) {
+    const j = Math.round((i * ka) / kb);
+    for (let q = Math.max(0, j - slack); q <= Math.min(b.left.length - 1, j + slack); q++) need = Math.max(need, a.right[i] * ka - b.left[q] * kb);
+  }
+  return Math.max(need, (a.width * ka + b.width * kb) / 2 - 0.14);
+}
+
+/** Height at which `b` comes to stand on `a`, `dx` to the right of it. Below zero when it misses. */
+function mochiStand(a, ka, b, kb, dx) {
+  let high = -1e3;
+  for (let i = 0; i < b.under.length; i++) {
+    const x = (((i + 0.5) * MOCHI_BIN - b.width / 2) * kb + dx) / ka;
+    const j = Math.floor((x + a.width / 2) / MOCHI_BIN);
+    if (j >= 0 && j < a.top.length) high = Math.max(high, a.top[j] * ka - b.under[i] * kb);
+  }
+  return high;
+}
+
 /* ==================================================================================== core/sim */
 
 /**
@@ -2405,13 +2843,12 @@ function mochiOrder(weight, row, seed) {
  * asking for any time gives the same state whether you played there, jumped there or went back.
  */
 class Sim {
+  cfg;
+  input;
   state;
   step = 0;
   saved = [];
-  constructor(
-    cfg,
-    input,
-  ) {
+  constructor(cfg, input) {
     this.cfg = cfg;
     this.input = input;
     this.state = cfg.init();
@@ -2478,7 +2915,7 @@ function linear(css) {
 /* ================================================================================ pieces/mochi */
 
 /**
- * Mochi: letters made of dough. Each glyph becomes a soft body (springs, constant area, sticky skin)
+ * Mochi: letters made of dough. Each glyph becomes a soft body (elastic cells, sticky skin)
  * that really falls, squashes, bumps into its neighbours and can be pinched, stretched and thrown.
  * The simulation is two-dimensional; the puff, the light and the shadows are three-dimensional.
  */
@@ -2486,7 +2923,7 @@ const params = {
   text: text('軟Q麻糬', '文字', { max: MOCHI_MAX, multiline: true, hint: '可換行；太長會自動分行疊起來' }),
   font: font('900 "Yuanti TC", "Hiragino Maru Gothic ProN", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
   palette: colors(['#ee6f3c', '#f9cf63', '#f4a3b4', '#fbf3e2', '#9dbb68'], '麻糬顏色', { hint: '依序分給每個字' }),
-  ground: color('#bcdcf0', '背景', { clear: true, hint: '選透明時只留字和影子' }),
+  ground: color('#9ccbe6', '背景', { clear: true, hint: '選透明時只留字和影子' }),
   size: num(1, '大小', { min: 0.5, max: 1.25, unit: '×' }),
   inflate: num(1, '蓬度', { min: 0.35, max: 1.6, hint: '字鼓起來的厚度' }),
   softness: num(0.5, '柔軟', { min: 0, max: 1, hint: '落地壓扁和拉長的程度' }),
@@ -2494,137 +2931,142 @@ const params = {
   gravity: num(20, '重力', { min: 6, max: 40, step: 1 }),
   stickiness: num(0.5, '黏性', { min: 0, max: 1, hint: '黏住地板和旁邊的字，要用力才拔得開' }),
   flour: num(0.6, '手粉', { min: 0, max: 1, hint: '字上、地上和落地揚起的粉' }),
-  sheen: num(0.7, '光澤', { min: 0, max: 1.5, hint: '柔光箱映在表面的亮度' }),
+  sheen: num(0.6, '光澤', { min: 0, max: 1.5, hint: '柔光箱映在表面的亮度' }),
   shadow: num(1, '陰影', { min: 0, max: 1 }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0 = 關閉' }),
 };
 
 function score(_, n) {
-  const each = n > 8 ? 0.7 / n : 0.115;
-  const last = 0.12 + each * (n - 1) + (n > 1 ? 0.42 : 0); // the heavy one keeps everybody waiting
-  const down = last + 0.42;
-  const pinch = down + 2.1;
-  const free = pinch + 1.02;
+  const each = n > 8 ? 0.7 / n : 0.11;
+  const last = 0.1 + each * (n - 1) + (n > 1 ? 0.56 : 0); // the heavy one keeps everybody waiting
+  const down = last + 0.32;
+  const pinch = down + 1.55;
+  const free = pinch + 1.2;
   const hold = free + 1.95;
   return {
     tracks: {
-      drop: { label: '放手', unit: '字', each, keys: [{ t: 0, v: 1, e: 'hold' }, { t: 0.12, v: 0 }] },
+      drop: { label: '放手', unit: '字', each, keys: [{ t: 0, v: 1, e: 'hold' }, { t: 0.1, v: 0 }] },
       heavy: { label: '最重的字', keys: [{ t: 0, v: 1, e: 'hold' }, { t: last, v: 0 }], count: 1 },
-      guide: { label: '引導歸位', keys: [{ t: 0, v: 0.35, e: curves.swing }, { t: down + 0.7, v: 1, e: 'linear' }, { t: hold, v: 1, e: [0.4, 0, 0.6, 1] }, { t: hold + 0.3, v: 0 }] },
-      breath: { label: '呼吸', keys: [{ t: down + 0.4, v: 0, e: curves.swing }, { t: down + 1.5, v: 1 }] },
-      pull: { label: '手指拉扯', keys: [{ t: pinch, v: 0, e: [0.45, 0, 0.35, 1] }, { t: pinch + 0.8, v: 1, e: 'linear' }, { t: free, v: 1.05 }], count: 1 },
-      tilt: { label: '地板傾斜', unit: '°', keys: [{ t: hold, v: 0, e: [0.4, 0, 0.5, 1] }, { t: hold + 0.28, v: -4, e: [0.6, 0, 0.3, 1] }, { t: hold + 0.75, v: 28, e: 'linear' }, { t: hold + 2, v: 35, e: curves.swing }, { t: hold + 2.6, v: 0 }] },
-      camera: { label: '鏡頭距離', keys: [{ t: 0, v: 1.05, e: curves.settle }, { t: down + 0.9, v: 1, e: 'linear' }, { t: hold, v: 0.97, e: curves.swing }, { t: hold + 2.6, v: 1.05 }] },
-      light: { label: '柔光箱移動', keys: [{ t: 0, v: -0.5, e: 'linear' }, { t: hold, v: 0.5, e: curves.swing }, { t: hold + 2.6, v: -0.5 }] },
+      guide: { label: '引導歸位', keys: [{ t: 0, v: 0.4, e: curves.swing }, { t: down + 0.6, v: 1, e: 'linear' }, { t: hold, v: 1, e: [0.4, 0, 0.6, 1] }, { t: hold + 0.2, v: 0 }] },
+      breath: { label: '呼吸', keys: [{ t: down + 0.4, v: 0, e: curves.swing }, { t: down + 1.4, v: 1 }] },
+      pull: { label: '手指拉扯', keys: [{ t: pinch, v: 0, e: 'hold' }, { t: pinch + 0.16, v: 0, e: [0.5, 0, 0.3, 1] }, { t: pinch + 0.92, v: 1, e: 'linear' }, { t: free, v: 1.06 }], count: 1 },
+      tilt: { label: '地板傾斜', unit: '°', keys: [{ t: hold, v: 0, e: [0.4, 0, 0.5, 1] }, { t: hold + 0.24, v: -4, e: [0.6, 0, 0.35, 1] }, { t: hold + 0.66, v: 27, e: 'linear' }, { t: hold + 1.15, v: 31, e: [0.6, 0, 0.2, 1] }, { t: hold + 1.65, v: 0 }] },
+      camera: { label: '鏡頭距離', keys: [{ t: 0, v: 1.05, e: curves.settle }, { t: down + 0.9, v: 1, e: 'linear' }, { t: hold, v: 0.97, e: curves.swing }, { t: hold + 1.65, v: 1.05 }] },
+      light: { label: '柔光箱移動', keys: [{ t: 0, v: -0.5, e: 'linear' }, { t: hold, v: 0.5, e: curves.swing }, { t: hold + 1.65, v: -0.5 }] },
     },
-    marks: [{ t: last + 0.36, label: '最後落地' }, { t: pinch, label: '捏住' }, { t: free, label: '放開' }, { t: hold + 0.6, label: '傾倒' }],
+    marks: [{ t: last + 0.32, label: '最後落地' }, { t: pinch, label: '捏住' }, { t: free, label: '放開' }, { t: hold + 0.5, label: '傾倒' }],
     hold,
-    end: hold + 2.65,
+    end: hold + 1.7,
   };
 }
 
-/** The invisible finger. Its timing comes from the `pull` track, so dragging those keys moves it. */
-function demo(o, s) {
-  const keys = s.tracks.pull.keys;
-  const t0 = keys[0].t;
-  const t1 = keys[keys.length - 1].t;
-  const x = graphemes(o.text.trim()).length === 1 ? 0.5 : 0.585; // the letter right of the middle
-  const out = [];
-  for (let t = t0; t < t1; t += 1 / 60) {
-    const p = sampleKeys(keys, t);
-    out.push({ t, x: x + 0.075 * p, y: 0.5 - 0.36 * p, down: true, over: true });
-  }
-  out.push({ t: t1, x: x + 0.075, y: 0.14, down: false, over: false });
-  return out;
+/**
+ * When the demo finger is down. Where it is comes from the `pull` track and the letter it holds, not from a
+ * place on the stage, or a different frame would make a different pull. `over: false` marks it as nobody's.
+ */
+function demo(_, s) {
+  const { keys } = s.tracks.pull;
+  return [{ t: keys[0].t, x: 0.5, y: 0.5, down: true, over: false }, { t: keys[keys.length - 1].t, x: 0.5, y: 0.5, down: false, over: false }];
 }
 
 const surfaceSlots = ['rest', 'pixel', 'n0', 'n1', 'w0', 'w1', 'side'];
-const PITCH = 0.2;
+const PITCH = 0.24;
 const TAN = Math.tan((11 * Math.PI) / 180);
+const GAP = 0.06; // em between two letters at their closest
+const NOISE = 1024;
+const RIM = 0.0034; // swell below this is close enough to the outline for its back to show
 
 function mount(host) {
   const g = new GL(host.canvas());
   const { gl } = g;
   const film = new Shutter(g);
-  const depthOnly = g.program(mochiDepthVert, mochiDepthFrag);
   const front = g.program(mochiFrontVert, mochiFrontFrag);
   const blur = g.program(quadVert, mochiBlurFrag);
   const floor = g.program(quadVert, mochiGroundFrag);
   const dough = g.program(mochiVert, mochiFrag);
   const powder = g.program(mochiDustVert, mochiDustFrag);
-  const map0 = g.target(8, 8, { float: true });
-  const map1 = g.target(8, 8, { float: true });
-  const map1b = g.target(8, 8, { float: true });
-  const map2 = g.target(8, 8, { float: true });
-  const map2b = g.target(8, 8, { float: true });
+  const copy = g.program(quadVert, mochiCopyFrag);
+  const drifting = g.program(mochiDriftVert, mochiDriftFrag);
+  const smear = g.program(quadVert, mochiSmearFrag);
+  const drift = [0, 1].map(() => g.target(8, 8, { float: true }));
+  /* Straight-on maps of the letters, ever softer: neighbours, contact and the shadow on the floor all come from them. */
+  const near = [0, 1, 2, 3].map(() => g.target(8, 8, { float: true }));
+  const spare = [0, 1, 2, 3].map(() => g.target(8, 8, { float: true }));
+  /* The dough alone, without the floor, and the sum of its moments while the shutter is open. */
+  const layer = g.target(8, 8, { float: true });
+  const sum = g.target(8, 8, { float: true });
 
-  /* A depth map seen from the softbox. */
-  const SHADOW = 1024;
-  const shadowTex = { tex: gl.createTexture(), width: SHADOW, height: SHADOW };
-  const shadowBuffer = gl.createFramebuffer();
-  gl.bindTexture(gl.TEXTURE_2D, shadowTex.tex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SHADOW, SHADOW, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
-  for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
-  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuffer);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowTex.tex, 0);
+  /* Powder, dents and tooth are baked once into a tile that repeats every two em. */
+  const noise = g.target(NOISE, NOISE);
+  g.begin(noise);
+  g.program(quadVert, mochiNoiseFrag).use();
+  g.draw();
+  gl.bindTexture(gl.TEXTURE_2D, noise.tex);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.REPEAT);
 
-  /* Multisampled stage for clean silhouettes, resolved into the film's own target. */
+  /* Multisampled stage for clean silhouettes. */
   const stage = gl.createFramebuffer();
   const stageColor = gl.createRenderbuffer();
   const stageDepth = gl.createRenderbuffer();
   const format = g.half ? gl.RGBA16F : gl.RGBA8;
   const samplesOf = gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES);
-  const msaa = Math.min(4, samplesOf?.[0] ?? 0);
+  const finest = Math.min(4, samplesOf?.[0] ?? 0);
   let stageW = 0;
   let stageH = 0;
-  const sizeStage = (w, h) => {
-    if (w === stageW && h === stageH) return;
+  let stageN = 0;
+  const sizeStage = (w, h, n) => {
+    if (w === stageW && h === stageH && n === stageN) return;
+    stageN = n;
     stageW = w;
     stageH = h;
     gl.bindRenderbuffer(gl.RENDERBUFFER, stageColor);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, msaa, format, w, h);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, format, w, h);
     gl.bindRenderbuffer(gl.RENDERBUFFER, stageDepth);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, msaa, gl.DEPTH_COMPONENT24, w, h);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.DEPTH_COMPONENT24, w, h);
     gl.bindFramebuffer(gl.FRAMEBUFFER, stage);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, stageColor);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, stageDepth);
   };
 
+  const GRAINS = MOCHI_DUST + 1; // and one for the demo finger
+  const grains = new Float32Array(GRAINS * 4);
+  const veils = new Float32Array(GRAINS);
   const dustMesh = g.mesh({
     corner: { size: 2, data: new Float32Array([-1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1]) },
-    grain: { size: 4, data: new Float32Array(MOCHI_DUST * 4), instanced: true },
-    veil: { size: 1, data: new Float32Array(MOCHI_DUST), instanced: true },
+    grain: { size: 4, data: grains, instanced: true },
+    veil: { size: 1, data: veils, instanced: true },
   }, ['corner', 'grain', 'veil']);
-  const grains = new Float32Array(MOCHI_DUST * 4);
-  const veils = new Float32Array(MOCHI_DUST);
 
   const bodies = new Map();
   let bodiesFor = '';
   let places = [];
+  let pinch = null;
   let mesh = null;
   let tiles = null;
-  let em = 100;                       // CSS pixels per em
+  let rim = 0;                        // indices of the triangles that also have a visible back
   let wide = 1, tall = 1;             // stage in em
   let lookY = 1;
   let deepest = 1;                    // widest reach of the text from the middle, for the pool of light
-  let version = 0;
+  let placed = '';                    // what the simulation depends on
 
   let world = null;
   let sim = null;
   let simKey = '';
   let leaving = true;                 // the exit is being played, not a visitor's take
+  let shown = null; // what is on screen, for grab()
+  let shownAt = 0;
 
   const nodeTex = { tex: gl.createTexture(), width: 512, height: 1 };
   let nodeData = new Float32Array(0);
-  let pairs = new Int32Array(0);      // neighbours used to measure how each node is deformed
-  let inverse = new Float64Array(0);  // 2x2 per node
+  let share = new Float32Array(0);    // one over the number of cells around each node
 
   /* ---- camera: also turns the pointer into a place in the world, so it must depend on time only ---- */
   const camera = (t) => {
     const s = host.score;
     const far = (tall / 2 / TAN) * at(s, 'camera', t);
-    const yaw = 0.035 * Math.sin(t * 0.45 - 0.9);
+    const yaw = 0.06 * at(s, 'light', t);
     const roll = (at(s, 'tilt', t) * Math.PI) / 180;
     const cp = Math.cos(PITCH), sp = Math.sin(PITCH), cy = Math.cos(yaw), sy = Math.sin(yaw);
     const f = [-sy * cp, -sp, -cy * cp];
@@ -2651,62 +3093,79 @@ function mount(host) {
   function arrange() {
     const o = host.opts;
     const portrait = host.height > host.width;
-    const boxW = host.width * 0.86;
-    const boxH = host.height * (portrait ? 0.62 : 0.6);
-    const block = fitText(o.text.trim(), { font: o.font, tracking: -0.01, leading: 0.98 }, { width: boxW, height: boxH, max: host.height * 0.52 });
+    const boxW = host.width * 0.92;
+    const boxH = host.height * (portrait ? 0.62 : 0.64);
+    const most = Math.min(host.width, host.height) * 0.66;
+    // Only the line breaks are taken from the type: letters stand as close as their shapes allow.
+    // A short word in capitals is stacked in two on a tall stage, instead of running across it as a thin strip.
+    const said = o.text.trim();
+    const words = portrait && /^[A-Z0-9]{4,6}$/.test(said) ? `${said.slice(0, said.length >> 1)}\n${said.slice(said.length >> 1)}` : said;
+    const block = fitText(words, { font: o.font, tracking: 0, leading: 1 }, { width: boxW, height: boxH, max: most });
     const glyphs = block.glyphs.slice(0, MOCHI_MAX);
     const px = glyphs.length > 14 ? 96 : glyphs.length > 7 ? 128 : 160;
     const cell = glyphs.length > 14 ? 0.21 : glyphs.length > 7 ? 0.17 : 0.145;
     const key = `${o.font}|${px}`;
     if (key !== bodiesFor) { bodies.clear(); bodiesFor = key; }
     const body = (ch) => {
-      if (!bodies.has(ch)) bodies.set(ch, mochiBody(ch, o.font, px, cell, 2));
+      if (!bodies.has(ch)) bodies.set(ch, mochiBody(ch, o.font, px, cell, px * 0.025));
       return bodies.get(ch);
     };
     const items = [];
     const rows = block.lines.length;
-    const count = glyphs.filter((q) => body(q.ch)).length;
-    const rowTop = new Array(rows).fill(0);
     for (let line = 0; line < rows; line++) {
+      const mine = [];
       let x = 0;
-      const own = glyphs.filter((q) => q.line === line);
-      for (const q of own) {
+      let before = null;
+      for (const q of glyphs) {
+        if (q.line !== line) continue;
         const b = body(q.ch);
-        const k = 1 + (hash(q.i, o.seed, 9) - 0.5) * 0.1;
-        const next = own[own.indexOf(q) + 1];
-        if (b) {
-          items.push({ body: b, row: line, x: x + b.shift * k, k, low: b.rise });
-          rowTop[line] = Math.max(rowTop[line], b.height * k);
+        if (!b) continue;
+        const k = 1 + (hash(q.i, o.seed, 9) - 0.5) * 0.08;
+        const prev = mine[mine.length - 1];
+        if (prev) {
+          // A space in the text shows as advance width nobody drew.
+          const blank = before ? Math.max(0, (q.x - before.x - before.w) / block.size) : 0;
+          x = prev.x + mochiNest(prev.body, prev.k, b, k) + GAP + (blank > 0.1 ? blank * 0.9 : 0);
         }
-        x += (next ? (next.x - q.x) / block.size : q.w / block.size) * k;
+        mine.push({ body: b, row: line, x, y: 0, k });
+        before = q;
       }
-      const mine = items.filter((q) => q.row === line);
-      if (mine.length) {
-        const a = Math.min(...mine.map((q) => q.x - (q.body.width * q.k) / 2));
-        const z = Math.max(...mine.map((q) => q.x + (q.body.width * q.k) / 2));
-        for (const q of mine) q.x -= (a + z) / 2;
-      }
+      if (!mine.length) continue;
+      const a = Math.min(...mine.map((q) => q.x - (q.body.width * q.k) / 2));
+      const z = Math.max(...mine.map((q) => q.x + (q.body.width * q.k) / 2));
+      for (const q of mine) q.x -= (a + z) / 2;
+      items.push(...mine);
     }
-    let high = 0;
-    const base = new Array(rows).fill(0);
-    for (let line = rows - 1; line >= 0; line--) { base[line] = high; high += rowTop[line] * 0.985; }
+    // From the bottom row up, everybody stands on whatever is underneath.
+    for (let line = rows - 1; line >= 0; line--) {
+      const below = items.filter((q) => q.row > line);
+      for (const q of items) if (q.row === line) q.y = Math.max(0, ...below.map((b) => b.y + mochiStand(b.body, b.k, q.body, q.k, q.x - b.x) + 0.012));
+    }
+    const high = Math.max(0.3, ...items.map((q) => q.y + q.body.height * q.k));
     const weight = items.map((q) => q.body.width * q.body.height * q.k * q.k * (1 + 0.25 * hash(q.x, o.seed, 6)));
     const rank = mochiOrder(weight, items.map((q) => q.row), o.seed);
-    places = items.map((q, i) => {
-      // Rows share a floor. Anything whose ink starts well above it (一, 、's opposite, quotes) hangs there.
-      const lows = items.filter((e) => e.row === q.row).map((e) => e.low);
-      const lift = q.low - Math.min(0, ...lows.filter((v) => v > -0.2));
-      const floats = lift > 0.17;
-      const last = rank[i] === count - 1 && count > 1;
-      return { body: q.body, size: q.k, x: q.x, y: base[q.row] + (floats ? lift * q.k : 0), floats, row: rows - 1 - q.row, heavy: last ? 2.4 : 0.85 + 0.4 * hash(i, o.seed, 8), rank: rank[i] };
-    });
-    const reach = Math.max(0.5, ...places.map((p) => Math.abs(p.x) + (p.body.width * p.size) / 2));
+    places = items.map((q, i) => ({
+      body: q.body, size: q.k, x: q.x, y: q.y, rank: rank[i],
+      heavy: rank[i] === items.length - 1 && items.length > 1 ? 2.4 : 0.85 + 0.4 * hash(i, o.seed, 8),
+    }));
+    /* the demo takes the top of the letter right of the middle, in the top row, and pulls it up and aside */
+    const row = Math.min(rows, ...items.map((q) => q.row));
+    const top = places.filter((_, i) => items[i].row === row);
+    const who = top.length ? places.indexOf(top[Math.min(top.length - 1, top.length >> 1)]) : -1;
+    if (who >= 0) {
+      const p = places[who];
+      const tallest = p.body.height * p.size;
+      pinch = { who, x: p.x + 0.04, y: p.y + tallest * 0.86, dx: 0.08, dy: tallest * (items.length > 2 ? 0.56 : 0.36) };
+    } else pinch = null;
+
+    const reach = Math.max(0.3, ...places.map((p) => Math.abs(p.x) + (p.body.width * p.size) / 2));
     deepest = reach;
-    em = Math.min(boxW / (reach * 2), boxH / Math.max(0.7, high), host.height * 0.52) * o.size;
+    const em = Math.min(boxW / (reach * 2), boxH / Math.max(0.7, high), most) * o.size;
     wide = host.width / em;
     tall = host.height / em;
     // Leave more air above than below: that is where things happen.
-    lookY = high / 2 + tall * (portrait ? 0.03 : 0.045);
+    lookY = high / 2 + tall * (portrait ? 0.02 : 0.05);
+    placed = JSON.stringify(places.map((p, i) => [items[i].body.width, p.body.mass.length, p.size, p.x, p.y, p.rank]));
     return Math.max(1, places.length);
   }
 
@@ -2738,7 +3197,8 @@ function mount(host) {
     const pixel = new Float32Array(total * 2);
     const slots = [0, 1, 2, 3].map(() => new Float32Array(total * 4));
     const index = new Uint32Array(places.reduce((a, p) => a + p.body.index.length, 0));
-    let v = 0, q = 0, n = 0;
+    let v = 0, n = 0, inner = index.length;
+    rim = 0;
     places.forEach((p, b) => {
       const { body } = p;
       const [X, Y] = spot.get(body);
@@ -2753,9 +3213,14 @@ function mount(host) {
           slots[3][(v + i) * 4 + e] = body.weight8[i * 8 + 4 + e];
         }
       }
-      for (let i = 0; i < body.index.length; i++) index[q + i] = body.index[i] + v;
+      // Of the back only a rim ever shows, over the shoulder of the front: those triangles come first.
+      for (let i = 0; i < body.index.length; i += 3) {
+        const [a, c, e] = [body.index[i], body.index[i + 1], body.index[i + 2]];
+        const thin = Math.min(body.surface[a * 3 + 2], body.surface[c * 3 + 2], body.surface[e * 3 + 2]) < RIM;
+        const at = thin ? (rim += 3) - 3 : (inner -= 3);
+        index[at] = a + v; index[at + 1] = c + v; index[at + 2] = e + v;
+      }
       v += m;
-      q += body.index.length;
       n += body.mass.length;
     });
     mesh = g.mesh({
@@ -2769,35 +3234,24 @@ function mount(host) {
   function wakeWorld() {
     const o = host.opts;
     const s = host.score;
-    const key = JSON.stringify([version, o.softness, o.bounce, o.gravity, o.stickiness, o.flour > 0 ? o.flour : 0, o.seed, s.hold, s.tracks]);
+    const key = JSON.stringify([placed, wide, tall, lookY, o.softness, o.bounce, o.gravity, o.stickiness, o.flour, o.seed, s.hold, s.tracks]);
     if (key === simKey && sim) return;
     simKey = key;
     const cue = (t) => {
       const q = leaving ? t : Math.min(t, s.hold);
       return {
         held: (rank) => held(rank, q),
-        guide: at(s, 'guide', q), breath: at(s, 'breath', q), tilt: (at(s, 'tilt', q) * Math.PI) / 180,
+        guide: at(s, 'guide', q), breath: at(s, 'breath', q), tilt: (at(s, 'tilt', q) * Math.PI) / 180, pull: at(s, 'pull', q),
       };
     };
-    world = mochiWorld(places, o, { half: wide / 2 - 0.02, top: lookY + tall * 0.56 }, cue, (x, y, t) => pick(x, y, leaving ? t : Math.min(t, s.hold)));
+    const room = { half: wide / 2 - 0.02, top: lookY + tall * 0.54, edge: wide * 0.45 + tall * 0.25 + 0.2 };
+    world = mochiWorld(places, o, room, pinch, cue, (x, y, t) => pick(x, y, leaving ? t : Math.min(t, s.hold)));
     sim = new Sim({ dt: MOCHI_DT, every: 60, init: world.init, clone: world.clone, advance: world.advance }, host.input);
-    const near = [];
+    shown = null;
     const W = world;
-    inverse = new Float64Array(W.nodes * 4);
-    places.forEach((p, b) => {
-      const { springs } = p.body;
-      for (let i = 0; i < springs.length; i += 2) { const a = springs[i] + W.from[b], c = springs[i + 1] + W.from[b]; near.push(a, c, c, a); }
-    });
-    pairs = Int32Array.from(near);
-    for (let i = 0; i < pairs.length; i += 2) {
-      const a = pairs[i], c = pairs[i + 1];
-      const X = W.restX[c] - W.restX[a], Y = W.restY[c] - W.restY[a];
-      inverse[a * 4] += X * X; inverse[a * 4 + 1] += X * Y; inverse[a * 4 + 2] += Y * Y;
-    }
-    for (let n = 0; n < W.nodes; n++) {
-      const a = inverse[n * 4], b = inverse[n * 4 + 1], c = inverse[n * 4 + 2], d = 1 / (a * c - b * b);
-      inverse[n * 4] = c * d; inverse[n * 4 + 1] = -b * d; inverse[n * 4 + 2] = -b * d; inverse[n * 4 + 3] = a * d;
-    }
+    share = new Float32Array(W.nodes);
+    places.forEach((p, b) => { for (const n of p.body.cells) share[W.from[b] + n]++; });
+    for (let n = 0; n < W.nodes; n++) share[n] = 1 / Math.max(1, share[n]);
     nodeTex.height = Math.max(1, Math.ceil((W.nodes * 2) / 512));
     nodeData = new Float32Array(512 * nodeTex.height * 4);
     gl.bindTexture(gl.TEXTURE_2D, nodeTex.tex);
@@ -2805,28 +3259,40 @@ function mount(host) {
     for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
   }
 
-  /** Positions, speeds and local deformation of every node, ready for the vertex shader. Returns the top speed. */
-  function pose(s, W, t) {
+  /** Positions, speeds and local deformation of every node, ready for the vertex shader. Fills `extent`; returns the top speed. */
+  const extent = [0, 0, 0, 0];
+  function pose(s, W) {
     const d = nodeData;
     d.fill(0);
-    for (let i = 0; i < pairs.length; i += 2) {
-      const a = pairs[i], c = pairs[i + 1], o = a * 8 + 4, k = a * 4;
-      const X = W.restX[c] - W.restX[a], Y = W.restY[c] - W.restY[a];
-      const x = s.x[c] - s.x[a], y = s.y[c] - s.y[a];
-      const U = X * inverse[k] + Y * inverse[k + 2], V = X * inverse[k + 1] + Y * inverse[k + 3];
-      d[o] += x * U; d[o + 1] += x * V; d[o + 2] += y * U; d[o + 3] += y * V;
-    }
+    extent[0] = extent[1] = 1e9;
+    extent[2] = extent[3] = -1e9;
     let fast = 0;
-    for (let n = 0; n < W.nodes; n++) {
-      const o = n * 8;
-      d[o] = s.x[n] - d[o + 4] * W.restX[n] - d[o + 5] * W.restY[n];
-      d[o + 1] = s.y[n] - d[o + 6] * W.restX[n] - d[o + 7] * W.restY[n];
-      d[o + 2] = s.vx[n];
-      d[o + 3] = s.vy[n];
-      if (s.y[n] < tall * 1.1) fast = Math.max(fast, s.vx[n] * s.vx[n] + s.vy[n] * s.vy[n]);
-    }
-    // Letters still waiting above the frame are not there yet: no shadow may give them away.
-    places.forEach((p, b) => { if (s.landed[b] < 0 && held(p.rank, t) > 0.5) d.fill(0, W.from[b] * 8, W.from[b + 1] * 8); });
+    places.forEach((p, b) => {
+      // Letters still waiting above the frame are not there yet: no shadow may give them away.
+      if (s.gone[b] || (s.landed[b] < 0 && s.air[b] === 0)) return;
+      const o = W.from[b];
+      const { cells, cellWidth, cellHeight } = p.body;
+      const ex = 0.5 / (cellWidth * p.size), ey = 0.5 / (cellHeight * p.size);
+      for (let k = 0; k < cells.length; k += 4) {
+        const a = cells[k] + o, c = cells[k + 1] + o, e = cells[k + 2] + o, h = cells[k + 3] + o;
+        const f0 = (s.x[c] + s.x[e] - s.x[a] - s.x[h]) * ex, f1 = (s.x[e] + s.x[h] - s.x[a] - s.x[c]) * ey;
+        const f2 = (s.y[c] + s.y[e] - s.y[a] - s.y[h]) * ex, f3 = (s.y[e] + s.y[h] - s.y[a] - s.y[c]) * ey;
+        for (let q = 0; q < 4; q++) {
+          const n = cells[k + q] + o, w = share[n], i = n * 8 + 4;
+          d[i] += f0 * w; d[i + 1] += f1 * w; d[i + 2] += f2 * w; d[i + 3] += f3 * w;
+        }
+      }
+      for (let n = o; n < W.from[b + 1]; n++) {
+        const i = n * 8;
+        d[i] = s.x[n] - d[i + 4] * W.restX[n] - d[i + 5] * W.restY[n];
+        d[i + 1] = s.y[n] - d[i + 6] * W.restX[n] - d[i + 7] * W.restY[n];
+        d[i + 2] = s.vx[n];
+        d[i + 3] = s.vy[n];
+        extent[0] = Math.min(extent[0], s.x[n]); extent[1] = Math.min(extent[1], s.y[n]);
+        extent[2] = Math.max(extent[2], s.x[n]); extent[3] = Math.max(extent[3], s.y[n]);
+        if (s.y[n] < lookY + tall * 0.6 && Math.abs(s.x[n]) < wide) fast = Math.max(fast, s.vx[n] * s.vx[n] + s.vy[n] * s.vy[n]);
+      }
+    });
     gl.bindTexture(gl.TEXTURE_2D, nodeTex.tex);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 512, nodeTex.height, gl.RGBA, gl.FLOAT, d);
     return Math.sqrt(fast);
@@ -2840,42 +3306,36 @@ function mount(host) {
         if (changed.has('font')) bodies.clear(); // the web font has arrived: what we have was cut from a fallback
         arrange();
         upload();
-        version++;
       }
       return Math.max(1, places.length);
     },
     onInput: (t) => sim?.forget(t),
+    grab(x, y) {
+      if (!world || !shown) return false;
+      const [X, Y] = pick(x, y, shownAt);
+      if (world.reach(shown, X, Y) < MOCHI_CATCH) return true;
+      return Math.abs(Y + 0.12) < 0.3 && Math.abs(X) < deepest + 0.2; // the strip of floor they stand on is a drum
+    },
     draw({ t, clock, still, quality }) {
       const { opts: o, score: s } = host;
       wakeWorld();
       // Past the hold, either the exit plays or a visitor's take goes on; they are different futures.
       if (clock > s.hold && leaving !== (t === clock)) { leaving = t === clock; sim.forget(s.hold); }
       const state = sim.at(clock);
+      shown = state;
+      shownAt = t;
       const lead = clock - Math.floor(clock / MOCHI_DT + 1e-6) * MOCHI_DT;
-      const speed = pose(state, world, t);
+      const speed = pose(state, world);
 
       const cam = camera(t);
+      // The heavy landing is felt by whoever holds the camera.
+      if (state.thud >= 0) cam.eye[1] += 0.045 * Math.exp(-state.thud * 11) * Math.sin(state.thud * 44);
       const roll = (at(s, 'tilt', t) * Math.PI) / 180;
       const sway = at(s, 'light', t) * 0.35;
-      let L = [-0.52 + sway * 0.6, 0.98, 0.62];
+      let L = [-0.74 + sway * 0.6, 0.9, 0.6];
       L = [L[0] * Math.cos(roll) - L[1] * Math.sin(roll), L[0] * Math.sin(roll) + L[1] * Math.cos(roll), L[2]]; // the lamp does not tip with the floor
       const size = Math.hypot(...L);
       L = L.map((v) => v / size);
-
-      /* light space: an upright box around everything that can cast a shadow on what is visible */
-      const reach = Math.max(wide / 2, 1) + 0.6;
-      const top = tall * 0.75 + 0.6;
-      const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-      const len = Math.hypot(L[2], L[0]);
-      const lr = [L[2] / len, 0, -L[0] / len];
-      const lu = cross(L, lr);
-      const mid = [0, top / 2, 0];
-      const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-      const half = (a) => Math.abs(a[0]) * reach + (Math.abs(a[1]) * top) / 2 + Math.abs(a[2]) * 0.5;
-      const row = (a, sign) => { const k = sign / half(a); return [a[0] * k, a[1] * k, a[2] * k, -dot(a, mid) * k]; };
-      const far = Math.max(half(L), top) * 1.6 / half(L);
-      const lz = row(L, -1 / far);
-      const lightSpace = { lx: row(lr, 1), ly: row(lu, 1), lz };
 
       const puff = 1.18 * o.inflate;
       const clear = rgba(o.ground)[3] < 0.5;
@@ -2884,87 +3344,151 @@ function mount(host) {
       const list = o.palette.length ? o.palette : ['#ffffff'];
       places.forEach((_, i) => tint.set(linear(list[i % list.length]).slice(0, 3), i * 3));
 
-      gl.enable(gl.DEPTH_TEST);
-      gl.depthFunc(gl.LEQUAL);
-      gl.depthMask(true);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuffer);
-      gl.viewport(0, 0, SHADOW, SHADOW);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
-      g.blend('off');
-      if (mesh) { depthOnly.use({ nodes: nodeTex, lag: lead, puff, ...lightSpace }); g.draw(mesh); }
+      /* near-by maps */
       gl.disable(gl.DEPTH_TEST);
-
-      /* near-by maps: 48 px per em, then two blurs */
+      g.blend('off');
       const frame = [-wide / 2 - 0.5, -0.4, wide + 1, tall + 0.8];
       const fine = Math.min(48, 900 / Math.max(frame[2], frame[3]));
-      const fw = Math.round(frame[2] * fine), fh = Math.round(frame[3] * fine);
-      g.resize(map0, fw, fh);
-      for (const m of [map1, map1b]) g.resize(m, fw >> 1, fh >> 1);
-      for (const m of [map2, map2b]) g.resize(m, fw >> 2, fh >> 2);
-      g.begin(map0);
+      near.forEach((m, i) => {
+        const w = Math.max(4, Math.round((frame[2] * fine) / 2 ** i)), h = Math.max(4, Math.round((frame[3] * fine) / 2 ** i));
+        g.resize(m, w, h);
+        if (i) g.resize(spare[i], w, h);
+      });
+      g.begin(near[0]);
       if (mesh) { front.use({ nodes: nodeTex, lag: lead, puff, frame, tint }); g.draw(mesh, undefined, 1); }
-      const soften = (src, half1, out, sigma) => {
-        const k = sigma / 3;
-        g.begin(half1); blur.use({ src, dir: [k / frame[2], 0] }); g.draw();
-        g.begin(out); blur.use({ src: half1, dir: [0, k / frame[3]] }); g.draw();
-      };
-      soften(map0, map1b, map1, 0.055);
-      soften(map1, map2b, map2, 0.17);
+      [0.055, 0.17, 0.42].forEach((sigma, i) => {
+        const k = sigma / 2.4;
+        g.begin(spare[i + 1]); blur.use({ src: near[i], dir: [k / frame[2], 0] }); g.draw();
+        g.begin(near[i + 1]); blur.use({ src: spare[i + 1], dir: [0, k / frame[3]] }); g.draw();
+      });
 
-      /* flour */
+      /* flour, and the fingertip that does the demo */
       let live = 0;
+      const late = o.exit ? 1 - smooth(s.end - 0.3, s.end - 0.05, t) : 1;
       for (let i = 0; i < state.dust.length; i += 8) {
         const age = state.dust[i + 6];
         if (age > 1.3) continue;
-        const grow = 0.02 + 0.085 * Math.sqrt(age);
-        grains.set([state.dust[i], state.dust[i + 1], state.dust[i + 2], grow * state.dust[i + 7]], live * 4);
-        veils[live++] = 0.42 * (1 - age / 1.3) ** 2 * Math.min(1, age * 40);
+        const X = state.dust[i], Y = state.dust[i + 1];
+        const r = (0.02 + 0.085 * Math.sqrt(age)) * state.dust[i + 7];
+        grains.set([X, Y, state.dust[i + 2], r], live * 4);
+        veils[live++] = 0.42 * (1 - age / 1.3) ** 2 * Math.min(1, age * 40) * late;
+        extent[0] = Math.min(extent[0], X - r); extent[1] = Math.min(extent[1], Y - r);
+        extent[2] = Math.max(extent[2], X + r); extent[3] = Math.max(extent[3], Y + r);
+      }
+      const tip = pinch && fingertip(t, clock);
+      if (tip) {
+        grains.set([tip[0], tip[1], 0.42, 0.135 * tip[2]], live * 4);
+        veils[live++] = 1 + tip[3];
+        extent[3] = Math.max(extent[3], tip[1] + 0.3);
       }
       if (live) { dustMesh.update('grain', grains); dustMesh.update('veil', veils); }
 
       const W = g.canvas.width, H = g.canvas.height;
-      const blurPx = speed * (o.shutter / 360 / 24) * (H / tall);
-      const samples = still ? (quality > 0.8 ? 10 : 3) : blurPx < 1.5 || quality < 0.5 ? 1 : quality > 0.8 ? 4 : 2;
+      const blurEm = speed * (o.shutter / 360 / 24);
+      const blurPx = blurEm * (H / tall);
+      const moving = o.shutter >= 1 && blurPx >= 2;
+      const samples = moving && still ? (quality > 0.8 ? Math.round(Math.min(14, Math.max(6, blurPx / 2))) : 4) : 1;
+      const smeared = moving && !still && g.half;
+      if (smeared && mesh) {
+        const dw = Math.max(4, near[2].width), dh = Math.max(4, near[2].height), spill = 0.075;
+        for (const m of drift) g.resize(m, dw, dh);
+        g.begin(drift[0]); drifting.use({ nodes: nodeTex, lag: lead, puff, frame }); g.draw(mesh, undefined, 1);
+        g.begin(drift[1]); blur.use({ src: drift[0], dir: [spill / frame[2], 0] }); g.draw();
+        g.begin(drift[0]); blur.use({ src: drift[1], dir: [0, spill / frame[3]] }); g.draw();
+      }
       const lens = [tall / wide / TAN, 1 / TAN, 0];
-      let pass = 0;
-      film.expose(t, Math.max(o.shutter, 1e-4), samples, (tm, target) => {
-        pass++;
-        const jitter = samples > 1 ? [(((pass * 0.7548777) % 1) - 0.5) * 2 / W, (((pass * 0.5698403) % 1) - 0.5) * 2 / H] : [0, 0];
+
+      /* where on screen there is any dough at all */
+      const pad = 0.22 + blurEm * 0.6;
+      let x0 = 1, y0 = 1, x1 = -1, y1 = -1;
+      if (extent[2] > extent[0]) {
+        for (const X of [extent[0] - pad, extent[2] + pad]) for (const Y of [extent[1] - pad, extent[3] + pad]) for (const Z of [-0.35, 0.45]) {
+          const q = [X - cam.eye[0], Y - cam.eye[1], Z - cam.eye[2]];
+          const dot = (a) => a[0] * q[0] + a[1] * q[1] + a[2] * q[2];
+          const w = dot(cam.f), u = (dot(cam.r) * lens[0]) / w, v = (dot(cam.u) * lens[1]) / w;
+          x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v);
+        }
+      }
+      const cut = (v, full, up) => Math.max(0, Math.min(full, (up ? Math.ceil : Math.floor)((v * 0.5 + 0.5) * full)));
+      const bx = cut(x0, W, false), by = cut(y0, H, false), bw = cut(x1, W, true) - bx, bh = cut(y1, H, true) - by;
+
+      film.expose(t, 0, 1, (_, target) => {
         const shared = {
-          shadowMap: shadowTex, near1: map1, near2: map2, ...lightSpace, frame, toLight: L, eye: cam.eye, eye0: cam.eye,
-          camR: cam.r, camU: cam.u, camF: cam.f, lens, jitter, ground: sea, shade: o.shadow, turnBy: samples > 1 ? (pass * 0.618) % 1 : 0,
-          flour: o.flour, taps: still || quality > 0.8 ? 14 : 8, span: deepest,
+          near1: near[1], near2: near[2], near3: near[3], noise, frame, toLight: L, eye: cam.eye, eye0: cam.eye,
+          camR: cam.r, camU: cam.u, camF: cam.f, lens, ground: sea, shade: o.shadow, flour: o.flour, span: deepest,
         };
-        if (msaa) { sizeStage(W, H); gl.bindFramebuffer(gl.FRAMEBUFFER, stage); gl.viewport(0, 0, W, H); }
-        gl.clearDepth(1);
-        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        gl.disable(gl.DEPTH_TEST);
         floor.use({ ...shared, solid: clear ? 0 : 1 });
         g.draw();
-        if (mesh && tiles) {
-          gl.enable(gl.DEPTH_TEST);
-          dough.use({ ...shared, nodes: nodeTex, lag: lead + tm - t, puff, tint, tiles, tilesSize: [tiles.width, tiles.height], sheen: o.sheen });
-          g.draw(mesh);
-        }
-        if (live) {
-          gl.enable(gl.DEPTH_TEST);
-          gl.depthMask(false);
-          g.blend('over');
-          powder.use(shared);
-          g.draw(dustMesh, undefined, live);
-          g.blend('off');
+        if (!mesh || !tiles || bw <= 0 || bh <= 0) return;
+
+        g.resize(layer, W, H);
+        if (samples > 1) { g.resize(sum, W, H); g.begin(sum); }
+        if (finest) sizeStage(W, H, still || quality > 0.8 ? finest : Math.min(2, finest));
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(bx, by, bw, bh);
+        for (let i = 0; i < samples; i++) {
+          const moment = samples > 1 ? ((i + 0.5) / samples - 0.5) * (o.shutter / 360 / 24) : 0;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, finest ? stage : layer.fbo);
+          gl.viewport(0, 0, W, H);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clearDepth(1);
           gl.depthMask(true);
+          gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+          if (finest) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); }
+          dough.use({ ...shared, nodes: nodeTex, lag: lead + moment, puff, tint, tiles, tilesSize: [tiles.width, tiles.height], sheen: o.sheen });
+          gl.bindVertexArray(mesh.vao);
+          gl.drawElementsInstanced(gl.TRIANGLES, rim, gl.UNSIGNED_INT, 0, 2);
+          gl.drawElementsInstanced(gl.TRIANGLES, mesh.count - rim, gl.UNSIGNED_INT, rim * 4, 1);
+          gl.bindVertexArray(null);
+          if (live && !smeared) {
+            gl.depthMask(false);
+            g.blend('over');
+            powder.use(shared);
+            g.draw(dustMesh, undefined, live);
+            g.blend('off');
+            gl.depthMask(true);
+          }
+          gl.disable(gl.DEPTH_TEST);
+          if (finest) {
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, layer.fbo);
+            gl.blitFramebuffer(bx, by, bx + bw, by + bh, bx, by, bx + bw, by + bh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+          }
+          if (samples > 1) {
+            g.begin(sum, null);
+            g.blend('add');
+            copy.use({ src: layer, weight: 1 / samples });
+            g.draw();
+            g.blend('off');
+          }
         }
-        gl.disable(gl.DEPTH_TEST);
-        if (msaa) {
-          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
-          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.fbo);
-          gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-        }
+        // The floor does not move, so it is drawn once and the blurred letters are laid over it.
+        g.begin(target, null);
+        g.blend('over');
+        if (smeared) smear.use({ ...shared, src: layer, drift: drift[0], open: o.shutter / 360 / 24, taps: quality > 0.8 ? 12 : quality > 0.4 ? 8 : 5 });
+        else copy.use({ src: samples > 1 ? sum : layer, weight: 1 });
+        g.draw();
+        // Flour and fingertip have speeds of their own.
+        if (smeared && live) { powder.use(shared); g.draw(dustMesh, undefined, live); }
+        g.blend('off');
+        gl.disable(gl.SCISSOR_TEST);
       });
     },
     dispose: () => g.dispose(),
   };
+
+  /** Demo finger: x, y, scale, opacity. Null when it is not there, or when somebody else plays. */
+  function fingertip(t, clock) {
+    const { touches } = host.input;
+    if (!pinch || !touches.length || touches.some((q) => q.over && q.t <= clock)) return null;
+    const { keys } = host.score.tracks.pull;
+    const a = keys[0].t, z = keys[keys.length - 1].t;
+    const seen = smooth(a - 0.28, a - 0.08, t) * (1 - smooth(z + 0.05, z + 0.25, t));
+    if (seen <= 0) return null;
+    const p = at(host.score, 'pull', t);
+    const down = smooth(a - 0.06, a + 0.06, t) * (1 - smooth(z - 0.02, z + 0.06, t));
+    return [pinch.x + pinch.dx * p, pinch.y + pinch.dy * p, 1.35 - 0.35 * down, seen * (0.35 + 0.45 * down)];
+  }
 }
 
 const mochi = define({
@@ -2973,8 +3497,8 @@ const mochi = define({
   score,
   mount,
   demo,
-  poster: 0.42,
-  ratio: 0.625,
+  poster: 0.97,
+  ratio: 0.5625,
   interactive: 'press',
   touch: 'pan-y',
   settle: 3,

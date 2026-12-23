@@ -1,9 +1,13 @@
+'use client';
 /**
- * React wrapper for any Overshoot piece. Needs React 19, nothing else.
+ * 任何一件 Overshoot 作品的 React 元件。只需要 React 19。MIT 授權，Copyright (c) Overshoot contributors。
  *
  *   <Overshoot of={ambiform} front="光陰" side="似箭" style={{ height: 480 }} />
- *   <Overshoot of={ambiform} time={frame / fps} />      time in charge: scroll, Remotion, a slider
- *   <Overshoot of={ambiform} paused={!open} ref={piece} />
+ *   <Overshoot of={ambiform} time={progress * 6} />          由捲動、滑桿或影格決定時間
+ *   <Overshoot of={ambiform} play={open} ref={piece} />      piece.current 是作品本身，可以呼叫 replay()
+ *
+ * 選項直接寫成屬性，逐一比對內容，所以 score={{ … }} 寫在行內也不會重新掛載。增加或拿掉一個選項會從頭開始。
+ * 系統開了「減少動態效果」時，play 只顯示代表畫面；time 照常，因為是使用者自己在推。
  */
 import { createElement, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 
@@ -13,9 +17,9 @@ export function useOvershoot(of, options, { onReady, handle } = {}) {
   const piece = useRef(null);
   const started = useRef(false);
   const told = useRef(onReady);
-  const { time, play, paused, ...given } = options;
-  const run = time !== undefined ? undefined : play ?? (paused === undefined ? undefined : !paused);
-  if (time !== undefined || run !== undefined) given.trigger = 'manual';
+  const { time, exact, play, ...given } = options;
+  const run = time === undefined ? play : undefined;
+  if (time !== undefined || run !== undefined) { given.trigger = 'manual'; given.interactive ??= false; }
 
   // Compared by content, so { score: {…} } or [...] written inline is not a change.
   const now = new Map(Object.entries(given).filter(([, v]) => v !== undefined).map(([k, v]) => [k, JSON.stringify(v)]));
@@ -26,12 +30,11 @@ export function useOvershoot(of, options, { onReady, handle } = {}) {
   // An option that disappears must fall back to its default: start over with the new set of names.
   useLayoutEffect(() => {
     const p = of(ref.current, given);
-    let gone = false;
     piece.current = p;
     last.current = now;
     started.current = false;
-    void p.ready.then(() => { if (!gone) told.current?.(p); });
-    return () => { gone = true; piece.current = null; p.destroy(); };
+    p.on('ready', () => told.current?.(p)); // asking for p.ready here would build it while still far below the fold
+    return () => { piece.current = null; p.destroy(); };
   }, [of, names]);
   useImperativeHandle(handle, () => piece.current, [of, names]);
 
@@ -40,19 +43,24 @@ export function useOvershoot(of, options, { onReady, handle } = {}) {
     last.current = now;
     if (changed.length) piece.current?.set(Object.fromEntries(changed));
   });
-
-  useLayoutEffect(() => { if (time !== undefined) piece.current?.seek(time); }, [time, of, names]);
+  // After every option change as well: it may have moved the end.
+  useLayoutEffect(() => { if (time !== undefined) piece.current?.seek(time, exact); }, [time, exact, of, JSON.stringify([...now])]);
   useLayoutEffect(() => {
     const p = piece.current;
     if (!p || run === undefined) return;
-    if (!run) return p.pause();
-    // The first start is from the top, on real fonts; later ones carry on from the pause.
     let off = false;
-    const go = () => { if (off) return; if (started.current) p.play(); else p.replay(); started.current = true; };
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!run && !calm) return p.pause();
+    const go = () => {
+      if (off) return;
+      if (calm) return p.seek(p.score.hold * (of.def.poster ?? 1));
+      // The first start is from the top, on real fonts; later ones carry on from the pause.
+      if (started.current) p.play(); else p.replay();
+      started.current = true;
+    };
     if (started.current) go(); else void p.ready.then(go);
     return () => { off = true; };
   }, [run, of, names]);
-
   return { ref, piece };
 }
 

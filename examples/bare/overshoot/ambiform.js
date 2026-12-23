@@ -1,40 +1,62 @@
 /**
- * Ambiform  雙面
+ * 雙面  Ambiform
  * 同一座立體字，正面讀是一個詞，轉過去是另一個。
  *
- * Overshoot, MIT licence. One file, no dependencies.
+ * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案，沒有相依套件。
  *
- *   import { ambiform } from './ambiform.js';
- *   const piece = ambiform('#stage', { front: '光陰' });   // a selector or an element
+ *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@900&display=swap">
+ *   <div id="stage" style="height: 480px"></div>
  *
- * piece.play() pause() replay() seek(seconds) set({ option: value }) on('end', fn) destroy()
- * piece.score lists every keyframe; pass { score: { tracks: { … } } } to retime it.
- * It fills its container. A container without a height gets 1.6:1.
+ *   import { ambiform } from './ambiform.js';   // 寫在 type="module" 的 script 裡
+ *   const piece = ambiform('#stage', { front: '光陰', side: '似箭' });
  *
- * Options
- *   front    '光陰'                  text, up to 5             正面的字：直排，由上而下
- *   side     '似箭'                  text, up to 5             側面的字：字數不同時，短的一邊會重複補滿
- *   font     CSS font without a size   字體
- *            '900 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
- *   paint    '#c9405f'               color                     空間顏色：牆與地板同一個顏色，層次全部來自光
- *   stone    '#f6e7da'               color                     立體字顏色
- *   sunA     '#ffdcb0'               color                     正面的光
- *   sunB     '#a9b4ff'               color                     側面的光
- *   sun      15                      6–40 °                    日照角度：越低，牆上的影子越長越清楚
- *   soft     0.35                    0–1                       影子柔邊
- *   grain    0.5                     0–1                       灰泥顆粒
- *   zoom     1                       0.6–1.6 ×                 取景
- *   shutter  180                     0–360 °                   快門角度：動態模糊的長度，0 = 關閉
- *   room     true                    true | false              牆與地板：關閉時只留下立體字，背景透明
+ * 網頁　要經過 http 伺服器（例如 npx serve）；直接點兩下 HTML 檔，瀏覽器會擋下 import。
+ * React　用同一批檔案裡的 react.tsx：<Overshoot of={ambiform} style={{ height: 480 }} />，選項寫成屬性。
+ * 高度　作品填滿容器，請給容器 height。沒有高度，或只寫 min-height 時，舞台維持 1.6:1。
+ * 字體　`font` 只寫字重與字體名稱，不寫字級。字體要由頁面載入，沒載入就用系統字體。
+ * 環境　需要 WebGL2。沒有時改為直接顯示文字，piece.failed 是 true，不會丟出錯誤。一頁最好不超過八件。
+ * 手勢　拖曳與輕點會錄進時間軸，循環時回到示範動作；手指直向滑動仍是捲動頁面。不要互動就設 interactive: false。
+ * 無障礙　系統開了「減少動態效果」時不自動播放，停在代表畫面；程式呼叫 play() 仍然會播。
  *
- * Options every piece has
- *   speed    1                       0.1–3                     playback rate
- *   loop     false                   true | false              start again at the end
- *   rest     0.6                     0–4 s                     pause between loops
- *   exit     false                   true | false              play the exit instead of resting on the finished frame
- *   trigger  'visible'               visible | hover | click | manual  what starts it
- *   seed     1                       1–99                      same number, same motion
- *   quality  0                       0–1                       0 = adapt to the device, 1 = always full
+ * 方法　play() pause() replay() seek(秒) set({ 選項 }) destroy()　seek(秒, true) 會立刻畫完才返回
+ * 讀取　time duration playing score failed　rate 可寫　await piece.ready 等到字體與第一格就緒
+ * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change
+ * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
+ * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
+ * 軌道　drop 落下、sun 日出日落、slide 影子偏移、orbit 鏡頭繞行、rise 鏡頭高度、dolly 鏡頭遠近、twist 轉身、leave 升空
+ * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
+ *
+ * · 兩個詞都直排，一到四個字最好看；字數不同時短的會重複補滿。
+ * · 筆畫粗的字體影子才清楚，建議字重 700 以上。
+ * · 每個像素都做光線步進，手機上建議高度不超過 600 px。
+ * · 左右拖曳可以轉動，放開會對齊到最近的一面。
+ *
+ * 選項
+ *   front        '光陰'                文字，最多 10 字          正面的字：直排，最多十個字；超過五個字會分成兩座
+ *   side         '似箭'                文字，最多 10 字          側面的字：最多十個字；字數不同時，短的一邊會重複補滿
+ *   font         字重與字體名稱                                  字體
+ *                '900 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
+ *   paint        '#c9405f'             顏色                      空間顏色：牆、地板與台座同一個顏色，層次全部來自光
+ *   stone        '#f6e7da'             顏色                      立體字顏色
+ *   sunA         '#ffdcb0'             顏色                      正面的光
+ *   sunB         '#a9b4ff'             顏色                      側面的光
+ *   sun          8                     4–40 °                    日照角度：越高，牆上的字越往地板滑落
+ *   soft         0.3                   0–1                       影子柔邊
+ *   grain        0.5                   0–1                       灰泥顆粒
+ *   zoom         1                     0.6–1.6 ×                 取景
+ *   shutter      180                   0–360 °                   快門角度：動態模糊的長度，0 = 關閉
+ *   room         true                  true | false              牆與地板：關閉時只留下立體字，背景透明
+ *
+ * 每件作品都有的選項
+ *   speed        1                     0.1–3 ×                   速度：播放速率，不影響曲線形狀
+ *   loop         false                 true | false              循環：播完後從頭再來
+ *   rest         0.6                   0–4 秒                    循環間隔：每次循環之間停多久
+ *   exit         false                 true | false              含退場：關閉時停在完成畫面，適合標題；開啟時會演完退場
+ *   trigger      'visible'             visible | hover | click | manual  觸發方式
+ *   interactive  true                  true | false              可以拖曳：關閉後不理會滑鼠和手指
+ *   keepTake     false                 true | false              保留手勢：循環時重播剛才的手勢，而不是回到示範
+ *   seed         1                     1–99                      隨機種子：同一個數字永遠得到同一段動作
+ *   quality      0                     0–1                       畫質：0 = 依裝置自動調整，1 = 固定最高
  */
 
 /* ================================================================================= core/params */
@@ -59,6 +81,8 @@ const commonParams = {
   rest: num(0.6, '循環間隔', { min: 0, max: 4, step: 0.1, unit: '秒', hint: '每次循環之間停多久' }),
   exit: flag(false, '含退場', { hint: '關閉時停在完成畫面，適合標題；開啟時會演完退場' }),
   trigger: pick('visible', '觸發方式', { visible: '進入畫面', hover: '滑過', click: '點擊', manual: '手動' }),
+  interactive: flag(true, '可以拖曳', { hidden: true, hint: '關閉後不理會滑鼠和手指' }),
+  keepTake: flag(false, '保留手勢', { hidden: true, hint: '循環時重播剛才的手勢，而不是回到示範' }),
   seed: num(1, '隨機種子', { min: 1, max: 99, step: 1, hint: '同一個數字永遠得到同一段動作' }),
   quality: num(0, '畫質', { min: 0, max: 1, step: 0.05, hidden: true, hint: '0 = 依裝置自動調整，1 = 固定最高' }),
 };
@@ -217,13 +241,12 @@ function at(score, id, t, i = 0) {
 
 /* ================================================================================== core/piece */
 
-/* One requestAnimationFrame for the whole page. It stops when nothing is moving. */
+/* One requestAnimationFrame for every piece made from this file. It stops when nothing is moving. */
 const running = new Set();
 let raf = 0;
 const beat = (now) => {
-  raf = 0;
+  raf = running.size ? requestAnimationFrame(beat) : 0;
   for (const fn of [...running]) fn(now);
-  if (running.size && !raf) raf = requestAnimationFrame(beat);
 };
 const start = (fn) => {
   running.add(fn);
@@ -231,18 +254,34 @@ const start = (fn) => {
 };
 
 const steps = [1, 0.7, 0.48, 0.3, 0.18];
+/** Options that never change a picture: no layout needed. */
+const clockOnly = new Set(['speed', 'loop', 'rest', 'trigger', 'quality', 'interactive', 'keepTake']);
+/** How long autoplay and `ready` wait for web fonts before going on without them. */
+const patience = 2500;
+const within = (ms, ...all) => Promise.race([Promise.all(all), new Promise((r) => setTimeout(r, ms))]);
 
 /** Turn a definition into something you call with an element. */
 function define(def) {
   const defaults = {};
   for (const [k, p] of Object.entries({ ...commonParams, ...def.params })) defaults[k] = p.default;
 
+  /** Drop undefined, turn '500' into 500, and say so when a name is wrong. */
+  const tidy = (o) => {
+    const out = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (v === undefined) continue;
+      if (!(k in defaults)) { console.warn(`overshoot: ${def.id} has no option "${k}". It knows: ${Object.keys(defaults).join(', ')}`); continue; }
+      out[k] = typeof defaults[k] === 'number' ? (Number.isFinite(Number(v)) ? Number(v) : defaults[k]) : v;
+    }
+    return out;
+  };
+
   const create = (target, options = {}) => {
     const el = typeof target === 'string' ? document.querySelector(target) : target;
     if (!el) throw new Error(`overshoot: nothing matches "${target}"`);
 
     let { score: edit, ...given } = options;
-    let opts = { ...defaults, ...clean(given) };
+    let opts = { ...defaults, ...tidy(given) };
 
     /* ---- stage ---- */
     const root = document.createElement('div');
@@ -252,15 +291,20 @@ function define(def) {
     voice.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap;';
     const art = document.createElement('div');
     art.setAttribute('aria-hidden', 'true');
-    art.style.cssText = 'position:absolute;inset:0;';
+    // Text styles of the page around it must not reach what the piece measured for itself.
+    art.style.cssText = 'position:absolute;inset:0;text-transform:none;text-indent:0;letter-spacing:normal;word-spacing:normal;direction:ltr;';
     root.append(voice, art);
+    // Only counts when the container gives no height of its own.
+    root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
     el.append(root);
-    if (el.clientHeight < 2) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const canvases = [];
     const listeners = new Map();
-    const emit = (e) => listeners.get(e)?.forEach((fn) => fn());
+    const emit = (e) => listeners.get(e)?.forEach((fn) => {
+      // A mistake in somebody's callback must not stop the clock.
+      try { fn(); } catch (err) { reportError(err); }
+    });
 
     let width = 0;
     let height = 0;
@@ -274,6 +318,10 @@ function define(def) {
     let playing = false;
     let visible = false;
     let begun = false;
+    let held = false; // paused or seeked on purpose: autoplay keeps its hands off
+    let posing = false; // `time` is the poster frame, not a place to continue from
+    let failed = false;
+    let loaded = false; // the take came from loadTake()
     let dirty = true;
     let dead = false;
     let resting = 0;
@@ -286,7 +334,7 @@ function define(def) {
     const input = new InputTrack();
     const quality = () => opts.quality || (still ? 1 : steps[tier]);
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
-    const length = () => Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd);
+    const length = () => (score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host = {
       root: art,
@@ -307,6 +355,7 @@ function define(def) {
       },
       needFont(spec, sample) {
         const css = fontAt(spec, 64);
+        wanted.add(spec);
         // check() is true when the fonts are loaded or are not web fonts at all.
         let have = true;
         try { have = document.fonts.check(css, sample); } catch { return; }
@@ -316,13 +365,33 @@ function define(def) {
       invalidate: () => wake(),
     };
     const fonts = [];
+    const wanted = new Set();
+    // A stylesheet may bring the font after the piece exists.
+    const lateFont = (e) => {
+      const names = e.fontfaces.map((f) => f.family.replace(/["']/g, ''));
+      if (names.some((n) => [...wanted].some((w) => w.includes(n)))) mark('font');
+    };
+    document.fonts?.addEventListener('loadingdone', lateFont);
 
-    let renderer = def.mount(host);
+    /* The renderer is made when the piece first gets near the screen, or when someone asks for it. */
+    let renderer = null;
+    const mount = () => {
+      try {
+        renderer = def.mount(host);
+      } catch (err) {
+        failed = true;
+        console.warn(`overshoot: ${def.id} cannot run here, showing its text instead.`, err);
+        art.replaceChildren();
+        canvases.length = 0;
+        voice.style.cssText = 'position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:1em;font-size:clamp(20px,6vmin,56px);white-space:pre-wrap;';
+        voice.textContent = def.say(opts);
+      }
+    };
     const remount = () => {
-      renderer.dispose?.();
+      renderer?.dispose?.();
       canvases.length = 0;
       art.replaceChildren();
-      renderer = def.mount(host);
+      mount();
       mark('*');
     };
 
@@ -332,11 +401,12 @@ function define(def) {
       wake();
     }
     function relayout() {
+      if (!renderer && !failed) mount();
       if (!pending.size) return;
       const what = pending;
       pending = new Set();
       score ??= def.score(opts, 1);
-      units = Math.max(1, renderer.layout(what));
+      units = Math.max(1, renderer ? renderer.layout(what) : 1);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) input.touches = def.demo ? def.demo(opts, score) : [];
       voice.textContent = def.say(opts);
@@ -344,6 +414,7 @@ function define(def) {
     }
     function paint(t) {
       relayout();
+      if (!renderer) return;
       const w = Math.max(1, Math.round(width * host.dpr));
       const h = Math.max(1, Math.round(height * host.dpr));
       for (const c of canvases) {
@@ -358,8 +429,6 @@ function define(def) {
 
     /* ---- clock ---- */
     let before = 0;
-    let slow = 0;
-    let quick = 0;
     function frame(now) {
       const gap = before ? now - before : 0;
       before = now;
@@ -375,11 +444,12 @@ function define(def) {
         const end = length();
         if (time >= end) {
           time = end;
-          if (opts.loop && !takeEnd) {
+          if (opts.loop) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
               time = 0;
+              if (takeEnd && !opts.keepTake && !loaded) dropTake();
               emit('loop');
             }
           } else {
@@ -398,11 +468,31 @@ function define(def) {
       }
       if (!playing && !dirty && !pending.size) sleep();
     }
+    /**
+     * Fewer pixels when frames come late. Judged by effect: a browser that caps itself at 30 fps does not
+     * get faster by drawing less, so a step that did not help is taken back and not tried again.
+     */
+    let sum = 0;
+    let count = 0;
+    let prior = 0; // average gap before the last step down
+    let calmRuns = 0;
+    let climbs = 1; // every climb waits longer, so quality does not flicker
+    let capped = 0; // the gap that turned out to be the browser's own pace
     function govern(gap) {
       if (opts.quality || !gap || gap > 250) return;
-      if (gap > 24) { slow++; quick = 0; } else { quick++; if (slow) slow -= 0.25; }
-      if (slow > 14 && tier < steps.length - 1) { tier++; slow = 0; quick = 0; }
-      if (quick > 600 && tier > 0) { tier--; quick = -3000; slow = 0; }
+      sum += gap;
+      if (++count < 24) return;
+      const avg = sum / count;
+      sum = count = 0;
+      if (prior) {
+        if (avg > prior * 0.88) { capped = avg; tier = Math.max(0, tier - 1); }
+        prior = 0;
+        return;
+      }
+      if (capped && avg < capped * 1.25) return;
+      if (avg > 23 && tier < steps.length - 1) { prior = avg; tier++; calmRuns = 0; capped = 0; }
+      else if (avg < 18.5 && tier > 0 && ++calmRuns > 12 * climbs) { tier--; climbs *= 3; calmRuns = 0; }
+      else if (avg >= 18.5) calmRuns = 0;
     }
     const wake = () => {
       dirty = true;
@@ -417,35 +507,53 @@ function define(def) {
     const play = () => {
       if (dead || playing) return;
       begun = true;
-      if (score && time >= length() - 1e-3) { time = 0; resting = 0; }
+      held = false;
+      if (posing || (score && time >= length() - 1e-3)) { time = 0; resting = 0; }
+      posing = false;
       playing = true;
       before = 0;
       if (visible) start(frame);
       emit('play');
     };
     const pause = () => {
+      begun = held = true;
       if (!playing) return;
       playing = false;
       wake();
       emit('pause');
     };
-    const seek = (t) => {
-      begun = true;
+    const seek = (t, at = false) => {
+      begun = held = true;
+      posing = false;
       const was = playing;
       playing = false;
       relayoutIfSized();
       time = Math.max(0, Math.min(score ? length() : t, t));
       resting = 0;
       const now = performance.now();
-      draft = now - lastSeek < 90;
+      draft = !at && now - lastSeek < 90;
       lastSeek = now;
       clearTimeout(refine);
+      if (at && roomy() && !fixed) { still = true; paint(time); }
       if (draft) refine = setTimeout(() => { draft = false; wake(); }, 130);
       wake();
       if (was) emit('pause');
     };
     const relayoutIfSized = () => { if (roomy()) relayout(); };
-    const replay = () => { time = 0; resting = 0; playing = false; play(); };
+    const replay = () => {
+      if (takeEnd && !opts.keepTake && !loaded) dropTake();
+      time = 0;
+      resting = 0;
+      playing = false;
+      play();
+    };
+    const dropTake = () => {
+      takeEnd = 0;
+      loaded = false;
+      pending.add('take'); // brings the demo pass back
+      renderer?.onInput?.(0);
+      wake();
+    };
 
     /* ---- gestures become recordings ---- */
     const off = [];
@@ -453,58 +561,96 @@ function define(def) {
       root.addEventListener(type, fn, o);
       off.push(() => root.removeEventListener(type, fn, o));
     };
-    if (def.interactive) {
-      root.style.touchAction = def.touch ?? 'pan-y';
-      let held = -1;
-      const record = (e, down, over) => {
+    if (def.interactive && opts.interactive) {
+      const touch = def.touch ?? 'pan-y';
+      root.style.touchAction = touch;
+      let finger = -1;
+      let fresh = null; // how things were before this finger began a take
+      let maybe = null; // a touch that may still turn out to be a scroll
+      const spot = (e) => {
         const r = root.getBoundingClientRect();
-        if (!r.width) return;
+        return r.width ? { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height } : null;
+      };
+      const record = (e, down, over) => {
+        const at = spot(e);
+        if (!at || !renderer || !opts.interactive) return;
         const first = !takeEnd;
         if (first) {
           // First contact: the demo pass is kept up to now, the visitor owns the rest.
           if (score) time = Math.min(time, score.hold);
           input.touches = input.touches.filter((q) => q.t < time);
         }
+        loaded = false;
+        resting = 0;
+        posing = false;
         takeEnd = time + (def.settle ?? 2);
         if (first) emit('take');
-        input.record({ t: time + 1e-4, x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, down, over });
+        input.record({ t: time + 1e-4, ...at, down, over });
         renderer.onInput?.(time);
-        if (!playing) { playing = true; before = 0; begun = true; emit('play'); }
+        if (!playing) { playing = true; before = 0; begun = true; held = false; emit('play'); }
         wake();
       };
-      listen('pointerdown', (e) => {
-        if (e.button || held >= 0) return;
-        held = e.pointerId;
-        root.setPointerCapture(e.pointerId);
+      const press = (e) => {
+        maybe = null;
+        finger = e.pointerId;
+        fresh = takeEnd ? null : { playing, time };
+        try { root.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
         record(e, true, true);
+      };
+      const drop = () => { if (maybe) clearTimeout(maybe.timer); maybe = null; };
+      listen('pointerdown', (e) => {
+        const at = spot(e);
+        if (e.button || finger >= 0 || !at || !renderer || (renderer.grab && !renderer.grab(at.x, at.y))) return;
+        if (e.pointerType === 'mouse' || touch === 'none') return press(e);
+        drop();
+        maybe = { e, timer: setTimeout(() => press(e), 160) };
       });
       listen('pointermove', (e) => {
-        if (held === e.pointerId) record(e, true, true);
-        else if (held < 0 && def.interactive === 'hover' && e.pointerType === 'mouse') record(e, false, true);
+        if (maybe && maybe.e.pointerId === e.pointerId) {
+          const dx = Math.abs(e.clientX - maybe.e.clientX);
+          const dy = Math.abs(e.clientY - maybe.e.clientY);
+          if (Math.max(dx, dy) < 5) return;
+          const scrolls = touch === 'pan-y' ? dy > dx : dx > dy;
+          const from = maybe.e;
+          drop();
+          if (!scrolls) press(from);
+        }
+        if (finger === e.pointerId) record(e, true, true);
+        else if (finger < 0 && def.interactive === 'hover' && e.pointerType === 'mouse') record(e, false, true);
       });
-      const up = (e) => {
-        if (held !== e.pointerId) return;
-        held = -1;
+      listen('pointerup', (e) => {
+        if (maybe && maybe.e.pointerId === e.pointerId) { const from = maybe.e; drop(); press(from); } // a tap
+        if (finger !== e.pointerId) return;
+        finger = -1;
         record(e, false, e.pointerType === 'mouse');
-      };
-      listen('pointerup', up);
-      listen('pointercancel', up);
-      if (def.interactive === 'hover') listen('pointerleave', (e) => { if (held < 0 && takeEnd) record(e, false, false); });
+      });
+      listen('pointercancel', (e) => {
+        drop();
+        if (finger !== e.pointerId) return;
+        finger = -1;
+        if (!fresh) return record(e, false, false);
+        // The browser took the finger away to scroll the page: as if it had never touched the piece.
+        dropTake();
+        time = fresh.time;
+        if (!fresh.playing) pause();
+      });
+      off.push(drop);
+      if (def.interactive === 'hover') listen('pointerleave', (e) => { if (finger < 0 && takeEnd && e.pointerType === 'mouse') record(e, false, false); });
     }
-    listen('pointerenter', (e) => { if (opts.trigger === 'hover' && e.pointerType === 'mouse' && !playing) replay(); });
+    listen('pointerenter', (e) => { if (opts.trigger === 'hover' && e.pointerType === 'mouse' && !playing && !reduced.matches) replay(); });
     listen('click', () => { if (opts.trigger === 'click' || (opts.trigger === 'hover' && matchMedia('(hover: none)').matches)) replay(); });
 
     /* ---- the outside world ---- */
     const poster = () => (score ? score.hold : 0) * (def.poster ?? 1);
+    const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
-      if (begun || !visible || !roomy() || opts.trigger === 'manual') return;
+      if (begun || !visible || !roomy()) return;
       relayout();
-      if (reduced.matches) { begun = true; time = poster(); wake(); return; }
-      if (opts.trigger !== 'visible') { time = poster(); wake(); return; }
+      if (reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
-      const go = () => { if (!dead && !playing && time === 0) play(); };
-      if (fonts.length) void Promise.race([Promise.all(fonts), new Promise((r) => setTimeout(r, 2500))]).then(go);
+      const go = () => { if (!dead && !playing && !held && opts.trigger === 'visible' && (posing || time === 0)) play(); };
+      if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
     const sizes = new ResizeObserver(() => {
@@ -518,10 +664,18 @@ function define(def) {
       if (w === width && h === height) return false;
       width = w;
       height = h;
+      if (roomy()) { sized.forEach((fn) => fn()); sized.length = 0; }
       return true;
     }
+    const sized = [];
+    let warned = false;
+    const near = new IntersectionObserver((list) => { if (list[list.length - 1].isIntersecting) { near.disconnect(); void boot(); } }, { rootMargin: '600px' });
     const seen = new IntersectionObserver((list) => {
       visible = list[list.length - 1].isIntersecting;
+      if (visible && !roomy() && !warned) {
+        warned = true;
+        console.warn(`overshoot: ${def.id} has no room (${root.clientWidth}×${root.clientHeight} px). Give its container a width and a height.`, el);
+      }
       if (!visible) return sleep();
       before = 0;
       wake();
@@ -530,22 +684,27 @@ function define(def) {
     measure();
     sizes.observe(root);
     seen.observe(root);
+    near.observe(root);
 
-    const ready = (async () => {
-      while (!dead && !roomy()) await new Promise((r) => setTimeout(r, 30));
+    let booting = null;
+    const boot = () => (booting ??= (async () => {
+      if (!roomy()) await new Promise((r) => sized.push(r));
       if (dead) return;
       relayout();
-      for (let i = 0; i < fonts.length; i++) await fonts[i]; // the list may grow while waiting
+      // The list may grow while waiting: new text can need another slice of the font.
+      const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
+      await within(patience, all());
       if (dead) return;
-      if (!begun && opts.trigger !== 'visible') time = poster();
-      paint(time);
+      if (!begun && (opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!fixed) paint(time);
       emit('ready');
-    })();
+    })());
+    let queue = Promise.resolve();
 
     const piece = {
       el,
       root,
-      get duration() { relayoutIfSized(); return score ? length() : 0; },
+      get duration() { relayoutIfSized(); return length(); },
       get time() { return time; },
       get playing() { return playing; },
       get taken() { return takeEnd > 0; },
@@ -554,38 +713,41 @@ function define(def) {
       get options() { return { ...opts, score: edit }; },
       input,
       get rate() { return rate; },
-      set rate(r) { rate = r; },
+      set rate(r) { rate = Math.max(0, r); },
       play,
       pause,
       replay,
       seek,
-      ready,
+      get ready() { return boot(); },
+      get failed() { return failed; },
       set(next) {
         const { score: s, ...rest } = next;
         if ('score' in next) { edit = s; pending.add('score'); }
-        for (const [k, v] of Object.entries(clean(rest))) {
+        for (const [k, v] of Object.entries(tidy(rest))) {
           if (opts[k] === v) continue;
           opts = { ...opts, [k]: v };
+          if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if ('trigger' in next) wantStart();
         if (!pending.size) return;
         relayoutIfSized();
         pending.size || (dirty = true);
         time = Math.min(time, score ? length() : time);
+        if (posing) time = poster();
         wake();
       },
       clearTake() {
         if (!takeEnd) return;
-        takeEnd = 0;
-        mark('take');
-        renderer.onInput?.(0);
+        dropTake();
         replay();
       },
       loadTake(touches) {
         if (!touches.length) return;
         input.touches = touches.slice();
         takeEnd = input.last + (def.settle ?? 2);
-        renderer.onInput?.(0);
+        loaded = true;
+        renderer?.onInput?.(0);
         emit('take');
         wake();
       },
@@ -610,8 +772,12 @@ function define(def) {
         wake();
         return copy;
       },
-      async capture(o, each) {
-        await ready;
+      capture(o, each) {
+        const run = async () => {
+        await boot();
+        if (dead) return;
+        const hold = el.style.minHeight;
+        el.style.minHeight = `${el.offsetHeight}px`; // the stage leaves the flow for a while
         const css = root.style.cssText;
         const [w, h] = [width, height];
         fixed = { width: o.width, height: o.height, scale: o.scale ?? 1 };
@@ -623,7 +789,7 @@ function define(def) {
         pending.add('size');
         try {
           relayout();
-          for (let i = 0; i < fonts.length; i++) await fonts[i];
+          await within(patience, ...fonts);
           const from = o.from ?? 0;
           const n = Math.max(1, Math.round(((o.to ?? length()) - from) * o.fps));
           for (let i = 0; i < n && !dead; i++) {
@@ -635,11 +801,17 @@ function define(def) {
           fixed = null;
           still = was;
           root.style.cssText = css;
+          el.style.minHeight = hold;
           width = w;
           height = h;
           measure();
           mark('size');
         }
+        };
+        // One at a time: two exports would fight over the same stage.
+        const job = queue.then(run);
+        queue = job.catch(() => {});
+        return job;
       },
       destroy() {
         if (dead) return;
@@ -649,18 +821,16 @@ function define(def) {
         off.forEach((fn) => fn());
         sizes.disconnect();
         seen.disconnect();
+        near.disconnect();
+        document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
-        renderer.dispose?.();
+        renderer?.dispose?.();
         root.remove();
       },
     };
     return piece;
   };
   return Object.assign(create, { def });
-}
-
-function clean(o) {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 }
 
 /* ===================================================================================== core/gl */
@@ -685,6 +855,8 @@ class GL {
   /** Render targets may hold half floats (nearly everywhere). */
   half;
   trash = [];
+
+  canvas;
 
   constructor(canvas, opts = {}) {
     this.canvas = canvas;
@@ -922,6 +1094,7 @@ class Shutter {
   scene;
   add;
   out;
+  g;
   constructor(g, o = {}) {
     this.g = g;
     this.scene = g.target(4, 4, { float: true, depth: o.depth });
@@ -968,6 +1141,35 @@ void main() { vec4 c = texture(src, uv); vec3 s = c.a > 0.0 ? toSrgb(c.rgb / c.a
   }
 }
 
+/* =================================================================================== core/rand */
+
+/** Deterministic randomness. Nothing in Overshoot calls Math.random: same seed, same film. */
+
+/** Hash up to three numbers to 0..1. Stateless, so any frame can ask in any order. */
+function hash(a, b = 0, c = 0) {
+  let h = Math.imul((a * 1000) | 0, 0x9e3779b1) ^ Math.imul((b * 1000) | 0, 0x85ebca6b) ^ Math.imul((c * 1000) | 0, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+
+/** A small seeded stream (mulberry32), for set-up code that draws many numbers in order. */
+function stream(seed) {
+  let a = (seed * 2654435761) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let r = Math.imul(a ^ (a >>> 15), 1 | a);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+const smooth = (a, b, x) => {
+  const p = clamp((x - a) / (b - a));
+  return p * p * (3 - 2 * p);
+};
+
 /* ==================================================================================== core/sim */
 
 /**
@@ -975,13 +1177,12 @@ void main() { vec4 c = texture(src, uv); vec3 s = c.a > 0.0 ? toSrgb(c.rgb / c.a
  * asking for any time gives the same state whether you played there, jumped there or went back.
  */
 class Sim {
+  cfg;
+  input;
   state;
   step = 0;
   saved = [];
-  constructor(
-    cfg,
-    input,
-  ) {
+  constructor(cfg, input) {
     this.cfg = cfg;
     this.input = input;
     this.state = cfg.init();
@@ -1045,10 +1246,6 @@ function linear(css) {
   return [f(r), f(g), f(b), a];
 }
 
-/* =================================================================================== core/rand */
-
-const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
-
 /* ================================================================================== core/glyph */
 
 let seg;
@@ -1056,6 +1253,8 @@ function graphemes(s) {
   seg ??= typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' }) : null;
   return seg ? Array.from(seg.segment(s), (p) => p.segment) : Array.from(s);
 }
+
+const isCjk = (ch) => /[\u2e80-\u303f\u3040-\u30ff\u3100-\u312f\u31a0-\u31ef\u3400-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[\ud840-\ud888]/.test(ch);
 
 let pen;
 /** A shared 2D context for measuring. */
@@ -1149,298 +1348,539 @@ function transform(grid, w, h) {
  * Ambiform: a tower of solids that reads one word from the front and another from the side.
  *
  * Every block is the intersection of two glyphs, one pushed through it along z and one along x.
- * The intersection is ray-marched from two distance fields, so any two words in any font work.
- * Two suns throw both readings onto the walls at the same time.
+ * The intersection is ray-marched from distance fields, so any two words in any font work.
+ * Two suns throw both readings onto the walls at the same time, and one day passes per loop.
  */
 const params = {
-  front: text('光陰', '正面的字', { max: 5, hint: '直排，由上而下' }),
-  side: text('似箭', '側面的字', { max: 5, hint: '字數不同時，短的一邊會重複補滿' }),
+  front: text('光陰', '正面的字', { max: 10, hint: '直排，最多十個字；超過五個字會分成兩座' }),
+  side: text('似箭', '側面的字', { max: 10, hint: '最多十個字；字數不同時，短的一邊會重複補滿' }),
   font: font('900 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
-  paint: color('#c9405f', '空間顏色', { hint: '牆與地板同一個顏色，層次全部來自光' }),
+  paint: color('#c9405f', '空間顏色', { hint: '牆、地板與台座同一個顏色，層次全部來自光' }),
   stone: color('#f6e7da', '立體字顏色'),
   sunA: color('#ffdcb0', '正面的光'),
   sunB: color('#a9b4ff', '側面的光'),
-  sun: num(15, '日照角度', { min: 6, max: 40, step: 1, unit: '°', hint: '越低，牆上的影子越長越清楚' }),
-  soft: num(0.35, '影子柔邊', { min: 0, max: 1 }),
+  sun: num(8, '日照角度', { min: 4, max: 40, step: 1, unit: '°', hint: '越高，牆上的字越往地板滑落' }),
+  soft: num(0.3, '影子柔邊', { min: 0, max: 1 }),
   grain: num(0.5, '灰泥顆粒', { min: 0, max: 1 }),
   zoom: num(1, '取景', { min: 0.6, max: 1.6, unit: '×' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0 = 關閉' }),
   room: flag(true, '牆與地板', { hint: '關閉時只留下立體字，背景透明' }),
 };
 
-const MAX = 5; // blocks the shader can hold
+const ROWS = 5; // blocks in one tower
+const MAX = ROWS * 2;
 const CELL = 208; // distance-field pixels per block
+const PITCH = 1.1; // block to block; the rest is clear air, so characters stay apart in the shadow
+const FOOT = 0.34; // height of the plinth: it keeps the shadow of the lowest character off the floor
+const SPREAD = 0.64; // how far two towers stand from the middle, along the diagonal
 
-function score(_, n) {
-  const land = 0.62;
-  const last = (n - 1) * 0.13;
-  const a = land + last; // the top block has landed
+function score(_, rows) {
+  const land = 0.66;
+  const each = 0.14;
+  const a = land + (rows - 1) * each; // the top block has landed
+  const turn = 0.17;
+  const b = a + 3.75 + (rows - 1) * turn; // the top block has turned
+  const out = b + 1.75;
   return {
     tracks: {
-      drop: { label: '落下', unit: '塊', each: 0.13, keys: [{ t: 0.1, v: 1, e: [0.4, 0, 0.75, 0.4] }, { t: land, v: 0, e: [0.3, 0.7, 0.6, 1] }, { t: land + 0.11, v: 0.035, e: [0.4, 0, 0.7, 0.4] }, { t: land + 0.22, v: 0 }] },
-      sun: { label: '日照', keys: [{ t: 0.2, v: 0, e: curves.settle }, { t: a + 1.0, v: 1 }] },
-      orbit: { label: '鏡頭繞行', unit: '°', keys: [{ t: 0, v: 60, e: 'linear' }, { t: a + 1.05, v: 44, e: [0.72, 0, 0.12, 1] }, { t: a + 2.1, v: 4, e: 'linear' }, { t: a + 5, v: -5 }] },
-      rise: { label: '鏡頭高度', keys: [{ t: 0, v: 0.62, e: curves.settle }, { t: a + 1.05, v: 0.3, e: curves.swing }, { t: a + 2.15, v: 0.05 }] },
-      dolly: { label: '鏡頭推近', keys: [{ t: 0, v: 1.18, e: curves.settle }, { t: a + 1.05, v: 1.06, e: [0.72, 0, 0.12, 1] }, { t: a + 2.15, v: 0.86 }] },
-      twist: { label: '轉身', unit: '°', each: 0.09, keys: [{ t: a + 2.75, v: 0, e: [0.5, 0, 0.6, 0.2] }, { t: a + 2.95, v: -9, e: [0.3, 0, 0.1, 1] }, { t: a + 3.5, v: 99, e: curves.swing }, { t: a + 3.85, v: 90 }] },
-      dusk: { label: '日落', keys: [{ t: a + 4.8 + last, v: 0, e: [0.5, 0, 0.9, 0.6] }, { t: a + 5.9 + last, v: 1 }] },
+      drop: { label: '落下', unit: '層', each, keys: [{ t: 0.12, v: 1, e: curves.fall }, { t: land, v: 0, e: curves.toss }, { t: land + 0.1, v: 0.03, e: curves.fall }, { t: land + 0.2, v: 0 }] },
+      sun: { label: '日出日落', keys: [{ t: 0, v: 0, e: [0.3, 0, 0.2, 1] }, { t: 0.85, v: 1 }, { t: out - 0.1, v: 1, e: [0.6, 0, 0.75, 0.8] }, { t: out + 1.15, v: 0 }] },
+      slide: { label: '影子偏移', unit: '格', keys: [{ t: 0.1, v: 1.5, e: curves.settle }, { t: a + 0.45, v: 0.38, e: 'linear' }, { t: a + 1.65, v: 0.3, e: curves.swing }, { t: a + 2.7, v: 1.06, e: 'linear' }, { t: a + 3.1, v: 1.1, e: curves.swing }, { t: b, v: 1.5, e: 'linear' }, { t: out, v: 1.6, e: curves.gather }, { t: out + 1.1, v: 1.9 }] },
+      orbit: { label: '鏡頭繞行', unit: '°', keys: [{ t: 0, v: 56, e: [0.3, 0.2, 0.3, 1] }, { t: a + 0.5, v: 47, e: 'linear' }, { t: a + 1.5, v: 43.5, e: [0.7, 0, 0.14, 1] }, { t: a + 2.6, v: 9, e: 'linear' }, { t: a + 3.1, v: 6.5, e: curves.swing }, { t: b + 0.1, v: -6, e: 'linear' }, { t: out, v: -9, e: [0.7, 0, 0.3, 1] }, { t: out + 1.35, v: 56 }] },
+      rise: { label: '鏡頭高度', keys: [{ t: 0, v: 0.3, e: curves.settle }, { t: a + 0.6, v: 0.13, e: 'linear' }, { t: a + 1.5, v: 0.11, e: curves.swing }, { t: a + 2.5, v: 0.02, e: 'linear' }, { t: out, v: 0.05, e: [0.7, 0, 0.3, 1] }, { t: out + 1.35, v: 0.3 }] },
+      dolly: { label: '鏡頭遠近', keys: [{ t: 0, v: 1.2, e: curves.settle }, { t: a + 0.7, v: 1.02, e: 'linear' }, { t: a + 1.5, v: 0.98, e: curves.swing }, { t: a + 2.6, v: 1, e: 'linear' }, { t: out, v: 0.95, e: [0.7, 0, 0.3, 1] }, { t: out + 1.35, v: 1.2 }] },
+      twist: { label: '轉身', unit: '°', each: turn, keys: [{ t: a + 2.85, v: 0, e: [0.4, 0, 0.6, 1] }, { t: a + 3.1, v: 8, e: [0.55, 0, 0.25, 1] }, { t: a + 3.55, v: -97, e: curves.swing }, { t: a + 3.8, v: -90 }] },
+      leave: { label: '升空', unit: '層', each: 0.1, keys: [{ t: out + 0.05, v: 0, e: [0.4, 0, 0.6, 1] }, { t: out + 0.25, v: -0.02, e: curves.gather }, { t: out + 0.8, v: 1 }] },
     },
-    marks: [{ t: land, label: '落地' }, { t: a + 1.0, label: '兩面影子' }, { t: a + 2.15, label: '正面' }, { t: a + 3.85 + last, label: '側面' }],
-    hold: a + 4.6 + last,
-    end: a + 6 + last,
+    marks: [{ t: land, label: '落地' }, { t: a + 0.55, label: '兩面影子' }, { t: a + 2.5, label: '正面' }, { t: b, label: '側面' }],
+    hold: out,
+    end: out + 1.35,
   };
 }
 
-const frag = `#version 300 es
+/** Two versions of one shader: the pixels around the towers never pay for marching through them. */
+const ambiformFrag = (carved) => `#version 300 es
 precision highp float;
+#define CARVED ${+carved}
 #define MAX ${MAX}
 in vec2 uv;
 out vec4 o;
-uniform sampler2D glyphs;      // r: front word, g: side word, distances in block units
+uniform sampler2D glyphs;   // distances in block units. r, g: what is carved; b, a: the two glyphs as drawn
+uniform sampler2D plaster;  // r: broad unevenness, g: fine tooth, b, a: slope of the surface
 uniform vec2 res, jitter;
-uniform float count, room, soft, grain, still;
-uniform vec4 blocks[MAX * 4];  // per sub-moment: lift, cos, sin, -
-uniform vec3 eye, look;
-uniform float fov;
+uniform int count, moments;
+uniform bool quick;         // playing: shadows blur by formula, only the blocks themselves are sampled over time
+uniform float room, soft, grain, wall, foot, spread, towers, day;
+uniform vec4 from[MAX], to[MAX]; // each block as the shutter opens and closes: x, y, z, turn
+uniform vec2 fill[MAX];          // how far the front and side faces have filled in
+uniform vec3 eye, look, night;   // night: how high darkness stands for either sun, and how soft its edge is
+uniform float fov, phase;
 uniform vec3 paint, stone, dirA, dirB, sunA, sunB, sky;
 ${glslKit}
-const float WALL = 1.95;
+const float HALF = 0.497;
+const float PLATE = 0.1;  // thickness of a filled-in face
+const float BLOCK = 0.62; // half width of a plinth
+const float FAR = 60.0;
 
-float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float vnoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
-}
+vec4 pose[MAX]; // x, y, z of the centre, then
+vec2 spin[MAX]; // cosine and sine of the turn
+float blur[MAX]; // how much of its movement a shadow shows as softness instead
 
-int moment = 0;
-/* One block: the front glyph pushed along z, the side glyph along x, intersected. */
-float block(vec3 p, int k) {
-  vec4 b = blocks[k + moment * MAX];
-  p.y -= count - 0.5 - float(k) + b.x;
-  p.xz = vec2(b.y * p.x - b.z * p.z, b.z * p.x + b.y * p.z);
-  vec3 a = abs(p) - 0.5;
-  float hull = length(max(a, 0.0)) + min(max(a.x, max(a.y, a.z)), 0.0);
-  if (hull > 0.12) return hull;
-  vec3 q = clamp(p, -0.496, 0.496);
-  float row = (float(k) + 0.5 - q.y) / count;
-  float A = textureLod(glyphs, vec2(q.x + 0.5, row), 0.0).r;
-  float B = textureLod(glyphs, vec2(0.5 - q.z, row), 0.0).g;
-  // Rounded maximum: a small worn edge that catches the light.
-  float hi = max(A, B), lo = min(A, B);
-  float e = max(0.014 - (hi - lo), 0.0) / 0.014;
-  return max(hi + e * e * 0.0035, hull);
-}
-float solid(vec3 p) {
-  float d = 1e3;
-  int n = int(count);
-  for (int k = 0; k < MAX; k++) { if (k >= n) break; d = min(d, block(p, k)); }
-  return d;
-}
-/* Everything solid lives in one upright cylinder. Returns entry and exit, or x > y. */
-vec2 bound(vec3 ro, vec3 rd) {
-  float a = dot(rd.xz, rd.xz), b = dot(ro.xz, rd.xz), c = dot(ro.xz, ro.xz) - 0.53;
-  float h = b * b - a * c;
-  if (h < 0.0) return vec2(1.0, -1.0);
-  h = sqrt(h);
-  return vec2(max((-b - h) / a, 0.0), (-b + h) / a);
-}
-float shade(vec3 p, vec3 l) {
-  vec2 seg = bound(p, l);
-  if (seg.x > seg.y) return 1.0;
-  float t = max(seg.x, 0.012), lit = 1.0;
-  float k = mix(120.0, 9.0, soft);
-  for (int i = 0; i < 44; i++) {
-    float d = solid(p + l * t);
-    lit = min(lit, 0.5 + 0.5 * k * d / max(t, 0.35));
-    if (lit < 0.0) break;
-    t += clamp(d, 0.012, 0.35);
-    if (t > seg.y) break;
+void poseAt(float m) {
+  for (int k = 0; k < count; k++) {
+    pose[k] = mix(from[k], to[k], m);
+    spin[k] = vec2(cos(pose[k].w), sin(pose[k].w));
+    blur[k] = quick ? 0.4 * abs(to[k].y - from[k].y) + 0.2 * abs(to[k].w - from[k].w) : 0.0;
   }
-  lit = clamp(lit, 0.0, 1.0);
+}
+vec2 turn(vec2 v, vec2 s) { return vec2(s.x * v.x - s.y * v.y, s.y * v.x + s.x * v.y); }
+vec2 back(vec2 v, vec2 s) { return vec2(s.x * v.x + s.y * v.y, s.x * v.y - s.y * v.x); }
+
+/* Maximum with a small worn edge that catches the light. */
+float worn(float a, float b) {
+  float e = max(0.016 - abs(a - b), 0.0) / 0.016;
+  return max(a, b) + e * e * 0.004;
+}
+/*
+ One block in its own space: the front glyph pushed along z, the side glyph along x, intersected.
+ A glyph's distance only shrinks as fast as a ray moves across that glyph's plane, so a ray that runs
+ almost straight through a gap may leap far beyond the plain distance. leap says how far.
+ pace: one over the ray's speed across the front glyph, across the side glyph, along x, along z.
+*/
+float leap;
+float field(int k, vec3 p, vec4 pace) {
+  vec3 q = clamp(p, -HALF, HALF);
+  float row = (float(k) + 0.5 - q.y) / float(count);
+  vec4 A = textureLod(glyphs, vec2(q.x + 0.5, row), 0.0);
+  vec4 B = textureLod(glyphs, vec2(0.5 - q.z, row), 0.0);
+  float d = worn(A.r, B.g);
+  leap = max(A.r * pace.x, B.g * pace.y);
+  // A word that faces the camera fills in flush with the front plane, so its strokes read without steps.
+  vec2 face = vec2(A.b, B.a) + fill[k], deep = 0.5 - PLATE - p.zx;
+  d = min(d, min(max(face.x, deep.x), max(face.y, deep.y)));
+  leap = min(leap, min(max(face.x * pace.x, deep.x * pace.w), max(face.y * pace.y, deep.y * pace.z)));
+  vec3 a = abs(p) - HALF;
+  return worn(d, max(a.x, max(a.y, a.z)));
+}
+float field(int k, vec3 p) { return field(k, p, vec4(1)); }
+vec4 paceOf(vec3 d) { return 0.96 / max(vec4(length(d.xy), length(d.zy), abs(d.x), abs(d.z)), 0.02); }
+/* Where a ray is inside a box around the origin. Empty when x > y. */
+vec2 inside(vec3 ro, vec3 rd, vec3 h) {
+  vec3 i = 1.0 / rd, a = (-h - ro) * i, b = (h - ro) * i;
+  vec3 lo = min(a, b), hi = max(a, b);
+  return vec2(max(max(lo.x, lo.y), lo.z), min(hi.x, min(hi.y, hi.z)));
+}
+/* Light left at a point of block k, looking towards a sun through the rest of that block. */
+float selfShade(int k, vec3 q, vec3 l) {
+  float t = 0.02, lit = 1.0, end = inside(q, l, vec3(HALF)).y;
+  float hard = mix(90.0, 12.0, soft);
+  vec4 pace = paceOf(l);
+  for (int i = 0; i < 18; i++) {
+    if (t > end) break;
+    float d = field(k, q + l * t, pace);
+    lit = min(lit, 0.5 + 0.5 * hard * d / max(t, 0.25));
+    if (lit <= 0.0) return 0.0;
+    t += max(leap, 0.028);
+  }
   return lit * lit * (3.0 - 2.0 * lit);
 }
-vec3 normalAt(vec3 p) {
-  vec2 e = vec2(0.006, -0.006);
-  return normalize(e.xyy * solid(p + e.xyy) + e.yyx * solid(p + e.yyx) + e.yxy * solid(p + e.yxy) + e.xxx * solid(p + e.xxx));
+/*
+ Shadow on the room. The sun shines through each block squarely and only then slants down to the wall,
+ so the shadow is the exact silhouette: a real low sun would smear the strokes over the block's depth.
+*/
+float shadow(vec3 p, vec3 l, bool front) {
+  float lit = 1.0;
+  for (int k = 0; k < count; k++) {
+    vec3 c = pose[k].xyz;
+    float s = front ? (c.z - p.z) / l.z : (c.x - p.x) / l.x;
+    if (s <= 0.0) continue;
+    vec3 h = p + l * s - c;
+    float u = front ? h.x : h.z;
+    float w = (0.003 + 0.045 * soft) * clamp(s / wall, 0.12, 1.3) + blur[k];
+    if (abs(u) > 0.72 + w || abs(h.y) > 0.5 + w) continue;
+    vec2 ro = turn(front ? vec2(h.x, 0) : vec2(0, h.z), spin[k]);
+    vec2 rd = turn(front ? vec2(0, 1) : vec2(1, 0), spin[k]);
+    float row = (float(k) + 0.5 - clamp(h.y, -HALF, HALF)) / float(count);
+    float d = 1.0;
+    if (max(abs(rd.x), abs(rd.y)) > 0.9999) {
+      d = abs(rd.y) > 0.5 ? textureLod(glyphs, vec2(ro.x + 0.5, row), 0.0).b : textureLod(glyphs, vec2(0.5 - ro.y, row), 0.0).a;
+      d = max(d, abs(u) - 0.5);
+    } else {
+      vec2 i = 1.0 / rd, a = (-HALF - ro) * i, b = (HALF - ro) * i, lo = min(a, b), hi = max(a, b);
+      float t = max(lo.x, lo.y), end = min(hi.x, hi.y);
+      for (int j = 0; j < 20; j++) {
+        if (t > end || d < -w) break;
+        vec2 q = ro + rd * t;
+        float e = max(textureLod(glyphs, vec2(q.x + 0.5, row), 0.0).r, textureLod(glyphs, vec2(0.5 - q.y, row), 0.0).g);
+        d = min(d, e);
+        t += max(abs(e), 0.02);
+      }
+    }
+    d = max(d, abs(h.y) - 0.5);
+    lit *= smoothstep(-w, w, d);
+  }
+  return lit;
 }
-/* What light is left in the corners where planes meet, and under the tower. */
-float corner(vec3 p) {
-  float a = 1.0;
-  a *= 1.0 - 0.38 * exp(-max(p.y, 0.0) * 1.7) * step(0.01, p.y);
-  a *= 1.0 - 0.34 * exp(-(p.x + WALL) * 1.5) * step(0.01, p.x + WALL);
-  a *= 1.0 - 0.34 * exp(-(p.z + WALL) * 1.5) * step(0.01, p.z + WALL);
-  return a;
+/* Shadow of the plinths, by the same rule. */
+float shadowFoot(vec3 p, vec3 l, bool front) {
+  float lit = 1.0;
+  for (float k = 0.0; k < towers; k++) {
+    vec2 c = spread * vec2(1.0 - 2.0 * k, 2.0 * k - 1.0);
+    float s = front ? (c.y - p.z) / l.z : (c.x - p.x) / l.x;
+    if (s <= 0.0) continue;
+    vec3 h = p + l * s;
+    float w = (0.003 + 0.045 * soft) * clamp(s / wall, 0.12, 1.3);
+    float d = max(abs(front ? h.x - c.x : h.z - c.y) - BLOCK, h.y - foot);
+    lit *= smoothstep(-w, w, d);
+  }
+  return lit;
+}
+/* Day comes down the walls and night climbs them. The last light is the reddest. */
+vec3 sunlight(vec3 c, float y, float line) {
+  float s = smoothstep(line, line + night.z, y);
+  return c * s * mix(vec3(1.15, 0.5, 0.28), vec3(1), s);
+}
+
+vec4 render(vec3 rd) {
+  float far = FAR;
+  vec3 n = vec3(0);
+  bool onFoot = false;
+  if (room > 0.5) {
+    vec3 t = vec3(-wall - eye.x, -eye.y, -wall - eye.z) / rd;
+    if (rd.y < 0.0 && t.y < far) { far = t.y; n = vec3(0, 1, 0); }
+    if (rd.x < 0.0 && t.x < far) { far = t.x; n = vec3(1, 0, 0); }
+    if (rd.z < 0.0 && t.z < far) { far = t.z; n = vec3(0, 0, 1); }
+    vec3 h = vec3(BLOCK, foot * 0.5, BLOCK);
+    for (float k = 0.0; k < towers; k++) {
+      vec3 ro = eye - vec3(spread * (1.0 - 2.0 * k), foot * 0.5, spread * (2.0 * k - 1.0));
+      vec2 s = inside(ro, rd, h);
+      if (s.x < s.y && s.x > 0.0 && s.x < far) {
+        far = s.x;
+        onFoot = true;
+        vec3 q = (ro + rd * far) / h, a = abs(q);
+        n = a.x > a.y && a.x > a.z ? vec3(sign(q.x), 0, 0) : a.y > a.z ? vec3(0, sign(q.y), 0) : vec3(0, 0, sign(q.z));
+      }
+    }
+  }
+  int hit = -1;
+  float eps = 0.3 / (fov * res.y); // a small part of a pixel at that distance
+  vec3 q = vec3(0);
+#if CARVED
+  for (int k = 0; k < count; k++) {
+    vec3 ro = eye - pose[k].xyz, d = rd;
+    ro.xz = turn(ro.xz, spin[k]);
+    d.xz = turn(d.xz, spin[k]);
+    vec2 s = inside(ro, d, vec3(HALF));
+    float t = max(s.x, 0.0), end = min(s.y, far);
+    vec4 pace = paceOf(d);
+    for (int i = 0; i < 40; i++) {
+      if (t > end) break;
+      float e = field(k, ro + d * t, pace);
+      if (e < eps * t) { hit = k; far = t; q = ro + d * t; break; }
+      t += max(leap, 0.0025);
+    }
+  }
+#endif
+  if (far >= FAR) return vec4(0);
+
+  vec3 pos = eye + rd * far, own = paint;
+  float ao = 1.0;
+  vec2 skin;
+  vec3 la = dirA, lb = dirB;
+  if (hit >= 0) {
+    own = stone;
+    vec2 e = vec2(0.009, -0.009);
+    n = normalize(e.xyy * field(hit, q + e.xyy) + e.yyx * field(hit, q + e.yyx) + e.yxy * field(hit, q + e.yxy) + e.xxx * field(hit, q + e.xxx));
+    float occ = 0.0;
+    for (float s = 0.07; s < 0.3; s *= 4.0) {
+      vec3 a = q + n * s;
+      vec3 out3 = max(abs(a) - HALF, 0.0);
+      occ += max(s - max(field(hit, a), length(out3)), 0.0) / s * 0.5;
+    }
+    ao = clamp(1.0 - occ, 0.14, 1.0);
+    la.xz = turn(la.xz, spin[hit]);
+    lb.xz = turn(lb.xz, spin[hit]);
+    vec3 a = abs(n);
+    skin = (a.x > a.y && a.x > a.z ? q.zy : a.y > a.z ? q.xz : q.xy) + float(hit) * 0.37;
+  } else {
+    skin = n.x != 0.0 ? pos.zy + 7.0 : n.y != 0.0 ? pos.xz : pos.xy + 13.0;
+    // What light is left where planes meet and around the plinths.
+    if (n.y == 0.0) ao *= 1.0 - 0.36 * exp(-pos.y * (onFoot ? 7.0 : 1.7));
+    if (!onFoot && n.x == 0.0) ao *= 1.0 - 0.34 * exp(-(pos.x + wall) * 1.5);
+    if (!onFoot && n.z == 0.0) ao *= 1.0 - 0.34 * exp(-(pos.z + wall) * 1.5);
+    if (n.y != 0.0) for (float k = 0.0; k < towers; k++) {
+      vec2 c = spread * vec2(1.0 - 2.0 * k, 2.0 * k - 1.0);
+      if (!onFoot) ao *= 1.0 - 0.55 * exp(-length(max(abs(pos.xz - c) - BLOCK, 0.0)) * 5.0);
+    }
+    // Contact shadow under the lowest block of a tower.
+    if (onFoot && n.y > 0.0) for (int k = count - int(towers); k < count; k++) {
+      vec2 p = turn(pos.xz - pose[k].xz, spin[k]);
+      float row = (float(k) + 0.99) / float(count);
+      float d = max(max(textureLod(glyphs, vec2(p.x + 0.5, row), 0.0).r, textureLod(glyphs, vec2(0.5 - p.y, row), 0.0).g), max(abs(p.x), abs(p.y)) - 0.5);
+      ao *= 1.0 - 0.6 * exp(-max(d, 0.0) * 7.0 - max(pose[k].y - 0.5 - foot, 0.0) * 5.0);
+    }
+  }
+
+  vec3 broad = textureLod(plaster, skin * 0.31, 0.0).rgb;
+  vec4 tooth = textureLod(plaster, skin * 1.7, clamp(log2(far * 435.0 / (fov * res.y)) , 0.0, 6.0));
+  vec3 side = normalize(abs(n.y) > 0.9 ? cross(n, vec3(0, 0, 1)) : cross(n, vec3(0, 1, 0)));
+  vec2 slope = (tooth.ba - 0.5) * grain;
+  vec3 bump = normalize(n + side * slope.x + cross(n, side) * slope.y);
+
+  // Each sun arrives as a broad beam, brightest around the towers.
+  vec3 c = pos - vec3(0, foot + 1.0, 0);
+  float a = max(dot(bump, la), 0.0) * step(0.0, dot(n, la)), b = max(dot(bump, lb), 0.0) * step(0.0, dot(n, lb));
+  a *= 1.0 - 0.6 * smoothstep(1.2, 4.6, length(c - dirA * dot(c, dirA)));
+  b *= 1.0 - 0.6 * smoothstep(1.2, 4.6, length(c - dirB * dot(c, dirB)));
+  if (hit >= 0) {
+    vec3 s = q + n * 0.006;
+    if (a > 0.0) a *= selfShade(hit, s, la);
+    if (b > 0.0) b *= selfShade(hit, s, lb);
+  } else {
+    if (a > 0.0) a *= shadow(pos, dirA, true) * (onFoot ? 1.0 : shadowFoot(pos, dirA, true));
+    if (b > 0.0) b *= shadow(pos, dirB, false) * (onFoot ? 1.0 : shadowFoot(pos, dirB, false));
+  }
+  vec3 tint = own * (1.0 + ((broad.r - 0.5) * 0.2 + (tooth.g - 0.5) * 0.24) * grain);
+  // Light that has already bounced off painted walls comes back more saturated.
+  vec3 bounce = own * paint * (0.62 + 0.2 * n.y) * dot(sunA + sunB, vec3(0.16)) * day;
+  vec3 light = a * sunlight(sunA, pos.y, night.x) + b * sunlight(sunB, pos.y, night.y);
+  vec3 lit = tint * (light + sky * ao * (0.7 + 0.3 * n.y)) + bounce * ao;
+  // Gentle shoulder so sunlit planes keep their hue instead of clipping.
+  return vec4(lit / (1.0 + max(max(lit.r, lit.g), lit.b) * 0.2), 1.0);
+}
+
+/* Does anything that moves during this exposure touch what the pixel sees, directly or as a shadow? */
+bool busy(vec3 rd) {
+  vec3 p = vec3(0);
+  float t = FAR;
+  if (rd.y < 0.0) t = -eye.y / rd.y;
+  if (rd.x < 0.0) t = min(t, (-wall - eye.x) / rd.x);
+  if (rd.z < 0.0) t = min(t, (-wall - eye.z) / rd.z);
+  p = eye + rd * t;
+  for (int k = 0; k < count; k++) {
+    vec4 d = abs(to[k] - from[k]);
+    if (d.y < 0.002 && d.w < 0.003) continue;
+    vec3 c = 0.5 * (from[k] + to[k]).xyz;
+    float tall = 0.56 + 0.5 * d.y;
+    vec2 e = eye.xz - c.xz;
+    float near = -dot(e, rd.xz) / dot(rd.xz, rd.xz);
+    if (length(e + rd.xz * near) < 0.76 && abs(eye.y + rd.y * near - c.y) < tall + abs(rd.y)) return true;
+    if (quick || room < 0.5) continue;
+    vec3 a = p + dirA * (c.z - p.z) / dirA.z - c, b = p + dirB * (c.x - p.x) / dirB.x - c;
+    if ((abs(a.x) < 0.78 && abs(a.y) < tall) || (abs(b.z) < 0.78 && abs(b.y) < tall)) return true;
+  }
+  return false;
 }
 
 void main() {
-  vec2 px = gl_FragCoord.xy + jitter;
-  // Each pixel looks at its own moment inside the open shutter: motion blur with a film-like grain.
-  moment = int(floor(fract(h21(gl_FragCoord.xy * 0.731) + jitter.x * 1.7 + jitter.y * 2.3) * 4.0)) & 3;
-  vec2 p = (px * 2.0 - res) / res.y;
+  vec2 p = ((gl_FragCoord.xy + jitter) * 2.0 - res) / res.y;
   vec3 f = normalize(look - eye), r = normalize(cross(f, vec3(0, 1, 0))), u = cross(r, f);
   vec3 rd = normalize(f * fov + r * p.x + u * p.y);
-
-  float far = 60.0;
-  vec3 n = vec3(0);
-  vec2 skin = vec2(0);
-  if (room > 0.5) {
-    if (rd.y < 0.0) { float t = -eye.y / rd.y; if (t < far) { far = t; n = vec3(0, 1, 0); skin = (eye + rd * t).xz; } }
-    if (rd.x < 0.0) { float t = (-WALL - eye.x) / rd.x; if (t < far) { far = t; n = vec3(1, 0, 0); skin = (eye + rd * t).zy + 7.0; } }
-    if (rd.z < 0.0) { float t = (-WALL - eye.z) / rd.z; if (t < far) { far = t; n = vec3(0, 0, 1); skin = (eye + rd * t).xy + 13.0; } }
+  rd += vec3(equal(rd, vec3(0))) * 1e-6;
+  // Motion blur is paid for only by the pixels that need it: they look at several moments of the open shutter.
+  int n = busy(rd) ? moments : 1;
+  float start = n > 1 ? fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + phase) : 0.5;
+  o = vec4(0);
+  for (int i = 0; i < n; i++) {
+    poseAt((float(i) + start) / float(n));
+    o += render(rd);
   }
-
-  bool hit = false;
-  vec2 seg = bound(eye, rd);
-  float t = seg.x;
-  if (seg.x < seg.y) {
-    for (int i = 0; i < 96; i++) {
-      float d = solid(eye + rd * t);
-      if (d < 0.0012) { hit = t < far; break; }
-      t += max(d * 0.96, 0.002);
-      if (t > seg.y || t > far) break;
-    }
-  }
-  if (!hit && far > 59.0) { o = vec4(0); return; }
-
-  vec3 pos = eye + rd * (hit ? t : far);
-  float ao = 1.0;
-  if (hit) {
-    n = normalAt(pos);
-    vec3 an = abs(n);
-    skin = an.x > an.y && an.x > an.z ? pos.zy : an.y > an.z ? pos.xz : pos.xy;
-    skin += 3.7;
-    float occ = 0.0;
-    for (int i = 1; i <= 4; i++) { float s = 0.05 * float(i * i) * 0.6; occ += (s - solid(pos + n * s)) / s * 0.28; }
-    ao = clamp(1.0 - occ, 0.12, 1.0);
-  } else {
-    // Contact shadow of the lowest block.
-    float d = solid(pos + n * 0.02);
-    ao = corner(pos) * (1.0 - 0.45 * exp(-max(d, 0.0) * 5.0));
-  }
-  // Plaster: a soft trowelled unevenness and a fine tooth.
-  float big = vnoise(skin * 2.1) * 0.6 + vnoise(skin * 5.3) * 0.4;
-  float fine = vnoise(skin * 150.0) * 0.5 + vnoise(skin * 310.0) * 0.5;
-  vec2 g = vec2(vnoise(skin * 90.0 + vec2(0.35, 0)) - vnoise(skin * 90.0), vnoise(skin * 90.0 + vec2(0, 0.35)) - vnoise(skin * 90.0));
-  vec3 tan1 = normalize(abs(n.y) > 0.9 ? cross(n, vec3(0, 0, 1)) : cross(n, vec3(0, 1, 0)));
-  vec3 bump = normalize(n + (tan1 * g.x + cross(n, tan1) * g.y) * 0.22 * grain);
-
-  vec3 base = pos + n * 0.006;
-  // Each sun arrives as a broad beam, brightest around the tower.
-  vec3 c0 = pos - vec3(0.0, count * 0.5, 0.0);
-  float beamA = 1.0 - 0.6 * smoothstep(0.9, 4.2, length(c0 - dirA * dot(c0, dirA)));
-  float beamB = 1.0 - 0.6 * smoothstep(0.9, 4.2, length(c0 - dirB * dot(c0, dirB)));
-  float la = max(dot(bump, dirA), 0.0), lb = max(dot(bump, dirB), 0.0);
-  if (dot(n, dirA) > 0.0 && la > 0.0) la *= shade(base, dirA); else la = 0.0;
-  if (dot(n, dirB) > 0.0 && lb > 0.0) lb *= shade(base, dirB); else lb = 0.0;
-
-  vec3 own = hit ? stone : paint;
-  vec3 tint = own * (1.0 + (big - 0.5) * 0.16 * grain + (fine - 0.5) * 0.2 * grain);
-  // Light that has already bounced off painted walls comes back more saturated.
-  vec3 bounce = own * paint * (0.42 + 0.5 * max(0.0, n.y * 0.4 + 0.5)) * dot(sunA + sunB, vec3(0.16));
-  vec3 lit = tint * (la * beamA * sunA + lb * beamB * sunB + sky * ao * (0.7 + 0.3 * n.y)) + bounce * ao;
-  // Gentle shoulder so sunlit planes keep their hue instead of clipping.
-  lit = lit / (1.0 + max(max(lit.r, lit.g), lit.b) * 0.18);
-  o = vec4(lit, 1.0);
+  o /= float(n);
 }`;
 
-/** Stack two words into one two-channel distance field, and mend rows where they cannot intersect. */
-function carve(o) {
-  const a = graphemes(o.front.replace(/\s/g, '')).slice(0, MAX);
-  const b = graphemes(o.side.replace(/\s/g, '')).slice(0, MAX);
-  const n = Math.max(a.length, b.length, 1);
+/** One glyph as a CELL-sized mask that fills its block, or nothing. */
+function ambiformMask(ch, face) {
   const S = CELL;
-  const data = new Float32Array(S * S * n * 2).fill(1);
-  const mask = (ch) => {
-    const c = document.createElement('canvas');
-    c.width = c.height = S;
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    if (ch) {
-      const r = rasterize(ch, o.font, S * 1.5, 0);
-      const src = document.createElement('canvas');
-      src.width = r.width;
-      src.height = r.height;
-      const img = new ImageData(r.width, r.height);
-      let x0 = r.width, x1 = 0, y0 = r.height, y1 = 0;
-      for (let i = 0; i < r.data.length; i++) {
-        img.data[i * 4 + 3] = r.data[i];
-        if (r.data[i] > 127) { const x = i % r.width, y = (i / r.width) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
-      }
-      src.getContext('2d').putImageData(img, 0, 0);
-      if (x1 > x0 && y1 > y0) {
-        // Both glyphs must fill the block's height, or strokes of one would be cut by gaps in the other.
-        const pad = S * 0.02;
-        const h = S - pad * 2;
-        const w = Math.min(S - pad * 2, ((x1 - x0) / (y1 - y0)) * h * 1.08);
-        ctx.drawImage(src, x0, y0, x1 - x0, y1 - y0, (S - w) / 2, pad, w, h);
-      }
-    }
-    const d = ctx.getImageData(0, 0, S, S).data;
-    const out = new Uint8ClampedArray(S * S);
-    for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3];
-    return out;
-  };
-  for (let k = 0; k < n; k++) {
-    const A = mask(a.length ? a[k % a.length] : undefined);
-    const B = mask(b.length ? b[k % b.length] : undefined);
-    // Where one glyph has a gap and the other has ink, nothing would be left standing.
-    // Give the empty one a thin spine there, unless the gap is too small to notice.
-    const inked = (m) => Array.from({ length: S }, (_, y) => { for (let x = 0; x < S; x++) if (m[y * S + x] > 127) return true; return false; });
+  const out = new Uint8ClampedArray(S * S);
+  if (!ch) return out;
+  const px = S * 1.5;
+  const r = rasterize(ch, face, px, 0);
+  let x0 = r.width, x1 = 0, y0 = r.height, y1 = 0;
+  const img = new ImageData(r.width, r.height);
+  for (let i = 0; i < r.data.length; i++) {
+    img.data[i * 4 + 3] = r.data[i];
+    if (r.data[i] > 127) { const x = i % r.width, y = (i / r.width) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
+  }
+  if (x1 <= x0 || y1 <= y0) return out;
+  const src = document.createElement('canvas');
+  src.width = r.width;
+  src.height = r.height;
+  src.getContext('2d').putImageData(img, 0, 0);
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const room = S * 0.96;
+  // Tall enough characters fill the block. A dash or a comma keeps the size it has in the line.
+  const tall = y1 - y0 > px * 0.45;
+  const k = tall ? room / (y1 - y0) : room / (px * 0.92);
+  const w = Math.min(room, (x1 - x0) * k * (tall ? 1.08 : 1));
+  const h = (y1 - y0) * k;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, x0, y0, x1 - x0, y1 - y0, (S - w) / 2, (S - h) / 2, w, h);
+  const d = ctx.getImageData(0, 0, S, S).data;
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3];
+  return out;
+}
+
+/** Binomial blur of a square field along one direction: 1 4 6 4 1. */
+function ambiformBlur(d, S, step) {
+  const out = new Float32Array(S * S);
+  const last = S - 1;
+  for (let i = 0; i < out.length; i++) {
+    const p = step === 1 ? i % S : (i / S) | 0;
+    const q = (o) => d[i + (clamp(p + o, 0, last) - p) * step];
+    out[i] = (q(-2) + q(2) + 4 * (q(-1) + q(1)) + 6 * d[i]) / 16;
+  }
+  return out;
+}
+
+/** Stack two words into one distance field. Characters run down a tower, then on to the next one. */
+function ambiformCarve(o) {
+  const letters = (s) => graphemes(s.replace(/\s/g, '')).slice(0, MAX);
+  const a = letters(o.front);
+  const b = letters(o.side);
+  const long = Math.max(a.length, b.length, 1);
+  const towers = long > ROWS ? 2 : 1;
+  const rows = Math.ceil(long / towers);
+  // Blocks are stored row by row; the shorter word starts over until every block has a character.
+  const order = Array.from({ length: rows * towers }, (_, k) => ((k % towers) * rows + ((k / towers) | 0)));
+  const S = CELL;
+  const n = order.length;
+  const data = new Float32Array(S * S * n * 4).fill(1);
+  order.forEach((i, k) => {
+    // An odd word leaves the last place of the second tower empty.
+    const pick = (w) => (i < long && w.length ? w[i % w.length] : undefined);
+    const A = ambiformMask(pick(a), o.font);
+    const B = ambiformMask(pick(b), o.font);
+    const inked = (m) => Array.from({ length: S }, (_, y) => m.subarray(y * S, y * S + S).some((v) => v > 127));
     const ia = inked(A);
     const ib = inked(B);
-    const mend = (m, own, other) => {
+    // Where one glyph has a gap and the other has ink, nothing would be left standing.
+    // Give the empty one a thin spine there, unless the gap is too small to notice.
+    const mend = (mask, own, other) => {
+      const m = mask.slice();
       for (let y = 0; y < S; y++) {
-        let to = y;
-        while (to < S && !own[to] && other[to]) to++;
-        if (to - y > S * 0.03) for (let r = Math.max(0, y - 1); r < Math.min(S, to + 1); r++) for (let x = (S * 0.46) | 0; x < S * 0.54; x++) m[r * S + x] = 255;
-        y = Math.max(y, to);
+        let end = y;
+        while (end < S && !own[end] && other[end]) end++;
+        if (end - y > S * 0.03) for (let r = Math.max(0, y - 1); r < Math.min(S, end + 1); r++) m.fill(255, r * S + ((S * 0.46) | 0), r * S + ((S * 0.54) | 0));
+        y = Math.max(y, end);
       }
+      return m;
     };
-    mend(A, ia, ib);
-    mend(B, ib, ia);
-    [A, B].forEach((m, c) => {
+    [mend(A, ia, ib), mend(B, ib, ia), A, B].forEach((m, c) => {
       const d = distanceField({ data: m, width: S, height: S });
       // A light blur takes the pixel staircase out of slanted strokes without moving their edges.
-      for (let y = 0; y < S; y++) {
-        for (let x = 0; x < S; x++) {
-          let sum = 0;
-          for (let q = -1; q <= 1; q++) {
-            const r = clamp(y + q, 0, S - 1) * S;
-            const w = q ? 1 : 2;
-            sum += w * (d[r + Math.max(0, x - 1)] + 2 * d[r + x] + d[r + Math.min(S - 1, x + 1)]);
-          }
-          data[((k * S + y) * S + x) * 2 + c] = sum / 16 / S;
-        }
-      }
+      const e = ambiformBlur(ambiformBlur(d, S, 1), S, S);
+      for (let i = 0; i < S * S; i++) data[(k * S * S + i) * 4 + c] = Math.min(e[i] / S, 1);
     });
-  }
-  return { data, n };
+  });
+  // Chinese columns run from right to left, Latin ones from left to right.
+  return { data, rows, towers, blocks: n, right: !a.length || isCjk(a[0]) };
 }
+
+/** A tile of plaster: broad unevenness, fine tooth and the slope of the tooth. */
+function ambiformPlaster(seed) {
+  const S = 256;
+  const rnd = stream(seed + 11);
+  const layer = (cells) => {
+    const g = Float32Array.from({ length: cells * cells }, rnd);
+    const f = S / cells;
+    const out = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const cx = (x / f) | 0, cy = (y / f) | 0;
+        const u = smooth(0, 1, x / f - cx), v = smooth(0, 1, y / f - cy);
+        const q = (i, j) => g[((cy + j) % cells) * cells + ((cx + i) % cells)];
+        out[y * S + x] = (q(0, 0) * (1 - u) + q(1, 0) * u) * (1 - v) + (q(0, 1) * (1 - u) + q(1, 1) * u) * v;
+      }
+    }
+    return out;
+  };
+  const [b0, b1, f0, f1] = [6, 15, 64, 128].map(layer);
+  const data = new Uint8Array(S * S * 4);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const i = y * S + x;
+      const high = (k) => f0[k] * 0.6 + f1[k] * 0.4;
+      const dx = high(y * S + ((x + 1) % S)) - high(i);
+      const dy = high(((y + 1) % S) * S + x) - high(i);
+      data.set([(b0[i] * 0.6 + b1[i] * 0.4) * 255, high(i) * 255, clamp(0.5 + dx * 0.6) * 255, clamp(0.5 + dy * 0.6) * 255], i * 4);
+    }
+  }
+  return { data, width: S, height: S, channels: 4 };
+}
+
+/** When a falling block first touches down, or never if the track has been flattened. */
+const landing = (drop) => drop.keys.find((k, i) => i > 0 && k.v <= 0 && drop.keys[i - 1].v > 0)?.t ?? Infinity;
 
 function mount(host) {
   const g = new GL(host.canvas());
   const film = new Shutter(g);
-  const program = g.program(quadVert, frag);
+  const open = g.program(quadVert, ambiformFrag(false));
+  const carved = g.program(quadVert, ambiformFrag(true));
+  const rad = Math.PI / 180;
+  const quarter = Math.PI / 2;
   let glyphs = null;
-  let n = 1;
+  let plaster = null;
+  let form = { rows: 1, towers: 1, blocks: 1, right: true };
+  const from = new Float32Array(MAX * 4);
+  const to = new Float32Array(MAX * 4);
+  const fill = new Float32Array(MAX * 2);
 
-  // Dragging turns the lowest block; each block above follows the one below, a little late.
+  /** The part of the picture, in pixels, that the blocks can touch while the shutter is open. */
+  const around = (eye, look, fov, blocks, w, h) => {
+    const f = [0, 1, 2].map((i) => look[i] - eye[i]);
+    const far = Math.hypot(f[0], f[1], f[2]);
+    const flat = Math.hypot(f[0], f[2]);
+    const box = [w, h, 0, 0];
+    for (let k = 0; k < blocks; k++) for (const p of [from, to]) for (let c = 0; c < 8; c++) {
+      // Corners of an upright box that holds the block however it is turned.
+      const x = p[k * 4] + (c & 1 ? 0.71 : -0.71) - eye[0];
+      const y = p[k * 4 + 1] + (c & 2 ? 0.5 : -0.5) - eye[1];
+      const z = p[k * 4 + 2] + (c & 4 ? 0.71 : -0.71) - eye[2];
+      const deep = Math.max(0.1, (x * f[0] + y * f[1] + z * f[2]) / far);
+      const px = (((z * f[0] - x * f[2]) / flat) * fov * h) / deep / 2 + w / 2;
+      const py = (((y * flat * flat - (x * f[0] + z * f[2]) * f[1]) / flat / far) * fov * h) / deep / 2 + h / 2;
+      box[0] = Math.min(box[0], px - 2);
+      box[1] = Math.min(box[1], py - 2);
+      box[2] = Math.max(box[2], px + 2);
+      box[3] = Math.max(box[3], py + 2);
+    }
+    const [x0, y0] = [clamp(Math.floor(box[0]), 0, w), clamp(Math.floor(box[1]), 0, h)];
+    return [x0, y0, clamp(Math.ceil(box[2]), x0, w), clamp(Math.ceil(box[3]), y0, h)];
+  };
+
+  const twist = (t, row) => at(host.score, 'twist', Math.min(t, host.score.hold), row) * rad;
+  // Two of the four sides show their word the right way round: 0 and -90 degrees.
+  const readable = (yaw) => {
+    const near = (q) => Math.round((yaw - q) / (4 * quarter)) * 4 * quarter + q;
+    return Math.abs(near(0) - yaw) <= Math.abs(near(-quarter) - yaw) ? near(0) : near(-quarter);
+  };
+  // Dragging turns the lowest row; each row above follows the one below, a little late.
+  // From the first touch on the visitor's hand replaces the scripted turn.
   const sim = new Sim({
     dt: 1 / 240,
-    init: () => ({ yaw: 0, hand: 0, grabX: 0, grabYaw: 0, held: false, a: new Float64Array(MAX), v: new Float64Array(MAX) }),
+    init: () => ({ owned: false, yaw: 0, grabX: 0, grabYaw: 0, held: false, a: new Float64Array(ROWS), v: new Float64Array(ROWS) }),
     clone: (s) => ({ ...s, a: s.a.slice(), v: s.v.slice() }),
     advance(s, t, input) {
       const q = input.at(t);
+      if (!s.owned && !q.down) return;
+      if (!s.owned) {
+        for (let r = 0; r < ROWS; r++) s.a[r] = twist(t, r);
+        s.yaw = s.a[0];
+        s.owned = true;
+      }
       if (q.down && !s.held) { s.grabX = q.x; s.grabYaw = s.yaw; }
       if (q.down) s.yaw = s.grabYaw + (q.x - s.grabX) * Math.PI * 1.6;
-      else if (s.held) s.yaw = Math.round((s.yaw + s.v[0] * 0.12) / (Math.PI / 2)) * (Math.PI / 2);
+      else if (s.held) s.yaw = readable(s.yaw + s.v[0] * 0.12);
       s.held = q.down;
       let lead = s.yaw;
-      for (let k = 0; k < MAX; k++) {
+      for (let r = 0; r < ROWS; r++) {
         const stiff = q.down ? 420 : 150;
         const drag = q.down ? 34 : 11;
-        s.v[k] += (stiff * (lead - s.a[k]) - drag * s.v[k]) / 240;
-        s.a[k] += s.v[k] / 240;
-        lead = s.a[k];
+        s.v[r] += (stiff * (lead - s.a[r]) - drag * s.v[r]) / 240;
+        s.a[r] += s.v[r] / 240;
+        lead = s.a[r];
       }
     },
   }, host.input);
@@ -1449,66 +1889,117 @@ function mount(host) {
     layout(changed) {
       const o = host.opts;
       host.needFont(o.font, o.front + o.side);
-      if (changed.has('*') || changed.has('font') || changed.has('front') || changed.has('side')) {
-        const c = carve(o);
-        n = c.n;
+      if (['*', 'font', 'front', 'side'].some((k) => changed.has(k))) {
+        const c = ambiformCarve(o);
+        form = c;
         if (glyphs) g.gl.deleteTexture(glyphs.tex);
-        glyphs = g.texture({ data: g.half ? c.data : c.data, width: CELL, height: CELL * n, channels: 2 });
+        glyphs = g.texture({ data: c.data, width: CELL, height: CELL * c.blocks, channels: 4 });
       }
-      return n;
+      if (changed.has('*') || changed.has('seed')) {
+        if (plaster) g.gl.deleteTexture(plaster.tex);
+        plaster = g.texture(ambiformPlaster(o.seed), { repeat: true, mipmap: true });
+      }
+      if (changed.has('score')) sim.forget(0);
+      return form.rows;
     },
     onInput: (t) => sim.forget(t),
     draw({ t, clock, still, quality }) {
       const { opts: o, score: s, width, height } = host;
-      const rad = Math.PI / 180;
-      const open = o.shutter / 360 / 24;
-      const blocks = new Float32Array(MAX * 4 * 4);
-      for (let m = 0; m < 4; m++) {
-        const tm = t + (m / 3 - 0.5) * open;
-        const spin = sim.at(Math.max(0, clock));
-        for (let k = 0; k < n; k++) {
-          const up = n - 1 - k; // 0 = lowest block
-          const lift = at(s, 'drop', tm, up) * (n + 2.2);
-          const yaw = at(s, 'twist', tm, up) * rad + spin.a[up] + spin.v[up] * (m / 3 - 0.5) * open;
-          blocks.set([lift, Math.cos(yaw), Math.sin(yaw), 0], (m * MAX + k) * 4);
-        }
-      }
-      const sun = at(s, 'sun', t);
-      const dusk = at(s, 'dusk', t);
-      const el = (o.sun + (1 - sun) * 52 - dusk * (o.sun - 1)) * rad;
-      const swing = (1 - sun) * 0.5;
-      const dir = (az) => [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
-      const power = (0.35 + 0.65 * sun) * (1 - dusk);
-      const yaw = at(s, 'orbit', t) * rad;
-      const thud = Math.max(...Array.from({ length: n }, (_, k) => {
-        const q = t - (0.62 + k * (s.tracks.drop.each ?? 0));
-        return q > 0 ? Math.exp(-q * 16) * Math.sin(q * 85) : 0;
-      }));
-      // Keep the tower at the same share of the frame on wide and tall stages alike.
+      const { rows, towers, blocks } = form;
       const aspect = width / height;
-      const fov = 2.6;
-      const tall = n * 0.5 + 0.3;
-      const need = Math.max(tall, (0.85 + 0.9 * Math.sin(Math.abs(yaw))) / aspect);
-      const dist = ((need * fov) / o.zoom) * at(s, 'dolly', t) * 1.12;
-      const mid = n * 0.5 + 0.02;
-      const pitch = at(s, 'rise', t);
-      const look = [0, mid + thud * 0.02, 0];
-      const eye = [Math.sin(yaw) * Math.cos(pitch) * dist, mid + Math.sin(pitch) * dist, Math.cos(yaw) * Math.cos(pitch) * dist];
+      const spin = sim.at(Math.max(0, clock));
+      const touch = landing(s.tracks.drop);
+      const top = FOOT + rows * PITCH;
+      const spread = towers > 1 ? SPREAD : 0;
+      // Walls come closer on a narrow stage, so that both shadows still fit beside the tower.
+      const wall = clamp(0.62 + 0.8 * aspect, 1.15, 1.9) + spread;
+
+      const place = (out, m, dt) => {
+        for (let k = 0; k < blocks; k++) {
+          const col = k % towers;
+          const up = rows - 1 - ((k / towers) | 0); // 0 = lowest row
+          const late = up + col * 0.5; // the second tower answers the first
+          const high = at(s, 'drop', m, late) * (rows * PITCH + 2.4) + at(s, 'leave', m, rows - 1 - up + col * 0.5) * (rows * PITCH + 2.6);
+          // Stone never lands quite square: it rocks straight after the impact.
+          const since = m - touch - late * (s.tracks.drop.each ?? 0);
+          const askew = (hash(k, o.seed) - 0.5) * 0.3 * (since < 0 ? 1 : Math.exp(-since * 9) * Math.cos(since * 21));
+          const yaw = (spin.owned ? spin.a[up] + spin.v[up] * dt : twist(m, late)) + askew;
+          const x = spread * (col ? -1 : 1) * (form.right ? 1 : -1);
+          out.set([x, FOOT + 0.5 + up * PITCH + high, -x, yaw], k * 4);
+        }
+      };
+
+      const sun = at(s, 'sun', t);
+      const night = top + 1.6 - sun * (top + 2.6);
+      const el = o.sun * (0.25 + 0.75 * sun) * rad;
+
+      const view = (m) => {
+        const yaw = at(s, 'orbit', m) * rad;
+        const pitch = at(s, 'rise', m);
+        const thud = Array.from({ length: rows }, (_, r) => m - touch - r * (s.tracks.drop.each ?? 0))
+          .reduce((sum, q) => sum + (q > 0 ? Math.exp(-q * 15) * Math.sin(q * 80) : 0), 0);
+        // Fit the towers, and beside a corner view both shadows too.
+        const fov = 3.4;
+        const wide = smooth(0.3, 0.62, Math.abs(yaw));
+        const tower = (0.5 + spread) * Math.cos(yaw) + (0.5 + spread) * Math.abs(Math.sin(yaw));
+        const shadow = 0.78 * (wall * Math.SQRT1_2 + (0.36 + spread + 0.5) * Math.SQRT1_2) + 0.1;
+        const tall = (top + 0.46) / 2;
+        const need = Math.max(tall, (tower * 1.12 + (Math.max(tower * 1.12, shadow) - tower * 1.12) * wide + 0.06) / aspect);
+        const dist = ((need * fov) / o.zoom) * at(s, 'dolly', m) + 0.5;
+        const mid = top / 2 - 0.04;
+        const cp = Math.cos(pitch);
+        // Once the word has turned, only the back wall repeats it: frame the pair, let the other wall go.
+        const aside = smooth(5 * rad, -7 * rad, yaw) * clamp(need * aspect - tower - 0.2, 0, 0.36);
+        return {
+          fov, yaw,
+          look: [aside, mid + thud * 0.018, 0],
+          eye: [aside + Math.sin(yaw) * cp * dist, mid + Math.sin(pitch) * dist, Math.cos(yaw) * cp * dist],
+        };
+      };
       const scale = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
-      const samples = still ? 6 : quality > 0.8 ? 2 : 1;
+      const samples = still ? 8 : quality > 0.8 ? 2 : 1;
+      const exposure = o.shutter / 360 / 24;
+      const angle = Math.atan(at(s, 'slide', t) / wall);
+      const dir = (az) => [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
       let pass = 0;
-      film.expose(t, samples > 1 ? 1e-6 : 0, samples, () => {
-        // The shutter is handled per pixel in the shader; these passes only average edges and grain.
+      // Even with a closed shutter the passes average edges, hence the hair's breadth.
+      film.expose(t, samples > 1 ? Math.max(o.shutter, 1e-6) : 0, samples, (m) => {
         pass++;
-        const jitter = samples > 1 ? [((pass * 0.754877) % 1) - 0.5, ((pass * 0.56984) % 1) - 0.5] : [0, 0];
-        program.use({
-          glyphs: glyphs, res: [g.canvas.width, g.canvas.height], jitter, count: n, room: o.room ? 1 : 0,
-          soft: o.soft, grain: o.grain, blocks, eye, look, fov,
-          paint: linear(o.paint).slice(0, 3), stone: linear(o.stone).slice(0, 3), dirA: dir(swing * -1), dirB: dir(Math.PI / 2 + swing),
-          sunA: scale(linear(o.sunA), 1.55 * power), sunB: scale(linear(o.sunB), 1.35 * power),
-          sky: scale([1, 0.86, 0.95], 0.2 * (1 - 0.82 * clamp(dusk))),
-        });
-        g.draw();
+        const cam = view(m);
+        const half = exposure / samples / 2;
+        place(from, m - half, m - half - t);
+        place(to, m + half, m + half - t);
+        for (let k = 0; k < blocks; k++) {
+          const yaw = (from[k * 4 + 3] + to[k * 4 + 3]) / 2 - cam.yaw;
+          fill[k * 2] = 0.12 * (1 - smooth(0.82, 0.97, Math.cos(yaw)));
+          fill[k * 2 + 1] = 0.12 * (1 - smooth(0.82, 0.97, -Math.sin(yaw)));
+        }
+        const uniforms = {
+          glyphs: glyphs, plaster: plaster, res: [g.canvas.width, g.canvas.height],
+          jitter: samples > 1 ? [((pass * 0.754877) % 1) - 0.5, ((pass * 0.56984) % 1) - 0.5] : [0, 0],
+          phase: (pass * 0.618034) % 1, count: blocks, moments: still || quality < 0.8 ? 2 : 3, quick: still ? 0 : 1,
+          room: o.room ? 1 : 0, soft: o.soft, grain: o.grain, wall, foot: FOOT, spread: spread * (form.right ? 1 : -1), towers, day: sun,
+          from, to, fill, eye: cam.eye, look: cam.look, fov: cam.fov,
+          night: [night, night - 0.5, 1 + 0.2 * rows],
+          paint: linear(o.paint).slice(0, 3), stone: linear(o.stone).slice(0, 3), dirA: dir(-angle), dirB: dir(quarter + angle),
+          sunA: scale(linear(o.sunA), 1.5), sunB: scale(linear(o.sunB), 1.35),
+          sky: scale([1, 0.86, 0.95], 0.03 + 0.19 * sun),
+        };
+        const w = g.canvas.width;
+        const h = g.canvas.height;
+        const [x0, y0, x1, y1] = around(cam.eye, cam.look, cam.fov, blocks, w, h);
+        const paint = (x, y, wide, tall) => { if (wide > 0 && tall > 0) { g.gl.scissor(x, y, wide, tall); g.draw(); } };
+        g.gl.enable(g.gl.SCISSOR_TEST);
+        carved.use(uniforms);
+        paint(x0, y0, x1 - x0, y1 - y0);
+        if (o.room) {
+          open.use(uniforms);
+          paint(0, 0, x0, h);
+          paint(x1, 0, w - x1, h);
+          paint(x0, 0, x1 - x0, y0);
+          paint(x0, y1, x1 - x0, h - y1);
+        }
+        g.gl.disable(g.gl.SCISSOR_TEST);
       });
     },
     dispose: () => g.dispose(),
@@ -1520,7 +2011,7 @@ const ambiform = define({
   params,
   score,
   mount,
-  poster: 0.42,
+  poster: 0.285,
   ratio: 0.625,
   interactive: 'press',
   settle: 2.2,

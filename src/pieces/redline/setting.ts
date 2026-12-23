@@ -1,11 +1,11 @@
 import { clamp, fitText, layoutText, type TextBlock } from '../../core';
 import { redlineIsPunct } from './diff';
+import { REDLINE_NOT_FIRST } from './marks';
 
 /**
  * Line breaks a typesetter would choose: never inside a word if it can be helped, gladly after a
  * comma, no lonely last letter, and closing punctuation may hang a little into the margin.
  */
-const REDLINE_NOT_FIRST = /^[、。，．・：；？！）〕］｝〉》」』】’”…‥—～ー々!),.:;?\]}%]$/;
 const REDLINE_NOT_LAST = /^[（〔［｛〈《「『【‘“(\[{$]$/;
 const REDLINE_HANG = 0.42; // share of a closing mark's em that may stick out
 
@@ -63,8 +63,7 @@ function redlineBreak(source: string, font: string, room: number): RedlineBreaks
   return { text: out.join('\n'), cost, lines };
 }
 
-/** Set two versions of a text in one size, as large as they fit but not at the price of ugly breaks. */
-export function redlineSetting(texts: readonly [string, string], o: {
+interface RedlineBox {
   font: string;
   leading: number;
   width: number;
@@ -72,7 +71,10 @@ export function redlineSetting(texts: readonly [string, string], o: {
   max: number;
   scale: number;
   align: 'left' | 'center' | 'right';
-}): { size: number; blocks: [TextBlock, TextBlock] } {
+}
+
+/** One size for all these texts, as large as they fit but not at the price of ugly breaks. */
+function redlineSize(texts: readonly string[], o: RedlineBox): { size: number; set: string[] } {
   const { font, leading, width, height } = o;
   const fit = Math.min(...texts.map((s) => fitText(s || '　', { font, leading }, { width, height, max: o.max }).size));
   let size = fit;
@@ -85,9 +87,22 @@ export function redlineSetting(texts: readonly [string, string], o: {
     const worth = k * 4.2 - tries.reduce((a, q) => a + q.cost - q.lines, 0);
     if (worth > top) { top = worth; size = s; set = tries; }
   }
-  size = Math.max(6, size * clamp(o.scale, 0.1, 1));
-  const blocks = set.map(({ text }) => {
-    const b = layoutText(text, { font, size, leading, align: 'left' });
+  return { size, set: set.map((q) => q.text) };
+}
+
+/**
+ * Set the two versions. They share a size, so that a small correction leaves the page as it was; a sentence
+ * that came out much shorter is set again in a larger one, as a typesetter would to fill the sheet.
+ */
+export function redlineSetting(before: string, after: string, o: RedlineBox): [TextBlock, TextBlock] {
+  const { font, leading, width } = o;
+  const both = redlineSize([before, after], o);
+  const own = redlineSize([after], { ...o, max: Math.min(o.max, both.size * 1.6) });
+  const large = after.trim() !== '' && own.size > both.size * 1.16;
+  const scale = clamp(o.scale, 0.1, 1);
+  const sizes = [both.size, large ? own.size : both.size].map((v) => Math.max(6, v * scale));
+  const blocks = [both.set[0], large ? own.set[0] : both.set[1]].map((text, k) => {
+    const b = layoutText(text, { font, size: sizes[k], leading, align: 'left' });
     for (const l of b.lines) {
       const end = b.glyphs[l.to - 1];
       const w = l.w - (end && end.cjk && redlineIsPunct(end.ch) ? REDLINE_HANG * end.w : 0);
@@ -97,5 +112,12 @@ export function redlineSetting(texts: readonly [string, string], o: {
     }
     return b;
   }) as [TextBlock, TextBlock];
-  return { size, blocks };
+  // Each version stands in the middle of the sheet by itself: a sentence that got shorter does not stay up at the top.
+  const tall = Math.max(...blocks.map((b) => b.height));
+  for (const b of blocks) {
+    const down = (tall - b.height) / 2;
+    for (const l of b.lines) l.y += down;
+    for (const g of b.glyphs) g.y += down;
+  }
+  return blocks;
 }

@@ -4,7 +4,7 @@ import { h, spring } from '../lib/dom';
 import { key } from './controls';
 import { icons } from './icons';
 import {
-  FPS, UI, bag, buzz, clamp, fade, fitCanvas, onFrame, onTime, openDefault, openSegment, palette, perFrame, pressable, seek, sized, stroke, timecode, toFrame,
+  FPS, UI, bag, buzz, clamp, fade, fitCanvas, flat, onFrame, onTime, openDefault, openSegment, palette, perFrame, pressable, audition, seconds, seek, sized, stroke, toFrame, TWOS,
 } from './util';
 
 /** Fired on the timeline when someone taps a segment, so a narrow layout can bring up the curve. */
@@ -47,6 +47,7 @@ export function createTimeline(session: Session) {
   let coarse = false;
   let hover: Hit | null = null;
   const pal = palette(el, b, () => { stale(); });
+  const replay = audition(session);
 
   const score = () => piece.score;
   const ids = () => Object.keys(score().tracks);
@@ -197,13 +198,13 @@ export function createTimeline(session: Session) {
         if (a.e === 'hold') { g.fillStyle = c.ink; g.fillRect(xa + w - 1.5, top, 1.5, height); }
       }
 
-      /* The animator's timing chart, on the line between two keys: one tick per film frame. */
+      /* The animator's timing chart, on the line between two keys: a tick for every second frame. */
       const mid = y + RAIL;
       g.fillStyle = c.ink;
       g.globalAlpha = picked ? 0.9 : 0.5;
       g.fillRect(xa, mid - 0.5, w, 1);
       if (w > 26 && a.e !== 'hold') {
-        const count = (z.t - a.t) * 24;
+        const count = ((z.t - a.t) * FPS) / TWOS;
         const every = Math.max(1, Math.ceil(count / (w / 3)));
         for (let f = every; f < count - 0.3; f += every) {
           const q = ease(a.e, f / count);
@@ -233,6 +234,36 @@ export function createTimeline(session: Session) {
       g.fillRect(x + 13, yb - 5, 1.5, 5);
       g.globalAlpha = 1;
     }
+    /* What falls past the end will never be seen: hatch it. */
+    const over = keys[keys.length - 1].t + Math.max(0, each) * (n - 1);
+    const xEnd = X(score().end);
+    if (over > score().end + 1e-4 && xEnd < W) {
+      g.save();
+      g.beginPath();
+      g.rect(xEnd, top - 1, Math.min(W, X(over)) - xEnd, height + 2);
+      g.clip();
+      g.fillStyle = c.now;
+      g.globalAlpha = 0.28;
+      g.fillRect(xEnd, top - 1, W, height + 2);
+      g.globalAlpha = 0.9;
+      g.strokeStyle = c.now;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      for (let x = xEnd - height; x < Math.min(W, X(over)); x += 5) { g.moveTo(x, top + height + 1); g.lineTo(x + height, top - 1); }
+      g.stroke();
+      g.restore();
+    }
+    /* Where an edited key used to be. */
+    const was = session.edit()?.tracks?.[id]?.keys && !session.comparing() ? session.original().tracks[id]?.keys : undefined;
+    if (was?.length === keys.length) was.forEach((k, j) => {
+      if (Math.abs(k.t - keys[j].t) < 1e-3) return;
+      const x = Math.round(X(k.t));
+      g.fillStyle = c.ink;
+      g.globalAlpha = 0.55;
+      g.fillRect(x, y + RAIL - 6, 1, 12);
+      g.fillRect(Math.min(x, X(keys[j].t)), y + RAIL - 6, Math.abs(X(keys[j].t) - x), 1);
+      g.globalAlpha = 1;
+    });
     keys.forEach((k, j) => diamond(g, X(k.t), y + RAIL, 5, openAt >= 0 && (j === openAt || j === openAt + 1)));
   }
 
@@ -257,9 +288,9 @@ export function createTimeline(session: Session) {
     g.fillStyle = c.panel;
     g.fillRect(0, 0, W, HEAD);
     const frame = pps / FPS;
-    // Steps in frames that divide a second evenly.
-    const minor = [1, 2, 5, 10, 30, 60, 300].find((f) => f * frame >= 5) ?? 600;
-    const major = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((f) => f * frame >= 46 && f % minor === 0) ?? 600;
+    // Steps in frames that read as round decimals: 0.05, 0.1, 0.2, 0.5, 1 …
+    const minor = [1, 3, 6, 30, 60, 300].find((f) => f * frame >= 5) ?? 600;
+    const major = [3, 6, 12, 30, 60, 120, 300, 600].find((f) => f * frame >= 46 && f % minor === 0) ?? 600;
     const a = Math.max(0, Math.floor(T(0) * FPS / minor) * minor);
     const z = Math.min(Math.ceil(T(W) * FPS), toFrame(length()) + 600);
     g.font = `12px ${UI}`;
@@ -273,8 +304,8 @@ export function createTimeline(session: Session) {
       g.fillRect(x, RULER - len, 1, len);
       if (big) {
         g.globalAlpha = 1;
-        g.fillStyle = f % 60 ? c.ink3 : c.ink2;
-        g.fillText(f % 60 ? `:${String(f % 60).padStart(2, '0')}` : `${f / 60}`, x + 4, RULER - 8);
+        g.fillStyle = f % 60 ? c.ink3 : c.ink;
+        g.fillText(`${+(f / FPS).toFixed(2)}`, x + 4, RULER - 8);
       }
     }
     g.globalAlpha = 1;
@@ -382,7 +413,13 @@ export function createTimeline(session: Session) {
       }
     });
     g.restore();
+    /* The signal colour is weak against a light panel: a dark casing carries the contrast. */
+    g.fillStyle = c.ink;
+    g.fillRect(x - 1.75, 12, 3.5, H);
+    g.fillStyle = c.now;
     g.fillRect(x - 0.75, 12, 1.5, H);
+    g.strokeStyle = c.ink;
+    g.lineWidth = 1.5;
     g.beginPath();
     g.moveTo(x - 6, 1);
     g.lineTo(x + 6, 1);
@@ -390,6 +427,7 @@ export function createTimeline(session: Session) {
     g.lineTo(x, 17);
     g.lineTo(x - 6, 10);
     g.closePath();
+    g.stroke();
     g.fill();
 
     if (heldKey && grab.value > 0.01) {
@@ -479,7 +517,7 @@ export function createTimeline(session: Session) {
   }
 
   /* ---- labels, and keys for people without a pointer ---- */
-  const rows = new Map<string, { el: HTMLElement; name: HTMLElement; knob: HTMLElement; bag: ReturnType<typeof bag> }>();
+  const rows = new Map<string, { el: HTMLElement; name: HTMLElement; undo: HTMLElement; knob: HTMLElement; bag: ReturnType<typeof bag> }>();
   b.add(() => rows.forEach((r) => r.bag.empty()));
   function place() {
     const s = score();
@@ -497,14 +535,14 @@ export function createTimeline(session: Session) {
       if (!r) {
         const own = bag();
         const name = h('span');
-        const face = h('button.bn-tl-name', { type: 'button' }, h('i.bn-dot'), icons.reset(), name);
+        const face = h('button.bn-tl-name', { type: 'button' }, h('i.bn-dot'), name);
+        const undo = h('button.bn-tl-reset', { type: 'button', onclick: () => { session.resetTrack(id); buzz(12); replay.show({ track: id, index: 0, whole: true }); face.focus({ preventScroll: true }); } }, icons.reset());
         const knob = h('span.bn-tl-knob', { role: 'slider', tabindex: 0, 'aria-valuemin': 0 });
-        r = { el: h('div.bn-tl-row', null, face, knob), name: face, knob, bag: own };
+        r = { el: h('div.bn-tl-row', null, face, undo, knob), name: face, undo, knob, bag: own };
         rows.set(id, r);
         pressable(face, own);
-        own.on(face, 'click', () => {
-          if (session.edit()?.tracks?.[id]) { session.resetTrack(id); buzz(12); } else session.segment.set({ track: id, index: 0 });
-        });
+        pressable(undo, own);
+        own.on(face, 'click', () => { if (openSegment(session)?.id !== id) session.segment.set({ track: id, index: firstShaped(id) }); });
         own.on<KeyboardEvent>(knob, 'keydown', (e) => onKnob(e, id));
         own.on(knob, 'focus', () => { if (openSegment(session)?.id !== id) session.segment.set({ track: id, index: 0 }); });
       }
@@ -513,28 +551,43 @@ export function createTimeline(session: Session) {
       r.name.lastElementChild!.textContent = label;
       r.name.classList.toggle('dirty', dirty);
       r.name.classList.toggle('open', open?.id === id);
-      const say = dirty ? `還原「${label}」` : `選取「${label}」`;
-      r.name.setAttribute('aria-label', say);
-      r.name.title = say;
+      r.name.setAttribute('aria-label', `選取「${label}」${dirty ? '，已修改' : ''}`);
+      r.name.setAttribute('aria-pressed', String(open?.id === id));
+      r.name.title = label;
+      r.undo.hidden = !dirty;
+      r.undo.setAttribute('aria-label', `還原「${label}」`);
+      r.undo.title = `還原「${label}」`;
       const at = open?.id === id ? open.index : 0;
       const k = s.tracks[id].keys[at];
       if (k) {
-        r.knob.setAttribute('aria-label', `${label}，第 ${at + 1} 個關鍵格`);
+        r.knob.setAttribute('aria-label', `${label}，第 ${at + 1} 個關鍵影格`);
         r.knob.setAttribute('aria-valuenow', String(toFrame(k.t)));
         r.knob.setAttribute('aria-valuemax', String(toFrame(length())));
-        r.knob.setAttribute('aria-valuetext', `${timecode(k.t)}`);
+        r.knob.setAttribute('aria-valuetext', seconds(k.t));
       }
       r.el.style.cssText = `top:${i * rowH}px;height:${rowH}px`;
       if (labels.children[i] !== r.el) labels.insertBefore(r.el, labels.children[i] ?? null);
     });
     labels.style.transform = `translateY(${-scroll}px)`;
   }
-  /** Arrows move the key, up and down choose which one. */
+  /** The first segment with something to bend. */
+  const firstShaped = (id: string) => {
+    const { keys } = score().tracks[id];
+    return Math.max(0, keys.findIndex((_, i) => i < keys.length - 1 && !flat(keys, i)));
+  };
+  /** Arrows move the key, up and down choose which one, Enter opens its curve. */
+  let nudged = 0;
+  b.add(() => clearTimeout(nudged));
   function onKnob(e: KeyboardEvent, id: string) {
+    session.compare(false);
     const keys = score().tracks[id].keys;
     const at = openSegment(session)?.id === id ? openSegment(session)!.index : 0;
     const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (d) retime(id, at, keys[at].t + (d * (e.shiftKey ? 10 : 1)) / FPS, keys);
+    if (d) {
+      retime(id, at, keys[at].t + (d * (e.shiftKey ? 10 : 1)) / FPS, keys);
+      clearTimeout(nudged);
+      nudged = setTimeout(() => replay.show(touching(id, at)), 420) as unknown as number;
+    } else if (e.key === 'Enter') el.dispatchEvent(new CustomEvent(OPEN_CURVE, { bubbles: true }));
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') session.segment.set({ track: id, index: clamp(at + (e.key === 'ArrowDown' ? 1 : -1), 0, keys.length - 2) });
     else return;
     e.preventDefault();
@@ -542,6 +595,12 @@ export function createTimeline(session: Session) {
   }
 
   /* ---- edits ---- */
+  /** Moving a key changes the segment on each side of it: replay the one that leads into it. */
+  const touching = (track: string, key: number) => {
+    const keys = score().tracks[track].keys;
+    const into = Math.max(0, key - 1);
+    return { track, index: Math.min(key > 0 && !flat(keys, into) ? into : key, keys.length - 2) };
+  };
   const retime = (id: string, i: number, t: number, from: Key[]) => {
     const lo = i ? toFrame(from[i - 1].t) + 1 : 0;
     const hi = i < from.length - 1 ? toFrame(from[i + 1].t) - 1 : 60 * 60;
@@ -608,7 +667,7 @@ export function createTimeline(session: Session) {
     id: number; hit: Hit; x: number; y: number; going: boolean; touch: boolean;
     keys: Key[]; each: number; t: number; scroll: number; t0: number; lastPan: number; lastAt: number; v: number;
   } = null;
-  const edit = stroke(b);
+  const edit = stroke(b, session);
   let snapped: number | null = null;
   let fittedBefore = true;
   const feel = (hitAt: number | null) => {
@@ -634,6 +693,7 @@ export function createTimeline(session: Session) {
   b.on<PointerEvent>(view, 'pointerdown', (e) => {
     if (e.button) return;
     const p = local(e);
+    session.compare(false); // editing always starts from the visitor's own version
     fingers.set(e.pointerId, p);
     view.setPointerCapture(e.pointerId);
     cancelAnimationFrame(glide);
@@ -711,7 +771,7 @@ export function createTimeline(session: Session) {
       feel(s.hit);
       edit.move(() => {
         const v = retime(w.track, w.index, s.t, d.keys);
-        bubble = { x: X(v), y, text: timecode(v), sub: frames(toFrame(v) - toFrame(d.keys[w.index].t)) };
+        bubble = { x: X(v), y, text: seconds(v), sub: frames(toFrame(v) - toFrame(d.keys[w.index].t)) };
         over();
       });
     } else if (w.kind === 'bar') {
@@ -720,7 +780,7 @@ export function createTimeline(session: Session) {
       const by = Math.max(0, s.t) - d.keys[0].t;
       edit.move(() => {
         session.setKeys(w.track, d.keys.map((k) => ({ ...k, t: +(k.t + by).toFixed(4) })));
-        bubble = { x: X(d.keys[0].t + by), y, text: timecode(d.keys[0].t + by), sub: frames(Math.round(by * FPS)) };
+        bubble = { x: X(d.keys[0].t + by), y, text: seconds(d.keys[0].t + by), sub: frames(Math.round(by * FPS)) };
         over();
       });
     } else if (w.kind === 'each') {
@@ -729,7 +789,8 @@ export function createTimeline(session: Session) {
       edit.move(() => {
         session.setEach(w.track, v);
         const last = d.keys[d.keys.length - 1].t;
-        bubble = { x: X(last + v * (n - 1)) + 9, y: y + rowH * 0.4, text: v.toFixed(3), sub: '秒錯開' };
+        const late = last + v * (n - 1) > score().end + 1e-4;
+        bubble = { x: X(last + v * (n - 1)) + 9, y: y + rowH * 0.4, text: `${v.toFixed(3)} 秒`, sub: late ? '超出結束，演不完' : '逐個錯開' };
         over();
       });
     } else if (w.kind === 'span') {
@@ -739,7 +800,7 @@ export function createTimeline(session: Session) {
       feel(s.hit === null || Math.abs(s.hit - d.t) < 1e-4 ? null : s.hit);
       edit.move(() => {
         session.setSpan({ [w.which]: v });
-        bubble = { x: X(v), y: HEAD + 30, text: timecode(v), sub: w.which === 'hold' ? '定格' : '結束' };
+        bubble = { x: X(v), y: HEAD + 30, text: seconds(v), sub: w.which === 'hold' ? '定格' : '結束' };
         over();
       });
     }
@@ -749,7 +810,10 @@ export function createTimeline(session: Session) {
     if (!drag) return;
     const d = drag;
     drag = null;
-    edit.end();
+    const edited = edit.end();
+    const w = d.hit;
+    if (edited && w.kind === 'key') replay.show(touching(w.track, w.index));
+    else if (edited && (w.kind === 'bar' || w.kind === 'each')) replay.show({ track: w.track, index: 0, whole: true });
     const spanned = d.going && d.hit.kind === 'span' && d.hit.which === 'end';
     bubble = null;
     snapX = snapped = null;
@@ -824,6 +888,7 @@ export function createTimeline(session: Session) {
     }),
     session.segment.watch(() => { place(); redraw(); }, false),
     session.edit.watch(() => { place(); redraw(); }, false),
+    session.comparing.watch(() => { place(); redraw(); }, false),
   );
   sized(view, b, (w, hh) => {
     const was = fitted;
@@ -838,5 +903,10 @@ export function createTimeline(session: Session) {
     place();
     redraw();
   });
-  return { el, destroy: b.empty };
+  return {
+    el,
+    /** Bring the open segment into view, large. */
+    focus() { if (fitted) fitOrFocus(); },
+    destroy: b.empty,
+  };
 }

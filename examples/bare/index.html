@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>影子當過時鐘</title>
 <!--
-  No build step. The two files in overshoot/ are copies of showroom/public/src-dist/*.js.
-  Any static server will do:  npx vite examples/bare   or   python3 -m http.server
+  不需要建置。overshoot/ 裡的兩個檔案是 showroom/public/src-dist/*.js 的複本。
+  任何靜態伺服器都可以：npx vite examples/bare，或在這個資料夾執行 python3 -m http.server。
 -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@900&family=Noto+Serif+TC:wght@400;700&display=swap">
 <style>
   :root { --ink: #1c1a17; --soft: #6b655c; --paper: #f4f1ea; }
   * { box-sizing: border-box; }
@@ -23,7 +24,7 @@
   button { flex: none; min-height: 44px; padding: 0 20px; border: 1px solid; border-radius: 0; background: none; color: var(--ink); cursor: pointer; }
   button:active { background: var(--ink); color: var(--paper); }
   .dial { height: min(620px, 80svh); cursor: pointer; }
-  /* The tall figure is the scroll distance; the stage inside it stays put. */
+  /* 高的那一格是捲動距離，裡面的舞台停在原地。 */
   .track { width: 100%; height: 340vh; }
   .strip { position: sticky; top: 0; height: 100svh; }
   footer { padding-block: 96px; color: var(--soft); font-size: 15px; }
@@ -58,12 +59,12 @@
   import { ambiform } from './overshoot/ambiform.js';
   import { slitscan } from './overshoot/slitscan.js';
 
-  // 1. Started by a click, on the stage itself or on the button.
+  // 1. 點舞台或按鈕開始。
   const dial = ambiform('#dial', { front: '光陰', side: '影子', trigger: 'click' });
   document.querySelector('#again').onclick = () => dial.replay();
 
-  // 2. Driven by scrolling: how far the tall figure has passed is the time.
-  const strip = slitscan('#strip', { trigger: 'manual' });
+  // 2. 由捲動決定時間：高的那一格走過多少，時間就到哪裡。關掉拖曳，免得手指一碰就自己播放。
+  const strip = slitscan('#strip', { trigger: 'manual', interactive: false });
   const track = document.querySelector('#track');
   const follow = () => {
     const { top, height } = track.getBoundingClientRect();

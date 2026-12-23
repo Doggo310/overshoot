@@ -2,12 +2,8 @@ import type { Session } from '../session';
 import { h, s } from '../lib/dom';
 import { EncoderError, distrust, expose, findCodec, type Codec, type Format } from './film';
 import { Strip } from './strip';
+import { needsTap, save as give } from '../lib/save';
 import './export.css';
-
-/** The artifact viewer hands out files through this; elsewhere it does not exist. */
-interface Downloads { save(file: { filename: string; data: Blob }): Promise<unknown> }
-type Claude = { use?: (name: 'downloads') => Promise<Downloads | null> };
-const claude = () => (window as { claude?: Claude }).claude;
 
 const sizes = [['1080x1920', '直式'], ['1920x1080', '橫式'], ['1080x1080', '方形']] as const;
 const LEAST = 16;
@@ -21,10 +17,9 @@ let serial = 0;
 
 /** Turns the piece on the stage into a file, frame by frame, without leaving the page. */
 export function createExport(session: Session): { el: HTMLElement; destroy(): void } {
-  if (session.entry.kind === 'dom') {
-    return { el: h('div.export', null, h('p.export-note', null, '這件作品由即時 DOM 組成，瀏覽器讀不到它的畫面，不能在這裡匯出。', h('code', null, 'examples/video/render.mjs'), ' 可以逐格輸出。')), destroy() {} };
+  if (session.piece.failed) {
+    return { el: h('div.export', null, h('p.export-note', null, '這台裝置沒有 WebGL2，畫不出這件作品，所以不能在這裡匯出。')), destroy() {} };
   }
-
   const id = `export-${++serial}`;
   const { piece, entry } = session;
   const canVideo = typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined';
@@ -102,7 +97,7 @@ export function createExport(session: Session): { el: HTMLElement; destroy(): vo
     piece.pause();
     // The stage is borrowed for drawing. Leave a picture of it standing there meanwhile.
     const { width: w, height: ht } = piece.root.getBoundingClientRect();
-    const stand = h('div', { style: `position:relative;width:${w}px;height:${ht}px;overflow:hidden`, 'aria-hidden': 'true' }, piece.ghost(time));
+    const stand = h('div', { style: `position:relative;z-index:1;width:${w}px;height:${ht}px;overflow:hidden;background:${entry.ground}`, 'aria-hidden': 'true' }, piece.ghost(time));
     piece.root.before(stand);
 
     el.classList.add('is-busy');
@@ -118,7 +113,7 @@ export function createExport(session: Session): { el: HTMLElement; destroy(): vo
     const name = `${entry.id}-${width}x${height}-${suffix}`;
     try {
       const blob = await expose({
-        piece, format, width, height, fps, time, codec, name: entry.id, ground: entry.ground, signal: run.signal,
+        piece, format, width, height, fps, time, codec, name: entry.id, ground: entry.ground, dom: entry.kind === 'dom', signal: run.signal,
         onFrame(canvas, i, total) {
           hollow = strip.expose(canvas, i, total) || hollow;
           const now = performance.now();
@@ -130,7 +125,7 @@ export function createExport(session: Session): { el: HTMLElement; destroy(): vo
       });
       file = { blob, name, saved: false };
       if (hollow && format === 'video') news.textContent = '影片不能透明，已補上底色。要去背請用 PNG 序列。';
-      if (!claude()?.use) void save(); // a normal page may download right away; the viewer wants a fresh tap
+      if (!needsTap()) void save(); // a normal page may download right away; the viewer wants a fresh tap
     } catch (e) {
       if (dead) return;
       strip.clear();
@@ -159,13 +154,7 @@ export function createExport(session: Session): { el: HTMLElement; destroy(): vo
     const from = file;
     const { blob, name } = from;
     try {
-      const downloads = (await claude()?.use?.('downloads')) ?? null;
-      if (downloads) await downloads.save({ filename: name, data: blob });
-      else {
-        const url = URL.createObjectURL(blob);
-        h('a', { href: url, download: name }).click();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-      }
+      await give(blob, name);
       from.saved = true;
       if (news.textContent === unsaved) news.textContent = '';
       if (!job) describe();

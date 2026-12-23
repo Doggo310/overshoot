@@ -20,7 +20,7 @@ function fromHsv([hue, sat, v]: Hsv) {
 }
 
 /** Saturation and value on a square, hue on a strip, hex by hand, and the colours already in the piece. */
-function createPicker(o: { palette: string[]; clear: boolean; set: (css: string) => void }) {
+function createPicker(o: { palette: string[]; clear: boolean; set: (css: string) => void; begin: () => void; commit: () => void }) {
   let hsv: Hsv = [0, 0, 0];
   let current = '';
   const dot = h('i.dot');
@@ -53,7 +53,8 @@ function createPicker(o: { palette: string[]; clear: boolean; set: (css: string)
       fn(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)));
       put(fromHsv(hsv));
     };
-    area.addEventListener('pointerdown', (e) => { if (e.button) return; area.setPointerCapture(e.pointerId); at(e); });
+    area.addEventListener('pointerdown', (e) => { if (e.button) return; area.setPointerCapture(e.pointerId); o.begin(); at(e); });
+    for (const t of ['pointerup', 'pointercancel'] as const) area.addEventListener(t, () => o.commit());
     area.addEventListener('pointermove', (e) => { if (area.hasPointerCapture(e.pointerId)) at(e); });
   };
   drag(square, (x, y) => { hsv = [hsv[0], x, 1 - y]; });
@@ -90,6 +91,8 @@ function createPicker(o: { palette: string[]; clear: boolean; set: (css: string)
   };
 }
 
+const stroke = (session: Session) => ({ begin: () => session.begin(), commit: () => session.commit() });
+
 /** Every colour in the piece and its presets, without near-duplicates. */
 function paletteOf(session: Session): string[] {
   const { def } = session.entry.create;
@@ -108,22 +111,22 @@ export function swatches(session: Session, list: [string, ColorParam][]): Contro
   const drawer = h('div.drawer');
   let opened = '';
   const cells = list.map(([key, p]) => {
-    const m = mark(session, key, p.label);
     const chip = h('button.chip', { type: 'button', 'aria-label': p.label, 'aria-expanded': 'false', title: p.hint, onclick: () => toggle(key) }, h('i'));
-    const cell = h('div.swatch', null, chip, m.el, h('span', null, p.label));
-    const picker = createPicker({ palette, clear: !!p.clear, set: (c) => session.setOption(key, c) });
-    offs.push(m.off, follow<string>(session, key, (c) => {
+    const cell = h('div.swatch', null, chip, h('span', null, p.label));
+    const picker = createPicker({ palette, clear: !!p.clear, set: (c) => session.setOption(key, c), ...stroke(session) });
+    const back = h('button.quiet', { type: 'button', onclick: () => session.setOption(key, session.base(key)) }, `還原${p.label}`);
+    offs.push(session.options.watch(() => { back.hidden = !session.changed(key); cell.classList.toggle('edited', !back.hidden); }), follow<string>(session, key, (c) => {
       chip.classList.toggle('none', c === 'transparent');
       chip.style.setProperty('--c', c);
       picker.show(c);
     }));
-    return { key, p, cell, chip, picker };
+    return { key, p, cell, chip, picker, back };
   });
   const toggle = (key: string) => {
     opened = opened === key ? '' : key;
     for (const c of cells) c.chip.setAttribute('aria-expanded', String(c.key === opened));
     const c = cells.find((x) => x.key === opened);
-    drawer.replaceChildren(...(c ? [...(c.p.hint ? [h('p.hint', null, c.p.hint)] : []), c.picker.el] : []));
+    drawer.replaceChildren(...(c ? [...(c.p.hint ? [h('p.hint', null, c.p.hint)] : []), c.picker.el, c.back] : []));
     // Where there is room, bring the picker in; on a phone keep the tubes on top of it.
     const low = (el.closest('.panel')?.clientHeight ?? 999) < 420;
     if (c) requestAnimationFrame(() => (low ? el : drawer).scrollIntoView({ block: low ? 'start' : 'nearest', behavior: 'smooth' }));
@@ -140,7 +143,7 @@ export function paletteRow(session: Session, key: string, p: ColorsParam): Contr
   let at = -1;
   let list: string[] = [];
   const picker = createPicker({
-    palette: paletteOf(session), clear: false,
+    palette: paletteOf(session), clear: false, ...stroke(session),
     set: (c) => { if (at >= 0 && list[at] !== c) session.setOption(key, list.map((x, i) => (i === at ? c : x))); },
   });
   const remove = h('button.quiet', { type: 'button', onclick: () => { const i = at; at = -1; session.setOption(key, list.filter((_, k) => k !== i)); render(); } }, '移除這個顏色');

@@ -5,17 +5,18 @@
    "name": "雙面",
    "latin": "Ambiform",
    "line": "同一座立體字，正面讀是一個詞，轉過去是另一個。",
+   "webgl2": true,
    "ts": {
     "file": "ambiform.ts",
-    "bytes": 73142,
-    "gzip": 25285,
-    "lines": 1789
+    "bytes": 100502,
+    "gzip": 35063,
+    "lines": 2289
    },
    "js": {
     "file": "ambiform.js",
-    "bytes": 60744,
-    "gzip": 21378,
-    "lines": 1530
+    "bytes": 86996,
+    "gzip": 30865,
+    "lines": 2021
    },
    "core": [
     "params",
@@ -25,9 +26,9 @@
     "score",
     "piece",
     "gl",
+    "rand",
     "sim",
     "color",
-    "rand",
     "glyph",
     "sdf"
    ]
@@ -37,17 +38,18 @@
    "name": "散景",
    "latin": "Bokeh",
    "line": "長鏡頭裡的夜城，燈一直都在，只有對焦在移動。",
+   "webgl2": true,
    "ts": {
     "file": "bokeh.ts",
-    "bytes": 125574,
-    "gzip": 42526,
-    "lines": 2874
+    "bytes": 144609,
+    "gzip": 49457,
+    "lines": 3213
    },
    "js": {
     "file": "bokeh.js",
-    "bytes": 108243,
-    "gzip": 37136,
-    "lines": 2514
+    "bytes": 125920,
+    "gzip": 43665,
+    "lines": 2838
    },
    "core": [
     "params",
@@ -69,17 +71,18 @@
    "name": "進位",
    "latin": "Carry",
    "line": "只轉最低一輪，其餘由齒輪從 9 帶到 0，一格一格進位。",
+   "webgl2": true,
    "ts": {
     "file": "carry.ts",
-    "bytes": 101211,
-    "gzip": 35103,
-    "lines": 2331
+    "bytes": 122060,
+    "gzip": 43022,
+    "lines": 2671
    },
    "js": {
     "file": "carry.js",
-    "bytes": 87424,
-    "gzip": 30769,
-    "lines": 2056
+    "bytes": 106858,
+    "gzip": 38347,
+    "lines": 2369
    },
    "core": [
     "params",
@@ -100,17 +103,18 @@
    "name": "麻糬",
    "latin": "Mochi",
    "line": "每個字都是真的會壓扁、黏住、彈回來的麻糬，可以捏著拉長再丟出去。",
+   "webgl2": true,
    "ts": {
     "file": "mochi.ts",
-    "bytes": 144862,
-    "gzip": 48129,
-    "lines": 3388
+    "bytes": 174976,
+    "gzip": 58861,
+    "lines": 3952
    },
    "js": {
     "file": "mochi.js",
-    "bytes": 126169,
-    "gzip": 42376,
-    "lines": 2984
+    "bytes": 153932,
+    "gzip": 52356,
+    "lines": 3508
    },
    "core": [
     "params",
@@ -119,9 +123,9 @@
     "ease",
     "score",
     "piece",
-    "glyph",
     "gl",
     "rand",
+    "glyph",
     "sdf",
     "sim",
     "color"
@@ -132,17 +136,18 @@
    "name": "改稿",
    "latin": "Redline",
    "line": "給原稿與定稿兩句話，紅筆當場改給你看，鉛字再重排。",
+   "webgl2": false,
    "ts": {
     "file": "redline.ts",
-    "bytes": 152172,
-    "gzip": 50663,
-    "lines": 3403
+    "bytes": 171568,
+    "gzip": 57864,
+    "lines": 3749
    },
    "js": {
     "file": "redline.js",
-    "bytes": 131308,
-    "gzip": 44440,
-    "lines": 3007
+    "bytes": 149275,
+    "gzip": 51208,
+    "lines": 3338
    },
    "core": [
     "params",
@@ -163,17 +168,18 @@
    "name": "時差",
    "latin": "Slitscan",
    "line": "畫面每一列看到的是不同時刻的同一塊字，轉動時成了彩帶。",
+   "webgl2": true,
    "ts": {
     "file": "slitscan.ts",
-    "bytes": 75603,
-    "gzip": 26575,
-    "lines": 1822
+    "bytes": 90144,
+    "gzip": 32247,
+    "lines": 2066
    },
    "js": {
     "file": "slitscan.js",
-    "bytes": 61622,
-    "gzip": 22092,
-    "lines": 1516
+    "bytes": 75430,
+    "gzip": 27442,
+    "lines": 1752
    },
    "core": [
     "params",
@@ -194,17 +200,18 @@
    "name": "繡字",
    "latin": "Stitch",
    "line": "一條線把字繡完，再抓住線頭把整個字拆掉。",
+   "webgl2": true,
    "ts": {
     "file": "stitch.ts",
-    "bytes": 159715,
-    "gzip": 53314,
-    "lines": 3526
+    "bytes": 202029,
+    "gzip": 67572,
+    "lines": 4197
    },
    "js": {
     "file": "stitch.js",
-    "bytes": 140541,
-    "gzip": 47506,
-    "lines": 3178
+    "bytes": 180249,
+    "gzip": 61034,
+    "lines": 3826
    },
    "core": [
     "params",
@@ -216,9 +223,9 @@
     "gl",
     "rand",
     "sim",
-    "glyph",
     "sdf",
     "contour",
+    "glyph",
     "color"
    ]
   },
@@ -227,17 +234,18 @@
    "name": "伸縮",
    "latin": "Stretch",
    "line": "格線跟著拍子推擠，字被拉長壓扁，筆畫粗細不變。",
+   "webgl2": false,
    "ts": {
     "file": "stretch.ts",
-    "bytes": 93104,
-    "gzip": 31612,
-    "lines": 2060
+    "bytes": 144231,
+    "gzip": 48295,
+    "lines": 2950
    },
    "js": {
     "file": "stretch.js",
-    "bytes": 77406,
-    "gzip": 26632,
-    "lines": 1726
+    "bytes": 124451,
+    "gzip": 42101,
+    "lines": 2574
    },
    "core": [
     "params",
@@ -256,15 +264,15 @@
  "react": {
   "ts": {
    "file": "react.tsx",
-   "bytes": 4148,
-   "gzip": 1756,
-   "lines": 92
+   "bytes": 5014,
+   "gzip": 2434,
+   "lines": 99
   },
   "js": {
    "file": "react.js",
-   "bytes": 2802,
-   "gzip": 1196,
-   "lines": 62
+   "bytes": 3482,
+   "gzip": 1776,
+   "lines": 70
   }
  }
 }

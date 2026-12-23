@@ -168,14 +168,18 @@ function redlineMerge(a: RedlineToken[], list: RedlineChange[]): RedlineChange[]
   return out;
 }
 
+/** An editor corrects a sentence, not a chapter: more than this is cut off. */
+export const REDLINE_MAX = 120;
+export const redlineCrop = (s: string, max: number) => (s.length <= max ? s : graphemes(s).slice(0, max).join(''));
+
 const redlineMemo: { key: string; diff: RedlineDiff | null } = { key: '', diff: null };
 
 /** Compare two texts the way a copy editor would mark them. */
 export function redlineDiff(from: string, into: string): RedlineDiff {
   const key = `${from}\u0000${into}`;
   if (redlineMemo.diff && redlineMemo.key === key) return redlineMemo.diff;
-  const x = redlineSplit(from);
-  const y = redlineSplit(into);
+  const x = redlineSplit(redlineCrop(from, REDLINE_MAX));
+  const y = redlineSplit(redlineCrop(into, REDLINE_MAX));
   const a = redlineTokens(x.chars, x.gaps);
   const b = redlineTokens(y.chars, y.gaps);
   const list = redlineMerge(a, redlineSwaps(a, b, redlineCompare(a, b)));

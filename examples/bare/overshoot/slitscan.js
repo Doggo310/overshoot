@@ -1,40 +1,63 @@
 /**
- * Slitscan  時差
+ * 時差  Slitscan
  * 畫面每一列看到的是不同時刻的同一塊字，轉動時成了彩帶。
  *
- * Overshoot, MIT licence. One file, no dependencies.
+ * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案，沒有相依套件。
  *
- *   import { slitscan } from './slitscan.js';
- *   const piece = slitscan('#stage', { front: '過去' });   // a selector or an element
+ *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@900&display=swap">
+ *   <div id="stage" style="height: 480px"></div>
  *
- * piece.play() pause() replay() seek(seconds) set({ option: value }) on('end', fn) destroy()
- * piece.score lists every keyframe; pass { score: { tracks: { … } } } to retime it.
- * It fills its container. A container without a height gets 1.6:1.
+ *   import { slitscan } from './slitscan.js';   // 寫在 type="module" 的 script 裡
+ *   const piece = slitscan('#stage', { front: '過去', back: '現在' });
  *
- * Options
- *   front    '過去'                  text, up to 30            正面的字：先出現的一面
- *   back     '現在'                  text, up to 30            背面的字：甩過去之後留下的一面，留空時兩面相同
- *   font     CSS font without a size   字體
- *            '900 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
- *   ground   '#1733d6'               color or 'transparent'    底色：可設為透明
- *   ink      '#f3ead9'               color                     字色
- *   edge     '#ff4a1c'               color                     側面：字的厚度，只在轉動時露出
- *   lag      0.7                     0–1.6 秒                  時間差：畫面最早與最晚處相差的時間，0 = 剛體
- *   map      'fall'                  fall | core | slant | ring | weave  時間分布：哪裡先、哪裡後
- *   steps    0                       0–40 段                   分段：把時間切成整段，0 = 連續
- *   depth    0.34                    0–0.6                     厚度
- *   size     1                       0.5–1.5 ×                 字級：1 = 剛好填滿畫面，超過會出血
- *   lens     0.5                     0–1                       透視：越高越像貼近的廣角
- *   shutter  20                      0–360 °                   快門角度：動態模糊的長度，0 = 關閉
+ * 網頁　要經過 http 伺服器（例如 npx serve）；直接點兩下 HTML 檔，瀏覽器會擋下 import。
+ * React　用同一批檔案裡的 react.tsx：<Overshoot of={slitscan} style={{ height: 480 }} />，選項寫成屬性。
+ * 高度　作品填滿容器，請給容器 height。沒有高度，或只寫 min-height 時，舞台維持 1.6:1。
+ * 字體　`font` 只寫字重與字體名稱，不寫字級。字體要由頁面載入，沒載入就用系統字體。
+ * 環境　需要 WebGL2。沒有時改為直接顯示文字，piece.failed 是 true，不會丟出錯誤。一頁最好不超過八件。
+ * 手勢　拖曳與輕點會錄進時間軸，循環時回到示範動作；手指直向滑動仍是捲動頁面。不要互動就設 interactive: false。
+ * 無障礙　系統開了「減少動態效果」時不自動播放，停在代表畫面；程式呼叫 play() 仍然會播。
  *
- * Options every piece has
- *   speed    1                       0.1–3                     playback rate
- *   loop     false                   true | false              start again at the end
- *   rest     0.6                     0–4 s                     pause between loops
- *   exit     false                   true | false              play the exit instead of resting on the finished frame
- *   trigger  'visible'               visible | hover | click | manual  what starts it
- *   seed     1                       1–99                      same number, same motion
- *   quality  0                       0–1                       0 = adapt to the device, 1 = always full
+ * 方法　play() pause() replay() seek(秒) set({ 選項 }) destroy()　seek(秒, true) 會立刻畫完才返回
+ * 讀取　time duration playing score failed　rate 可寫　await piece.ready 等到字體與第一格就緒
+ * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change
+ * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
+ * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
+ * 軌道　turn 轉身、roll 傾斜、nod 俯仰、scale 大小、lift 升降、slide 橫移、dive 鑽進筆畫
+ * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
+ *
+ * · 兩面各放二到四個字、字重 700 以上最好看；停下時一定回到端正的字。放不滿時會自己分行，也可以自己換行。
+ * · 要更長的彩帶就加大「時間差」，要更密就把「轉身」的關鍵影格改快。
+ * · 循環時請打開「含退場」：結尾鑽進筆畫，正好接上開頭。
+ * · 兩個底色都設為透明，就能疊在影片或照片上。
+ *
+ * 選項
+ *   front        '過去'                文字，最多 30 字          正面的字：先出現的一面，可以自己換行
+ *   back         '現在'                文字，最多 30 字          背面的字：甩過去之後留下的一面，留空時兩面相同
+ *   font         字重與字體名稱                                  字體
+ *                '900 "Noto Serif TC", "Songti TC", "PMingLiU", serif'
+ *   ground       '#1f3fd1'             顏色或 'transparent'      正面底色：可設為透明
+ *   reverse      '#ff5a2b'             顏色或 'transparent'      背面底色：轉到背面時換成這個顏色；和正面相同就是單色
+ *   ink          '#f6eedd'             顏色                      字色
+ *   edge         '#10142b'             顏色                      側面：字的厚度，只在轉動時露出
+ *   lag          0.7                   0–1.6 秒                  時間差：畫面最早與最晚處相差的時間，0 = 剛體
+ *   map          'fall'                fall | core | slant | ring | weave  時間分布：哪裡先、哪裡後
+ *   steps        0                     0–40 段                   分段：把時間切成整段，0 = 連續
+ *   depth        0.34                  0–0.6                     厚度
+ *   size         1                     0.5–1.5 ×                 字級：1 = 剛好填滿畫面，超過會出血
+ *   lens         0.5                   0–1                       透視：越高越像貼近的廣角
+ *   shutter      0                     0–360 °                   快門角度：動態模糊的長度，0 = 邊緣俐落
+ *
+ * 每件作品都有的選項
+ *   speed        1                     0.1–3 ×                   速度：播放速率，不影響曲線形狀
+ *   loop         false                 true | false              循環：播完後從頭再來
+ *   rest         0.6                   0–4 秒                    循環間隔：每次循環之間停多久
+ *   exit         false                 true | false              含退場：關閉時停在完成畫面，適合標題；開啟時會演完退場
+ *   trigger      'visible'             visible | hover | click | manual  觸發方式
+ *   interactive  true                  true | false              可以拖曳：關閉後不理會滑鼠和手指
+ *   keepTake     false                 true | false              保留手勢：循環時重播剛才的手勢，而不是回到示範
+ *   seed         1                     1–99                      隨機種子：同一個數字永遠得到同一段動作
+ *   quality      0                     0–1                       畫質：0 = 依裝置自動調整，1 = 固定最高
  */
 
 /* ================================================================================= core/params */
@@ -59,6 +82,8 @@ const commonParams = {
   rest: num(0.6, '循環間隔', { min: 0, max: 4, step: 0.1, unit: '秒', hint: '每次循環之間停多久' }),
   exit: flag(false, '含退場', { hint: '關閉時停在完成畫面，適合標題；開啟時會演完退場' }),
   trigger: pick('visible', '觸發方式', { visible: '進入畫面', hover: '滑過', click: '點擊', manual: '手動' }),
+  interactive: flag(true, '可以拖曳', { hidden: true, hint: '關閉後不理會滑鼠和手指' }),
+  keepTake: flag(false, '保留手勢', { hidden: true, hint: '循環時重播剛才的手勢，而不是回到示範' }),
   seed: num(1, '隨機種子', { min: 1, max: 99, step: 1, hint: '同一個數字永遠得到同一段動作' }),
   quality: num(0, '畫質', { min: 0, max: 1, step: 0.05, hidden: true, hint: '0 = 依裝置自動調整，1 = 固定最高' }),
 };
@@ -217,13 +242,12 @@ function at(score, id, t, i = 0) {
 
 /* ================================================================================== core/piece */
 
-/* One requestAnimationFrame for the whole page. It stops when nothing is moving. */
+/* One requestAnimationFrame for every piece made from this file. It stops when nothing is moving. */
 const running = new Set();
 let raf = 0;
 const beat = (now) => {
-  raf = 0;
+  raf = running.size ? requestAnimationFrame(beat) : 0;
   for (const fn of [...running]) fn(now);
-  if (running.size && !raf) raf = requestAnimationFrame(beat);
 };
 const start = (fn) => {
   running.add(fn);
@@ -231,18 +255,34 @@ const start = (fn) => {
 };
 
 const steps = [1, 0.7, 0.48, 0.3, 0.18];
+/** Options that never change a picture: no layout needed. */
+const clockOnly = new Set(['speed', 'loop', 'rest', 'trigger', 'quality', 'interactive', 'keepTake']);
+/** How long autoplay and `ready` wait for web fonts before going on without them. */
+const patience = 2500;
+const within = (ms, ...all) => Promise.race([Promise.all(all), new Promise((r) => setTimeout(r, ms))]);
 
 /** Turn a definition into something you call with an element. */
 function define(def) {
   const defaults = {};
   for (const [k, p] of Object.entries({ ...commonParams, ...def.params })) defaults[k] = p.default;
 
+  /** Drop undefined, turn '500' into 500, and say so when a name is wrong. */
+  const tidy = (o) => {
+    const out = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (v === undefined) continue;
+      if (!(k in defaults)) { console.warn(`overshoot: ${def.id} has no option "${k}". It knows: ${Object.keys(defaults).join(', ')}`); continue; }
+      out[k] = typeof defaults[k] === 'number' ? (Number.isFinite(Number(v)) ? Number(v) : defaults[k]) : v;
+    }
+    return out;
+  };
+
   const create = (target, options = {}) => {
     const el = typeof target === 'string' ? document.querySelector(target) : target;
     if (!el) throw new Error(`overshoot: nothing matches "${target}"`);
 
     let { score: edit, ...given } = options;
-    let opts = { ...defaults, ...clean(given) };
+    let opts = { ...defaults, ...tidy(given) };
 
     /* ---- stage ---- */
     const root = document.createElement('div');
@@ -252,15 +292,20 @@ function define(def) {
     voice.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap;';
     const art = document.createElement('div');
     art.setAttribute('aria-hidden', 'true');
-    art.style.cssText = 'position:absolute;inset:0;';
+    // Text styles of the page around it must not reach what the piece measured for itself.
+    art.style.cssText = 'position:absolute;inset:0;text-transform:none;text-indent:0;letter-spacing:normal;word-spacing:normal;direction:ltr;';
     root.append(voice, art);
+    // Only counts when the container gives no height of its own.
+    root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
     el.append(root);
-    if (el.clientHeight < 2) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const canvases = [];
     const listeners = new Map();
-    const emit = (e) => listeners.get(e)?.forEach((fn) => fn());
+    const emit = (e) => listeners.get(e)?.forEach((fn) => {
+      // A mistake in somebody's callback must not stop the clock.
+      try { fn(); } catch (err) { reportError(err); }
+    });
 
     let width = 0;
     let height = 0;
@@ -274,6 +319,10 @@ function define(def) {
     let playing = false;
     let visible = false;
     let begun = false;
+    let held = false; // paused or seeked on purpose: autoplay keeps its hands off
+    let posing = false; // `time` is the poster frame, not a place to continue from
+    let failed = false;
+    let loaded = false; // the take came from loadTake()
     let dirty = true;
     let dead = false;
     let resting = 0;
@@ -286,7 +335,7 @@ function define(def) {
     const input = new InputTrack();
     const quality = () => opts.quality || (still ? 1 : steps[tier]);
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
-    const length = () => Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd);
+    const length = () => (score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host = {
       root: art,
@@ -307,6 +356,7 @@ function define(def) {
       },
       needFont(spec, sample) {
         const css = fontAt(spec, 64);
+        wanted.add(spec);
         // check() is true when the fonts are loaded or are not web fonts at all.
         let have = true;
         try { have = document.fonts.check(css, sample); } catch { return; }
@@ -316,13 +366,33 @@ function define(def) {
       invalidate: () => wake(),
     };
     const fonts = [];
+    const wanted = new Set();
+    // A stylesheet may bring the font after the piece exists.
+    const lateFont = (e) => {
+      const names = e.fontfaces.map((f) => f.family.replace(/["']/g, ''));
+      if (names.some((n) => [...wanted].some((w) => w.includes(n)))) mark('font');
+    };
+    document.fonts?.addEventListener('loadingdone', lateFont);
 
-    let renderer = def.mount(host);
+    /* The renderer is made when the piece first gets near the screen, or when someone asks for it. */
+    let renderer = null;
+    const mount = () => {
+      try {
+        renderer = def.mount(host);
+      } catch (err) {
+        failed = true;
+        console.warn(`overshoot: ${def.id} cannot run here, showing its text instead.`, err);
+        art.replaceChildren();
+        canvases.length = 0;
+        voice.style.cssText = 'position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:1em;font-size:clamp(20px,6vmin,56px);white-space:pre-wrap;';
+        voice.textContent = def.say(opts);
+      }
+    };
     const remount = () => {
-      renderer.dispose?.();
+      renderer?.dispose?.();
       canvases.length = 0;
       art.replaceChildren();
-      renderer = def.mount(host);
+      mount();
       mark('*');
     };
 
@@ -332,11 +402,12 @@ function define(def) {
       wake();
     }
     function relayout() {
+      if (!renderer && !failed) mount();
       if (!pending.size) return;
       const what = pending;
       pending = new Set();
       score ??= def.score(opts, 1);
-      units = Math.max(1, renderer.layout(what));
+      units = Math.max(1, renderer ? renderer.layout(what) : 1);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) input.touches = def.demo ? def.demo(opts, score) : [];
       voice.textContent = def.say(opts);
@@ -344,6 +415,7 @@ function define(def) {
     }
     function paint(t) {
       relayout();
+      if (!renderer) return;
       const w = Math.max(1, Math.round(width * host.dpr));
       const h = Math.max(1, Math.round(height * host.dpr));
       for (const c of canvases) {
@@ -358,8 +430,6 @@ function define(def) {
 
     /* ---- clock ---- */
     let before = 0;
-    let slow = 0;
-    let quick = 0;
     function frame(now) {
       const gap = before ? now - before : 0;
       before = now;
@@ -375,11 +445,12 @@ function define(def) {
         const end = length();
         if (time >= end) {
           time = end;
-          if (opts.loop && !takeEnd) {
+          if (opts.loop) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
               time = 0;
+              if (takeEnd && !opts.keepTake && !loaded) dropTake();
               emit('loop');
             }
           } else {
@@ -398,11 +469,31 @@ function define(def) {
       }
       if (!playing && !dirty && !pending.size) sleep();
     }
+    /**
+     * Fewer pixels when frames come late. Judged by effect: a browser that caps itself at 30 fps does not
+     * get faster by drawing less, so a step that did not help is taken back and not tried again.
+     */
+    let sum = 0;
+    let count = 0;
+    let prior = 0; // average gap before the last step down
+    let calmRuns = 0;
+    let climbs = 1; // every climb waits longer, so quality does not flicker
+    let capped = 0; // the gap that turned out to be the browser's own pace
     function govern(gap) {
       if (opts.quality || !gap || gap > 250) return;
-      if (gap > 24) { slow++; quick = 0; } else { quick++; if (slow) slow -= 0.25; }
-      if (slow > 14 && tier < steps.length - 1) { tier++; slow = 0; quick = 0; }
-      if (quick > 600 && tier > 0) { tier--; quick = -3000; slow = 0; }
+      sum += gap;
+      if (++count < 24) return;
+      const avg = sum / count;
+      sum = count = 0;
+      if (prior) {
+        if (avg > prior * 0.88) { capped = avg; tier = Math.max(0, tier - 1); }
+        prior = 0;
+        return;
+      }
+      if (capped && avg < capped * 1.25) return;
+      if (avg > 23 && tier < steps.length - 1) { prior = avg; tier++; calmRuns = 0; capped = 0; }
+      else if (avg < 18.5 && tier > 0 && ++calmRuns > 12 * climbs) { tier--; climbs *= 3; calmRuns = 0; }
+      else if (avg >= 18.5) calmRuns = 0;
     }
     const wake = () => {
       dirty = true;
@@ -417,35 +508,53 @@ function define(def) {
     const play = () => {
       if (dead || playing) return;
       begun = true;
-      if (score && time >= length() - 1e-3) { time = 0; resting = 0; }
+      held = false;
+      if (posing || (score && time >= length() - 1e-3)) { time = 0; resting = 0; }
+      posing = false;
       playing = true;
       before = 0;
       if (visible) start(frame);
       emit('play');
     };
     const pause = () => {
+      begun = held = true;
       if (!playing) return;
       playing = false;
       wake();
       emit('pause');
     };
-    const seek = (t) => {
-      begun = true;
+    const seek = (t, at = false) => {
+      begun = held = true;
+      posing = false;
       const was = playing;
       playing = false;
       relayoutIfSized();
       time = Math.max(0, Math.min(score ? length() : t, t));
       resting = 0;
       const now = performance.now();
-      draft = now - lastSeek < 90;
+      draft = !at && now - lastSeek < 90;
       lastSeek = now;
       clearTimeout(refine);
+      if (at && roomy() && !fixed) { still = true; paint(time); }
       if (draft) refine = setTimeout(() => { draft = false; wake(); }, 130);
       wake();
       if (was) emit('pause');
     };
     const relayoutIfSized = () => { if (roomy()) relayout(); };
-    const replay = () => { time = 0; resting = 0; playing = false; play(); };
+    const replay = () => {
+      if (takeEnd && !opts.keepTake && !loaded) dropTake();
+      time = 0;
+      resting = 0;
+      playing = false;
+      play();
+    };
+    const dropTake = () => {
+      takeEnd = 0;
+      loaded = false;
+      pending.add('take'); // brings the demo pass back
+      renderer?.onInput?.(0);
+      wake();
+    };
 
     /* ---- gestures become recordings ---- */
     const off = [];
@@ -453,58 +562,96 @@ function define(def) {
       root.addEventListener(type, fn, o);
       off.push(() => root.removeEventListener(type, fn, o));
     };
-    if (def.interactive) {
-      root.style.touchAction = def.touch ?? 'pan-y';
-      let held = -1;
-      const record = (e, down, over) => {
+    if (def.interactive && opts.interactive) {
+      const touch = def.touch ?? 'pan-y';
+      root.style.touchAction = touch;
+      let finger = -1;
+      let fresh = null; // how things were before this finger began a take
+      let maybe = null; // a touch that may still turn out to be a scroll
+      const spot = (e) => {
         const r = root.getBoundingClientRect();
-        if (!r.width) return;
+        return r.width ? { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height } : null;
+      };
+      const record = (e, down, over) => {
+        const at = spot(e);
+        if (!at || !renderer || !opts.interactive) return;
         const first = !takeEnd;
         if (first) {
           // First contact: the demo pass is kept up to now, the visitor owns the rest.
           if (score) time = Math.min(time, score.hold);
           input.touches = input.touches.filter((q) => q.t < time);
         }
+        loaded = false;
+        resting = 0;
+        posing = false;
         takeEnd = time + (def.settle ?? 2);
         if (first) emit('take');
-        input.record({ t: time + 1e-4, x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, down, over });
+        input.record({ t: time + 1e-4, ...at, down, over });
         renderer.onInput?.(time);
-        if (!playing) { playing = true; before = 0; begun = true; emit('play'); }
+        if (!playing) { playing = true; before = 0; begun = true; held = false; emit('play'); }
         wake();
       };
-      listen('pointerdown', (e) => {
-        if (e.button || held >= 0) return;
-        held = e.pointerId;
-        root.setPointerCapture(e.pointerId);
+      const press = (e) => {
+        maybe = null;
+        finger = e.pointerId;
+        fresh = takeEnd ? null : { playing, time };
+        try { root.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
         record(e, true, true);
+      };
+      const drop = () => { if (maybe) clearTimeout(maybe.timer); maybe = null; };
+      listen('pointerdown', (e) => {
+        const at = spot(e);
+        if (e.button || finger >= 0 || !at || !renderer || (renderer.grab && !renderer.grab(at.x, at.y))) return;
+        if (e.pointerType === 'mouse' || touch === 'none') return press(e);
+        drop();
+        maybe = { e, timer: setTimeout(() => press(e), 160) };
       });
       listen('pointermove', (e) => {
-        if (held === e.pointerId) record(e, true, true);
-        else if (held < 0 && def.interactive === 'hover' && e.pointerType === 'mouse') record(e, false, true);
+        if (maybe && maybe.e.pointerId === e.pointerId) {
+          const dx = Math.abs(e.clientX - maybe.e.clientX);
+          const dy = Math.abs(e.clientY - maybe.e.clientY);
+          if (Math.max(dx, dy) < 5) return;
+          const scrolls = touch === 'pan-y' ? dy > dx : dx > dy;
+          const from = maybe.e;
+          drop();
+          if (!scrolls) press(from);
+        }
+        if (finger === e.pointerId) record(e, true, true);
+        else if (finger < 0 && def.interactive === 'hover' && e.pointerType === 'mouse') record(e, false, true);
       });
-      const up = (e) => {
-        if (held !== e.pointerId) return;
-        held = -1;
+      listen('pointerup', (e) => {
+        if (maybe && maybe.e.pointerId === e.pointerId) { const from = maybe.e; drop(); press(from); } // a tap
+        if (finger !== e.pointerId) return;
+        finger = -1;
         record(e, false, e.pointerType === 'mouse');
-      };
-      listen('pointerup', up);
-      listen('pointercancel', up);
-      if (def.interactive === 'hover') listen('pointerleave', (e) => { if (held < 0 && takeEnd) record(e, false, false); });
+      });
+      listen('pointercancel', (e) => {
+        drop();
+        if (finger !== e.pointerId) return;
+        finger = -1;
+        if (!fresh) return record(e, false, false);
+        // The browser took the finger away to scroll the page: as if it had never touched the piece.
+        dropTake();
+        time = fresh.time;
+        if (!fresh.playing) pause();
+      });
+      off.push(drop);
+      if (def.interactive === 'hover') listen('pointerleave', (e) => { if (finger < 0 && takeEnd && e.pointerType === 'mouse') record(e, false, false); });
     }
-    listen('pointerenter', (e) => { if (opts.trigger === 'hover' && e.pointerType === 'mouse' && !playing) replay(); });
+    listen('pointerenter', (e) => { if (opts.trigger === 'hover' && e.pointerType === 'mouse' && !playing && !reduced.matches) replay(); });
     listen('click', () => { if (opts.trigger === 'click' || (opts.trigger === 'hover' && matchMedia('(hover: none)').matches)) replay(); });
 
     /* ---- the outside world ---- */
     const poster = () => (score ? score.hold : 0) * (def.poster ?? 1);
+    const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
-      if (begun || !visible || !roomy() || opts.trigger === 'manual') return;
+      if (begun || !visible || !roomy()) return;
       relayout();
-      if (reduced.matches) { begun = true; time = poster(); wake(); return; }
-      if (opts.trigger !== 'visible') { time = poster(); wake(); return; }
+      if (reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
-      const go = () => { if (!dead && !playing && time === 0) play(); };
-      if (fonts.length) void Promise.race([Promise.all(fonts), new Promise((r) => setTimeout(r, 2500))]).then(go);
+      const go = () => { if (!dead && !playing && !held && opts.trigger === 'visible' && (posing || time === 0)) play(); };
+      if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
     const sizes = new ResizeObserver(() => {
@@ -518,10 +665,18 @@ function define(def) {
       if (w === width && h === height) return false;
       width = w;
       height = h;
+      if (roomy()) { sized.forEach((fn) => fn()); sized.length = 0; }
       return true;
     }
+    const sized = [];
+    let warned = false;
+    const near = new IntersectionObserver((list) => { if (list[list.length - 1].isIntersecting) { near.disconnect(); void boot(); } }, { rootMargin: '600px' });
     const seen = new IntersectionObserver((list) => {
       visible = list[list.length - 1].isIntersecting;
+      if (visible && !roomy() && !warned) {
+        warned = true;
+        console.warn(`overshoot: ${def.id} has no room (${root.clientWidth}×${root.clientHeight} px). Give its container a width and a height.`, el);
+      }
       if (!visible) return sleep();
       before = 0;
       wake();
@@ -530,22 +685,27 @@ function define(def) {
     measure();
     sizes.observe(root);
     seen.observe(root);
+    near.observe(root);
 
-    const ready = (async () => {
-      while (!dead && !roomy()) await new Promise((r) => setTimeout(r, 30));
+    let booting = null;
+    const boot = () => (booting ??= (async () => {
+      if (!roomy()) await new Promise((r) => sized.push(r));
       if (dead) return;
       relayout();
-      for (let i = 0; i < fonts.length; i++) await fonts[i]; // the list may grow while waiting
+      // The list may grow while waiting: new text can need another slice of the font.
+      const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
+      await within(patience, all());
       if (dead) return;
-      if (!begun && opts.trigger !== 'visible') time = poster();
-      paint(time);
+      if (!begun && (opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!fixed) paint(time);
       emit('ready');
-    })();
+    })());
+    let queue = Promise.resolve();
 
     const piece = {
       el,
       root,
-      get duration() { relayoutIfSized(); return score ? length() : 0; },
+      get duration() { relayoutIfSized(); return length(); },
       get time() { return time; },
       get playing() { return playing; },
       get taken() { return takeEnd > 0; },
@@ -554,38 +714,41 @@ function define(def) {
       get options() { return { ...opts, score: edit }; },
       input,
       get rate() { return rate; },
-      set rate(r) { rate = r; },
+      set rate(r) { rate = Math.max(0, r); },
       play,
       pause,
       replay,
       seek,
-      ready,
+      get ready() { return boot(); },
+      get failed() { return failed; },
       set(next) {
         const { score: s, ...rest } = next;
         if ('score' in next) { edit = s; pending.add('score'); }
-        for (const [k, v] of Object.entries(clean(rest))) {
+        for (const [k, v] of Object.entries(tidy(rest))) {
           if (opts[k] === v) continue;
           opts = { ...opts, [k]: v };
+          if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if ('trigger' in next) wantStart();
         if (!pending.size) return;
         relayoutIfSized();
         pending.size || (dirty = true);
         time = Math.min(time, score ? length() : time);
+        if (posing) time = poster();
         wake();
       },
       clearTake() {
         if (!takeEnd) return;
-        takeEnd = 0;
-        mark('take');
-        renderer.onInput?.(0);
+        dropTake();
         replay();
       },
       loadTake(touches) {
         if (!touches.length) return;
         input.touches = touches.slice();
         takeEnd = input.last + (def.settle ?? 2);
-        renderer.onInput?.(0);
+        loaded = true;
+        renderer?.onInput?.(0);
         emit('take');
         wake();
       },
@@ -610,8 +773,12 @@ function define(def) {
         wake();
         return copy;
       },
-      async capture(o, each) {
-        await ready;
+      capture(o, each) {
+        const run = async () => {
+        await boot();
+        if (dead) return;
+        const hold = el.style.minHeight;
+        el.style.minHeight = `${el.offsetHeight}px`; // the stage leaves the flow for a while
         const css = root.style.cssText;
         const [w, h] = [width, height];
         fixed = { width: o.width, height: o.height, scale: o.scale ?? 1 };
@@ -623,7 +790,7 @@ function define(def) {
         pending.add('size');
         try {
           relayout();
-          for (let i = 0; i < fonts.length; i++) await fonts[i];
+          await within(patience, ...fonts);
           const from = o.from ?? 0;
           const n = Math.max(1, Math.round(((o.to ?? length()) - from) * o.fps));
           for (let i = 0; i < n && !dead; i++) {
@@ -635,11 +802,17 @@ function define(def) {
           fixed = null;
           still = was;
           root.style.cssText = css;
+          el.style.minHeight = hold;
           width = w;
           height = h;
           measure();
           mark('size');
         }
+        };
+        // One at a time: two exports would fight over the same stage.
+        const job = queue.then(run);
+        queue = job.catch(() => {});
+        return job;
       },
       destroy() {
         if (dead) return;
@@ -649,18 +822,16 @@ function define(def) {
         off.forEach((fn) => fn());
         sizes.disconnect();
         seen.disconnect();
+        near.disconnect();
+        document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
-        renderer.dispose?.();
+        renderer?.dispose?.();
         root.remove();
       },
     };
     return piece;
   };
   return Object.assign(create, { def });
-}
-
-function clean(o) {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 }
 
 /* ===================================================================================== core/gl */
@@ -685,6 +856,8 @@ class GL {
   /** Render targets may hold half floats (nearly everywhere). */
   half;
   trash = [];
+
+  canvas;
 
   constructor(canvas, opts = {}) {
     this.canvas = canvas;
@@ -920,13 +1093,12 @@ const longIndex = new WeakMap();
  * asking for any time gives the same state whether you played there, jumped there or went back.
  */
 class Sim {
+  cfg;
+  input;
   state;
   step = 0;
   saved = [];
-  constructor(
-    cfg,
-    input,
-  ) {
+  constructor(cfg, input) {
     this.cfg = cfg;
     this.input = input;
     this.state = cfg.init();
@@ -1156,21 +1328,6 @@ function layoutText(source, spec) {
   return { glyphs, lines, width: outer, height: ascent + descent + (rows.length - 1) * lineH, size, ascent, descent };
 }
 
-/** The largest size at which the text fits a box, wrapping allowed. */
-function fitText(source, spec, box) {
-  let lo = 4;
-  let hi = box.max ?? Math.max(box.width, box.height) * 1.5;
-  const tryAt = (size) => layoutText(source, { ...spec, size, width: box.wrap === false ? undefined : box.width });
-  const words = (b) => b.lines.every((l) => l.w <= box.width + 0.5);
-  for (let i = 0; i < 14; i++) {
-    const mid = (lo + hi) / 2;
-    const b = tryAt(mid);
-    if (b.height <= box.height && words(b)) lo = mid;
-    else hi = mid;
-  }
-  return tryAt(lo);
-}
-
 /* ============================================================================= pieces/slitscan */
 
 /**
@@ -1179,22 +1336,24 @@ function fitText(source, spec, box) {
  * Every pixel ray-casts the same solid object, but at its own moment: t minus the delay its place on
  * the screen is given by a time map. Nothing is bent. The ribbons are what a turning object looks like
  * when the top of the picture is newer than the bottom, and they vanish by themselves once it rests.
+ * The ground belongs to the side that faces you, so it changes in bands while the block goes round.
  * There is no frame history, so any moment can be asked for in any order.
  */
 const params = {
-  front: text('過去', '正面的字', { max: 30, hint: '先出現的一面' }),
-  back: text('現在', '背面的字', { max: 30, hint: '甩過去之後留下的一面，留空時兩面相同' }),
-  font: font('900 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
-  ground: color('#1733d6', '底色', { clear: true, hint: '可設為透明' }),
-  ink: color('#f3ead9', '字色'),
-  edge: color('#ff4a1c', '側面', { hint: '字的厚度，只在轉動時露出' }),
+  front: text('過去', '正面的字', { max: 30, multiline: true, hint: '先出現的一面，可以自己換行' }),
+  back: text('現在', '背面的字', { max: 30, multiline: true, hint: '甩過去之後留下的一面，留空時兩面相同' }),
+  font: font('900 "Noto Serif TC", "Songti TC", "PMingLiU", serif'),
+  ground: color('#1f3fd1', '正面底色', { clear: true, hint: '可設為透明' }),
+  reverse: color('#ff5a2b', '背面底色', { clear: true, hint: '轉到背面時換成這個顏色；和正面相同就是單色' }),
+  ink: color('#f6eedd', '字色'),
+  edge: color('#10142b', '側面', { hint: '字的厚度，只在轉動時露出' }),
   lag: num(0.7, '時間差', { min: 0, max: 1.6, step: 0.05, unit: '秒', hint: '畫面最早與最晚處相差的時間，0 = 剛體' }),
   map: pick('fall', '時間分布', { fall: '由上而下', core: '中央向外', slant: '斜向', ring: '放射', weave: '交錯橫帶' }, { hint: '哪裡先、哪裡後' }),
   steps: num(0, '分段', { min: 0, max: 40, step: 1, unit: '段', hint: '把時間切成整段，0 = 連續' }),
   depth: num(0.34, '厚度', { min: 0, max: 0.6, step: 0.01 }),
   size: num(1, '字級', { min: 0.5, max: 1.5, unit: '×', hint: '1 = 剛好填滿畫面，超過會出血' }),
   lens: num(0.5, '透視', { min: 0, max: 1, hint: '越高越像貼近的廣角' }),
-  shutter: num(20, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0 = 關閉' }),
+  shutter: num(0, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0 = 邊緣俐落' }),
 };
 
 const maps = { fall: 0, core: 1, slant: 2, ring: 3, weave: 4 };
@@ -1205,29 +1364,29 @@ const PAST = 256; // steps of pointer history a pixel can look back on
 const TICK = 1 / 120;
 const SIDE = 1024; // longest side of the lettering's distance field
 
-function score({ lag }) {
+function score({ lag, map }) {
   const a = 1.65; // the leading row reads the front word
   const go = a + lag + 0.7; // every row has arrived and has been read
   const b = go + 2.05;
   const hold = b + lag + 1.35;
-  const out = 1;
+  const out = 1.25;
   return {
     tracks: {
       turn: {
         label: '轉身', unit: '°',
-        keys: [{ t: 0, v: -360, e: [0.5, 0.1, 0.3, 1] }, { t: 1.25, v: 14, e: curves.swing }, { t: a, v: 0, e: 'linear' }, { t: go, v: -5, e: [0.45, 0, 0.55, 1] },
-          { t: go + 0.6, v: -38, e: [0.46, 0, 0.42, 1] }, { t: go + 1.7, v: 558, e: curves.swing }, { t: b, v: 540, e: 'linear' }, { t: hold + out, v: 548 }],
+        keys: [{ t: 0, v: -360, e: [0.5, 0.1, 0.3, 1] }, { t: 1.25, v: 14, e: curves.swing }, { t: a, v: 4, e: 'linear' }, { t: go, v: -4, e: [0.45, 0, 0.55, 1] },
+          { t: go + 0.6, v: -38, e: [0.46, 0, 0.42, 1] }, { t: go + 1.7, v: 556, e: curves.swing }, { t: b, v: 544, e: 'linear' }, { t: hold, v: 536, e: [0.5, 0, 0.4, 1] }, { t: hold + 1.05, v: 720 }],
       },
-      roll: { label: '傾斜', unit: '°', keys: [{ t: 0.1, v: 22, e: curves.settle }, { t: a - 0.1, v: 0 }, { t: go + 0.1, v: 0, e: curves.swing }, { t: go + 0.66, v: -8, e: curves.swing }, { t: go + 1.2, v: 12, e: curves.swing }, { t: b, v: 0 }] },
+      roll: { label: '傾斜', unit: '°', keys: [{ t: 0.1, v: 22, e: curves.settle }, { t: a - 0.1, v: 0 }, { t: go + 0.1, v: 0, e: curves.swing }, { t: go + 0.66, v: -8, e: curves.swing }, { t: go + 1.2, v: 12, e: curves.swing }, { t: b, v: 0 }, { t: hold, v: 0, e: curves.swing }, { t: hold + 0.6, v: -7, e: curves.swing }, { t: hold + out, v: 0 }] },
       nod: { label: '俯仰', unit: '°', keys: [{ t: go, v: 0, e: curves.swing }, { t: go + 0.6, v: 12, e: curves.swing }, { t: go + 1.2, v: -16, e: curves.settle }, { t: b, v: 0 }] },
       scale: { label: '大小', unit: '×', keys: [{ t: 0, v: 1.3, e: curves.settle }, { t: a, v: 1 }, { t: go + 0.1, v: 1, e: curves.swing }, { t: go + 0.65, v: 0.92, e: curves.swing }, { t: go + 1.2, v: 1.5, e: curves.swing }, { t: b, v: 0.985, e: 'linear' }, { t: hold, v: 1.01 }] },
       lift: { label: '升降', keys: [{ t: 0.1, v: -0.9, e: [0.4, 0, 0.35, 1] }, { t: 1.15, v: 0.1, e: curves.swing }, { t: a, v: 0 }, { t: go, v: 0, e: curves.swing }, { t: go + 0.7, v: -0.3, e: [0.5, 0, 0.5, 1] }, { t: go + 1.65, v: 0.34, e: [0.5, 0, 0.4, 1] }, { t: b, v: 0 }] },
       slide: { label: '橫移', keys: [{ t: go + 0.1, v: 0, e: curves.swing }, { t: go + 0.66, v: -0.06, e: curves.swing }, { t: go + 1.2, v: 0.1, e: curves.swing }, { t: b, v: 0 }] },
-      dive: { label: '鑽進筆畫', keys: [{ t: 0, v: 1, e: [0.3, 0, 0.2, 1] }, { t: 1.1, v: 0 }, { t: hold, v: 0, e: [0.72, 0, 0.6, 1] }, { t: hold + out, v: 1 }] },
+      dive: { label: '鑽進筆畫', keys: [{ t: 0, v: 0.91, e: [0.12, 0.3, 0.2, 1] }, { t: 1.1, v: 0 }, { t: hold + 0.3, v: 0, e: [0.62, 0, 0.8, 0.72] }, { t: hold + out, v: 1 }] },
     },
-    marks: [{ t: a, label: '正面' }, { t: a + lag, label: '末列到位' }, { t: go + 1.05, label: '甩動' }, { t: b, label: '背面' }, { t: b + lag, label: '末列到位' }],
+    marks: [{ t: a, label: '正面' }, { t: a + lag, label: '末列到位' }, { t: go + 1.05, label: '甩動' }, { t: b, label: '背面' }, { t: b + lag, label: '末列到位' }, { t: hold + 0.5, label: '翻回正面' }],
     hold,
-    end: hold + out + lag,
+    end: hold + out - 0.04 + lag * (map === 'core' ? 0.62 : 1), // that map never uses the whole delay
   };
 }
 
@@ -1241,7 +1400,7 @@ uniform sampler2D past;     // yaw and nod added by the pointer, newest first
 uniform vec2 res, extent;
 uniform float now, rate, newest, live, lag, steps, open, thick, cam, size, samples, settle;
 uniform int map, steady;   // steady: march steps
-uniform vec4 ground, ink, edge;
+uniform vec4 ground, reverse, ink, edge;
 uniform vec3 aimA, aimB;    // the roomiest spot in each word's strokes, and how far to zoom to fill the frame with it
 ${glslKit}
 const float RAD = 0.017453292;
@@ -1284,23 +1443,25 @@ vec4 look(vec2 p, float t) {
   p = (p - vec2(b.x * res.x / res.y, b.y) * (1.0 - clamp(b.z, 0.0, 1.0))) / (a.w * size);
   // Diving scales the picture about a spot that lies inside a stroke, wherever that spot is right now.
   vec3 aim = mix(aimB, aimA, smoothstep(-0.35, 0.35, cy));
-  vec3 spot = R * vec3(aim.xy, thick * clamp(cy * 4.0, -1.0, 1.0));
+  float deep = max(thick * (1.0 - smoothstep(0.1, 0.8, b.z)), 0.002); // no side wall may stand in the way at the end
+  vec3 spot = R * vec3(aim.xy, deep * clamp(cy * 4.0, -1.0, 1.0));
   float zoom = exp(-b.z * aim.z);
-  p = p * zoom + spot.xy * (cam - thick) / (cam - spot.z) * (1.0 - zoom);
+  p = p * zoom + spot.xy * (cam - deep) / (cam - spot.z) * (1.0 - zoom);
   float px = 2.0 / res.y / (a.w * size) * zoom;
 
-  vec3 ro = vec3(0, 0, cam) * R, rd = vec3(p, thick - cam) * R;
+  vec3 ro = vec3(0, 0, cam) * R, rd = vec3(p, deep - cam) * R;
+  vec4 field = ro.z >= 0.0 ? ground : reverse;
   rd += vec3(1e-6);
-  vec3 box = vec3(extent, thick), k = 1.0 / rd, m = -ro * k, w = abs(k) * box;
+  vec3 box = vec3(extent, deep), k = 1.0 / rd, m = -ro * k, w = abs(k) * box;
   vec3 e0 = m - w, e1 = m + w;
   float t0 = max(max(e0.x, e0.y), e0.z), t1 = min(min(e1.x, e1.y), e1.z);
-  if (t0 >= t1) return ground;
+  if (t0 >= t1) return field;
   vec3 q = ro + rd * t0;
   float side = q.z >= 0.0 ? 1.0 : -1.0;
   // A sheet of ground colour lies between the two words, so neither shows through the other.
   // It has no edge, or slivers of the far word would peek out beside the near one.
   if (m.z > t0) t1 = min(t1, m.z);
-  else if (m.z > 0.0) return ground;
+  else if (m.z > 0.0) return field;
 
   float d = word(q.xy, side), seen = 0.0;
   if (e0.z >= t0) seen = clamp(0.5 - d / px, 0.0, 1.0);
@@ -1316,7 +1477,7 @@ vec4 look(vec2 p, float t) {
     before = d;
   }
   float wall = hit ? 1.0 : clamp(0.5 - near, 0.0, 1.0);
-  return mix(mix(ground, edge, wall), ink, seen);
+  return mix(mix(field, edge, wall), ink, seen);
 }
 
 void main() {
@@ -1325,9 +1486,9 @@ void main() {
   for (float i = 0.0; i < samples; i++) {
     // Flat ink: once the first few looks agree, the pixel is settled.
     if (i == settle && all(lessThan(hi - lo, vec4(0.002)))) break;
-    vec2 j = samples > 1.0 ? fract(vec2(0.7548777, 0.5698403) * (i + 0.5)) - 0.5 : vec2(0);
+    vec2 j = samples > 1.0 ? fract(vec2(0.7548777, 0.6180340) * i + vec2(0.3, 0.15)) - 0.5 : vec2(0); // the first three already span the pixel
     vec2 p = ((gl_FragCoord.xy + j) * 2.0 - res) / res.y;
-    float when = samples > 1.0 ? fract(seed + i * 0.6180340) - 0.5 : 0.0;
+    float when = samples > 1.0 && steps < 0.5 ? fract(seed + i * 0.6180340) - 0.5 : 0.0;
     vec4 c = look(p, now + when * open - lateness(p) * lag);
     lo = min(lo, c); hi = max(hi, c); sum += c; n++;
   }
@@ -1335,32 +1496,107 @@ void main() {
   o = vec4((toSrgb(sum.rgb / max(sum.a, 1e-4)) + dither(gl_FragCoord.xy)) * sum.a, sum.a);
 }`;
 
-/** Set a word as large as the stage allows, then centre it on its ink rather than on its metrics. */
+const slitMark = /[、。，．・：；？！）〕］｝〉》」』】〙〞…—～々!),.:;?\]}%‰℃]/;
+const slitOpen = /[（〔［｛〈《「『【〘〝([{$£¥#]/;
+/** What it costs to start a new line before character i. */
+function slitCut(chars, i) {
+  const [a, b] = [chars[i - 1], chars[i]];
+  if (slitMark.test(b) || slitOpen.test(a)) return 50;
+  if (/\s/.test(a) || /\s/.test(b) || isCjk(a) || isCjk(b)) return 0;
+  return /[aeiouy]/i.test(a) && !/[aeiouy]/i.test(b) ? 0.7 : 1; // inside a Latin word, after a vowel if there is one
+}
+
+/** Break one paragraph into exactly n lines of nearly equal width. */
+function slitBreak(source, n, spec) {
+  const chars = graphemes(source);
+  if (n > chars.length) return null;
+  const pen = measurer(spec, 100);
+  const run = [0];
+  for (const c of chars) run.push(run[run.length - 1] + pen.measureText(c).width);
+  const want = run[chars.length] / n;
+  // best[k][i]: the cheapest way to set the first i characters in k lines
+  const best = Array.from({ length: n + 1 }, () => new Array(chars.length + 1).fill(Infinity));
+  const from = best.map((row) => row.map(() => 0));
+  best[0][0] = 0;
+  for (let k = 1; k <= n; k++) {
+    for (let i = k; i <= chars.length; i++) {
+      for (let j = k - 1; j < i; j++) {
+        if (best[k - 1][j] === Infinity) continue;
+        const cost = best[k - 1][j] + ((run[i] - run[j]) / want - 1) ** 2 + (j ? slitCut(chars, j) * 0.6 : 0);
+        if (cost < best[k][i]) { best[k][i] = cost; from[k][i] = j; }
+      }
+    }
+  }
+  const lines = [];
+  let torn = false;
+  for (let k = n, i = chars.length; k > 0; i = from[k--][i]) {
+    lines.unshift(chars.slice(from[k][i], i).join('').trim());
+    if (from[k][i] && slitCut(chars, from[k][i]) > 0) torn = true;
+  }
+  return lines.every(Boolean) ? { lines, torn } : null;
+}
+
+/** Set a word as large as the stage allows, on as many lines as that takes, every line centred on its ink. */
 function typeset(source, spec, aspect) {
   const U = 200;
-  const block = fitText(source, { font: spec, leading: 1.02, tracking: -0.02, align: 'center' }, { width: aspect * U, height: U, max: U * 1.4 });
+  const paragraphs = source.split('\n').map((l) => l.trim()).filter(Boolean);
   const pen = document.createElement('canvas').getContext('2d');
-  pen.font = fontAt(spec, block.size);
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const g of block.glyphs) {
-    const m = pen.measureText(g.ch);
-    x0 = Math.min(x0, g.x - m.actualBoundingBoxLeft);
-    x1 = Math.max(x1, g.x + m.actualBoundingBoxRight);
-    y0 = Math.min(y0, g.y - m.actualBoundingBoxAscent);
-    y1 = Math.max(y1, g.y + m.actualBoundingBoxDescent);
-  }
-  if (!(x1 > x0 && y1 > y0)) return { x: 0.1, y: 0.1, draw: () => {} };
+  pen.font = fontAt(spec, U);
   const fill = 0.94;
-  const k = Math.min((2 * aspect * fill) / (x1 - x0), (2 * fill) / (y1 - y0)); // stage units per layout px
-  return {
-    x: ((x1 - x0) / 2) * k,
-    y: ((y1 - y0) / 2) * k,
-    draw(ctx, ppu) {
-      const f = k * ppu;
-      ctx.font = fontAt(spec, block.size * f);
-      for (const g of block.glyphs) ctx.fillText(g.ch, ctx.canvas.width / 2 + (g.x - (x0 + x1) / 2) * f, ctx.canvas.height / 2 + (g.y - (y0 + y1) / 2) * f);
-    },
-  };
+  let won = { x: 0.1, y: 0.1, draw: () => {} };
+  let top = 0;
+  for (let n = 1; n <= 8; n++) {
+    const parts = paragraphs.map((l) => slitBreak(l, n, spec));
+    if (!parts.length || parts.some((q) => !q)) break;
+    const lines = parts.flatMap((q) => q.lines);
+    const placed = [];
+    let y = 0, wide = 0, high = 0, low = 0;
+    lines.forEach((line, row) => {
+      const { glyphs } = layoutText(line, { font: spec, size: U, tracking: -0.02 });
+      // Two full-width marks in a row would leave a hole: close them up by half a square.
+      for (let i = 1, shut = 0; i < glyphs.length; i++) {
+        if (glyphs[i].cjk && glyphs[i - 1].cjk && slitMark.test(glyphs[i].ch) && slitMark.test(glyphs[i - 1].ch)) shut += U / 2;
+        glyphs[i].x -= shut;
+      }
+      const ink = glyphs.map((q) => {
+        const m = pen.measureText(q.ch);
+        return [q.x - m.actualBoundingBoxLeft, q.x + m.actualBoundingBoxRight, m.actualBoundingBoxAscent, m.actualBoundingBoxDescent];
+      });
+      if (!ink.length) return;
+      const up = Math.max(...ink.map((q) => q[2]));
+      const down = Math.max(...ink.map((q) => q[3]));
+      // Chinese sits in a square whatever the character; Latin lines close up on their own ink.
+      const square = glyphs.some((q) => q.cjk);
+      if (row) y += square ? U * 0.86 : up;
+      else high = -up;
+      // Marks at either end hang out half way, so the words look centred.
+      let i = 0, j = ink.length - 1;
+      while (j > 0 && slitMark.test(glyphs[j].ch)) j--;
+      while (i < j && slitOpen.test(glyphs[i].ch)) i++;
+      const middle = (ink[i][0] + ink[j][1] + ink[0][0] + ink[ink.length - 1][1]) / 4;
+      for (const q of glyphs) placed.push({ ch: q.ch, x: q.x - middle, y });
+      wide = Math.max(wide, ink[ink.length - 1][1] - middle, middle - ink[0][0]);
+      low = y + down;
+      y += square ? U * 0.14 : down + U * 0.1;
+    });
+    if (!(wide > 0 && low > high)) break;
+    const k = Math.min((aspect * fill) / wide, (2 * fill) / (low - high)); // stage units per layout px
+    const long = Math.max(...lines.map((l) => graphemes(l).length));
+    const lone = long > 2 && lines.some((l) => graphemes(l).length === 1);
+    const worth = k * (parts.some((q) => q.torn) ? 0.66 : 1) * (lone ? 0.75 : 1);
+    if (worth <= top) continue;
+    top = worth;
+    won = {
+      x: wide * k,
+      y: ((low - high) / 2) * k,
+      draw(ctx, ppu) {
+        const f = k * ppu;
+        ctx.font = fontAt(spec, U * f);
+        for (const q of placed) ctx.fillText(q.ch, ctx.canvas.width / 2 + q.x * f, ctx.canvas.height / 2 + (q.y - (high + low) / 2) * f);
+      },
+    };
+  }
+  return won;
 }
 
 /** Both words as one two-channel distance field, plus the spot in each where a stroke is widest. */
@@ -1393,7 +1629,7 @@ function engrave(o, aspect) {
       const worth = -u * (1 - 0.35 * (Math.hypot(x, y) / reach)); // wide, and not too far out
       if (worth > best) { best = worth; spot = [x, y]; room = -u; }
     }
-    return [c ? -spot[0] : spot[0], spot[1], Math.log((reach * 1.3) / room)];
+    return [c ? -spot[0] : spot[0], spot[1], Math.log(((reach / Math.min(o.size, 1) + Math.hypot(spot[0], spot[1])) * 1.45) / room)]; // far enough in that nothing but this stroke is left, wherever it sits
   });
   return { data, width, height, extent, aims };
 }
@@ -1492,8 +1728,8 @@ function mount(host) {
       program.use({
         words, strip, past, res: [g.canvas.width, g.canvas.height], extent,
         now: t, rate, newest: newest + t - clock, live: live ? 1 : 0, lag: o.lag, steps: o.steps, open, map: maps[o.map],
-        thick: Math.max(o.depth / 2, 0.002), cam: Math.max(1.4, extent[0]) * (5.6 - 4 * o.lens), size: o.size, samples: still ? 24 : quality > 0.8 ? 7 : quality > 0.5 ? 5 : 4, settle: still ? 8 : 3, steady: still ? 64 : 28,
-        ground: linear(o.ground), ink: linear(o.ink), edge: linear(o.edge), aimA: aims[0], aimB: aims[1],
+        thick: Math.max(o.depth / 2, 0.002), cam: Math.max(1.4, extent[0]) * (5.6 - 4 * o.lens), size: o.size, samples: still ? 24 : quality > 0.8 ? 7 : quality > 0.5 ? 5 : 4, settle: still ? 8 : 3, steady: still ? 64 : 24,
+        ground: linear(o.ground), reverse: linear(o.reverse), ink: linear(o.ink), edge: linear(o.edge), aimA: aims[0], aimB: aims[1],
       });
       g.draw();
     },

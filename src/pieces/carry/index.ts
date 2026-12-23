@@ -1,20 +1,23 @@
 import {
-  GL, Shutter, Sim, at, clamp, color, define, flag, font, hash, linear, mix, num, quadVert, rgba, text,
+  GL, Shutter, Sim, at, clamp, color, define, flag, font, hash, linear, mix, num, quadVert, rgba, smooth, text,
   type CommonOptions, type Host, type InputTrack, type Renderer, type Score, type Tex, type Values,
 } from '../../core';
 import { CARRY_MAX, carryFrag } from './shader';
 import { plateAspect, printFace, printNumerals, setsUpright, type NumeralTable, type Plate } from './numerals';
-import { countScore, gearTrain, homeDigit, inputAt, readCount, type Count } from './motion';
+import { carriedOn, countScore, gearTrain, homeDigit, inputAt, readCount, type Count, type CountOptions } from './motion';
 
 /**
  * Carry: a mechanical counter. Only the lowest drum is driven; every other drum moves when the one
  * below it goes from 9 to 0 and drags it along through a pinion.
+ *
+ * Holds 12 digits before the point and 13 in all; larger numbers stop at the limit with a warning.
+ * New number later: `piece.set({ to: 2500 }); piece.replay();` rolls on from the number showing.
  */
 const params = {
-  from: num(0, '起始值', { min: 0, max: 99999999, step: 1 }),
-  to: num(1000, '目標值', { min: 0, max: 99999999, step: 1, hint: '小於起始值時倒著數' }),
-  decimals: num(1, '小數位', { min: 0, max: 3, step: 1, unit: '位', hint: '小數字輪用強調色' }),
-  digits: num(4, '最少位數', { min: 1, max: 8, step: 1, unit: '位', hint: '不足的位數補 0' }),
+  from: num(0, '起始值', { min: -999999999999, max: 999999999999, step: 1, hint: '任一端是負數時，最左邊多一輪正負號' }),
+  to: num(1000, '目標值', { min: -999999999999, max: 999999999999, step: 1, hint: '小於起始值時倒著數，最多 12 位整數' }),
+  decimals: num(1, '小數位', { min: 0, max: 3, step: 1, unit: '位', hint: '小數字輪用強調色，整數加小數最多 13 輪' }),
+  digits: num(4, '最少位數', { min: 1, max: 12, step: 1, unit: '位', hint: '不足的位數補 0' }),
   group: flag(true, '千分位', { hint: '逗號漆在視窗下緣' }),
   prefix: text('', '前綴牌', { max: 6, hint: '例如 NT$' }),
   suffix: text('公里', '單位牌', { max: 6, hint: '二到四個漢字會直排' }),
@@ -24,9 +27,10 @@ const params = {
   accent: color('#b8281f', '小數輪顏色'),
   ground: color('#d3a59a', '背景', { clear: true }),
   detent: num(0.7, '頓點', { min: 0, max: 1, hint: '慢速時每一格卡住與回彈的力道' }),
+  resume: flag(true, '接著數', { hidden: true, hint: '停下後只換目標值，就從目前的數字接著數；關閉、循環或含退場時一律從起始值開始' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '字輪拖影的長度，0 = 關閉' }),
 };
-type Options = Values<typeof params> & CommonOptions;
+type Options = Values<typeof params> & CommonOptions & CountOptions;
 
 const RAD = Math.PI / 180;
 const FOV = 3.3;
@@ -45,10 +49,12 @@ interface Works {
 }
 
 /** Where things are, in drum radii. */
-interface Plan { drums: number; wide: number; gap: number; left: number; win: [number, number]; body: [number, number, number, number]; plates: Plate[]; marks: { x: number; y: number; comma: boolean }[] }
+interface Plan { drums: number; /** Unit plates sit below the window. */ low: boolean; wide: number; gap: number; left: number; win: [number, number]; body: [number, number, number, number]; plates: Plate[]; marks: { x: number; y: number; comma: boolean }[] }
 
-function draughtPlan(o: Options, c: Count, tall: boolean): Plan {
-  const drums = c.whole + c.places;
+function draughtPlan(o: Options, c: Count, portrait: boolean): Plan {
+  const { drums } = c;
+  // Portrait, or a long number: unit plates go under the window so the drums can stay large.
+  const tall = portrait || drums > 6;
   const wide = tall ? 0.46 : 0.52;
   const gap = tall ? 0.18 : 0.2;
   const span = drums * (wide + gap) - gap;
@@ -60,7 +66,6 @@ function draughtPlan(o: Options, c: Count, tall: boolean): Plan {
   let b = -win[1] - 0.52;
   const texts = [o.prefix.trim(), o.suffix.trim()];
   if (tall) {
-    // Portrait: plates move under the window so the drums can stay large.
     const used = texts.filter(Boolean);
     if (used.length) {
       const h = 0.46;
@@ -85,13 +90,13 @@ function draughtPlan(o: Options, c: Count, tall: boolean): Plan {
   const top = win[1] + 0.36;
   const left = -span / 2;
   const marks: Plan['marks'] = [];
-  for (let i = 0; i < drums - 1; i++) {
-    const rest = c.whole - 1 - i; // whole digits to the right of this gap
+  for (let i = +c.signed; i < drums - 1; i++) {
+    const rest = c.whole + +c.signed - 1 - i; // whole digits to the right of this gap
     const x = left + (i + 1) * (wide + gap) - gap / 2;
     if (rest === 0) marks.push({ x, y: -win[1] - 0.2, comma: false });
     else if (o.group && rest > 0 && rest % 3 === 0) marks.push({ x, y: -win[1] - 0.2, comma: true });
   }
-  return { drums, wide, gap, left, win, body: [(l + r) / 2, (top + b) / 2, (r - l) / 2, (top - b) / 2], plates, marks };
+  return { drums, low: tall && plates.length > 0, wide, gap, left, win, body: [(l + r) / 2, (top + b) / 2, (r - l) / 2, (top - b) / 2], plates, marks };
 }
 
 function mount(host: Host<Values<typeof params>>): Renderer {
@@ -108,35 +113,47 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const crank = document.createElement('div');
   crank.style.cssText = 'position:absolute;left:0;top:0;touch-action:none;cursor:ns-resize;';
   host.root.append(crank);
+  // `touch: 'none'` below lets a vertical pull start at once; the page still scrolls from anywhere but the drum.
+  if (host.opts.interactive && host.root.parentElement) host.root.parentElement.style.touchAction = 'pan-y';
 
   /* ---- camera ---- */
-  const view = { eye: [0, 0, 0], look: [0, 0, 0], dist: 1 };
+  const LEVER = 0.47; // the reset lever sticks out this far
+  const view = { eye: [0, 0, 0], look: [0, 0, 0] };
+  /** Distance from which a box round the origin's plane fits the frame, seen along yaw and pitch. */
+  function fit(cx: number, cy: number, hx: number, hy: number, yaw: number, pitch: number, share: number) {
+    const aspect = host.width / host.height;
+    const sy = Math.sin(yaw), qy = Math.cos(yaw), sp = Math.sin(pitch), qp = Math.cos(pitch);
+    let far = 0;
+    for (let k = 0; k < 4; k++) {
+      const x = (k & 1 ? hx : -hx) + cx - view.look[0], y = (k & 2 ? hy : -hy) + cy - view.look[1], z = FRONT - view.look[2];
+      const near = x * sy * qp + y * sp + z * qy * qp;
+      const across = Math.abs(x * qy - z * sy) / aspect, up = Math.abs(y * qp - (x * sy + z * qy) * sp);
+      far = Math.max(far, near + (Math.max(across, up) * FOV) / share);
+    }
+    return far;
+  }
   function aim(t: number) {
     const { score: s, width, height } = host;
     const p = at(s, 'pull', t);
     const push = at(s, 'push', t);
     const aspect = width / height;
     const [cx, cy, hx, hy] = plan.body;
-    // Whole instrument, lever included.
-    const x1 = cx + 0.2;
-    const wideShot = Math.max(hy * 1.3, (hx + 0.2) * (aspect < 1 ? 1.07 : 1.12) / aspect) * FOV + FRONT;
     const low = plan.left + (plan.drums - 1) * (plan.wide + plan.gap);
-    const closeShot = Math.max(0.74, 0.6 / aspect) * FOV + 0.9;
-    // Just the window: for the moment before the last carry.
-    const tightShot = Math.min(wideShot * 0.82, Math.max(1.14, (plan.win[0] + 0.17) / aspect) * FOV + FRONT);
     const k = clamp(p, 0, 1);
     const over = p - k;
-    // Distances interpolate as ratios, so the pull-back feels even.
-    const dist = closeShot * (wideShot / closeShot) ** k * (tightShot / wideShot) ** (push * k) * (1 - over * 0.8);
     const swing = k * k * (3 - 2 * k);
-    const yaw = mix(0.5, 0.035, swing) - over * 3 - push * k * 0.16;
+    const yaw = mix(0.5, 0.035, swing) - over * 3 - push * k * 0.16 + at(s, 'orbit', t) * RAD;
     const pitch = mix(0.2, 0.075, swing);
-    const lx = mix(low - (plan.drums > 1 ? plan.gap * 0.5 : -plan.wide / 2) + 0.02, x1, k ** 1.6);
-    view.dist = dist;
+    const lx = mix(low - (plan.drums > 1 ? plan.gap * 0.5 : -plan.wide / 2) + 0.02, cx + LEVER / 2, k ** 1.6);
     view.look[0] = mix(lx, 0, push * k);
-    view.look[1] = mix(mix(-0.2, cy, k), -0.06, push * k);
+    view.look[1] = mix(mix(-0.2, cy, k), aspect > 1 && plan.low ? 0.22 : -0.06, push * k); // plates below stay out of a landscape close-up
     view.look[2] = mix(0.8, 0.4, k);
-    const z = dist - view.look[2];
+    const closeShot = Math.max(0.74, 0.6 / aspect) * FOV + 0.9 - 0.8;
+    // Whole instrument, lever included; and just the window, for the moment before the last carry.
+    const wideShot = fit(cx + LEVER / 2, cy, hx + LEVER / 2, hy, yaw, pitch, aspect < 1 ? 0.94 : 0.92);
+    const tightShot = Math.min(wideShot * 0.86, fit(0, 0, plan.win[0] + 0.12, plan.win[1] + 0.2, yaw, pitch, 0.97));
+    // Distances interpolate as ratios, so the pull-back feels even.
+    const z = closeShot * (wideShot / closeShot) ** k * (tightShot / wideShot) ** (push * k) * (1 - over * 0.8);
     view.eye[0] = view.look[0] + Math.sin(yaw) * Math.cos(pitch) * z;
     view.eye[1] = view.look[1] + Math.sin(pitch) * z;
     view.eye[2] = view.look[2] + Math.cos(yaw) * Math.cos(pitch) * z;
@@ -175,7 +192,12 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   function gearsAt(t: number, taken: number, hand: number, out: Float64Array) {
     const s = host.score;
     const n = plan.drums;
-    gearTrain(inputAt(s, count, Math.min(t, taken), host.opts.detent) + hand, n, out);
+    const p = inputAt(s, count, Math.min(t, taken), host.opts.detent) + hand;
+    if (count.signed) {
+      // Below zero the digits count up again, and the first step over the line turns the sign drum by one face.
+      gearTrain(Math.abs(p), n - 1, out);
+      out[n - 1] = smooth(0, 0.7, -p);
+    } else gearTrain(p, n, out);
     for (let k = 0; k < n; k++) {
       const z = at(s, 'zero', t, n - 1 - k);
       if (z === 0) continue;
@@ -249,19 +271,31 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const gears = new Float32Array(CARRY_MAX * 4);
   const u: Record<string, any> = {
     res: [0, 0], jitter: [0, 0], strip: [0, 0], win: [0, 0], key: [0, 0, 1], keyTint: [1.16, 1.08, 0.97], fov: FOV,
-    drums, gears, plates: new Float32Array(8), screws: [0, 0, 0, 0], lever: [1, 0, 0], recoil: [0, 0], eye: view.eye, look: view.look,
+    drums, gears, plates: new Float32Array(8), screws: [0, 0, 0, 0], lever: [1, 0, 0], recoil: [0, 0], eye: [0, 0, 0], look: [0, 0, 0], eyeGo: [0, 0, 0], lookGo: [0, 0, 0],
   };
+  /** The number on show once the count has come to rest, in steps of the lowest drum; null while it runs. */
+  let showing: number | null = null;
+  let seen = 0; // time of the frame on screen
   const rgb = (css: string) => linear(css).slice(0, 3);
   const luma = (css: string) => { const [r, gr, b] = linear(css); return r * 0.2126 + gr * 0.7152 + b * 0.0722; };
 
   return {
     layout(changed) {
-      const o = host.opts;
+      const o = host.opts as Options;
+      // A new target while the last number stands there: go on from that number. The note travels with the options,
+      // so the score, which is written from the options alone, knows about it too.
+      if (changed.has('from') || !o.resume || o.loop || o.exit) o[carriedOn] = undefined; // a loop needs its opening shot
+      else if (changed.has('to') && changed.size === 1 && showing !== null) o[carriedOn] = Math.round(showing) / count.scale;
+      showing = null;
       const all = changed.has('*');
       const has = (...k: string[]) => all || k.some((x) => changed.has(x));
       host.needFont(o.font, `0123456789${o.prefix}${o.suffix}`);
       const wideBefore = plan?.wide;
-      count = readCount(o, CARRY_MAX);
+      count = readCount(o);
+      if (count.cut && has('from', 'to', 'decimals')) {
+        const say = (v: number) => (v / count.scale).toFixed(count.places);
+        console.warn(`overshoot: carry has room for 12 digits before the point and 13 in all, so it counts from ${say(count.from)} to ${say(count.to)}`);
+      }
       if (has('size', 'font', 'from', 'to', 'decimals', 'digits', 'group', 'prefix', 'suffix')) {
         plan = draughtPlan(o, count, host.height > host.width * 1.15);
         const [cx, cy, hx, hy] = plan.body;
@@ -300,8 +334,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         const sway = st.sway[k] + st.rate[k] * rest;
         const a = open[k] + sway - st.rate[k] * half + seat;
         const b = shut[k] + sway + st.rate[k] * half + seat;
-        const lo = Math.min(a, b);
-        drums.set([((lo / 10) % 1 + 1) % 1, Math.abs(b - a) / 10, (hash(o.seed, k, 8) - 0.5) * 0.02, k < count.places ? 1 : 0], i * 4);
+        const lo = Math.min(a, b); // beyond nine turns within one exposure it is an even grey anyway
+        drums.set([((lo / 10) % 1 + 1) % 1, Math.min(9, Math.abs(b - a) / 10), (hash(o.seed, k, 8) - 0.5) * 0.02, k < count.places ? 1 : count.signed && !i ? 2 : 0], i * 4);
       }
       const turn = (k: number) => { const m = (open[k] + shut[k]) / 2 + st.sway[k]; return (m - Math.floor(m / 10) * 10) * 36 * RAD; };
       const blur = (k: number, teeth: number) => { const x = Math.abs(shut[k] - open[k]) * 36 * RAD * teeth * 0.5; return x < 1e-3 ? 1 : Math.max(0, Math.sin(Math.min(x, Math.PI)) / x); };
@@ -317,7 +351,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       u.lever = [Math.cos(angle), Math.sin(angle), 0.13 * clamp(lever)];
       u.recoil = [st.drop + st.dropV * rest, st.tilt + st.tiltV * rest];
       u.table = table; u.face = face; u.strip = [sums!.width, sums!.height]; u.mean = sums!.mean;
-      u.count = n; u.wide = plan.wide; u.gap = plan.gap; u.left = plan.left; u.win = plan.win;
+      u.count = n; u.first = +count.signed; u.wide = plan.wide; u.gap = plan.gap; u.left = plan.left; u.win = plan.win;
       const inkOn = (css: string) => (luma(css) > 0.22 ? [0.012, 0.01, 0.009] : luma(o.drum) > 0.22 ? rgb(o.drum) : [0.86, 0.8, 0.68]);
       const clear = rgba(o.ground)[3] < 0.01;
       u.shellTint = rgb(o.shell); u.drumTint = rgb(o.drum); u.inkTint = inkOn(o.drum); u.accentTint = rgb(o.accent); u.accentInk = inkOn(o.accent);
@@ -325,21 +359,47 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       u.markTint = Math.abs(luma(o.shell) - luma(o.drum)) > 0.18 ? rgb(o.drum) : inkOn(o.drum);
       u.groundTint = clear ? [0.45, 0.42, 0.4] : rgb(o.ground); u.opaque = clear ? 0 : 1;
       u.res[0] = g.canvas.width; u.res[1] = g.canvas.height;
-      const samples = still ? 8 : quality > 0.8 ? 2 : 1;
+      // Numerals are already blurred exactly; these passes smooth edges and blur the camera move.
+      const open24 = o.shutter / 360 / 24;
+      const a = aim(Math.max(0, t - open24 / 2)), ax = a.eye[0], ay = a.eye[1], az = a.eye[2];
+      const z = aim(t + open24 / 2);
+      const travel = (Math.hypot(z.eye[0] - ax, z.eye[1] - ay, z.eye[2] - az) / z.eye[2]) * g.canvas.width; // in px, roughly
+      const samples = still ? clamp(Math.ceil(travel / 5), 8, 24) : quality > 0.8 ? 2 : 1;
       let pass = 0;
       film.expose(t, Math.max(o.shutter, 1e-6), samples, (tm) => {
-        // Numerals are already blurred exactly; these passes smooth edges and blur the camera move.
         pass++;
+        // Few exposures while playing: spread each over less than its share, or bright brass turns to sand.
+        const half = samples > 1 ? (open24 / samples / 2) * (still ? 1 : 0.35) : 0;
         u.jitter[0] = samples > 1 ? ((pass * 0.754877) % 1) - 0.5 : 0;
         u.jitter[1] = samples > 1 ? ((pass * 0.56984) % 1) - 0.5 : 0;
-        aim(Math.max(0, tm));
+        u.shift = (pass * 0.618034) % 1;
+        aim(Math.max(0, tm - half));
+        for (let k = 0; k < 3; k++) { u.eye[k] = view.eye[k]; u.look[k] = view.look[k]; }
+        aim(Math.max(0, tm + half));
+        for (let k = 0; k < 3; k++) {
+          u.eyeGo[k] = view.eye[k] - u.eye[k]; u.lookGo[k] = view.look[k] - u.look[k];
+          u.eye[k] += u.eyeGo[k] / 2; u.look[k] += u.lookGo[k] / 2;
+        }
         program.use(u);
         g.draw();
       });
+      seen = t;
+      const p = inputAt(s, count, Math.min(t, st.taken), o.detent) + st.hand;
+      const landed = t >= s.tracks.count.keys[s.tracks.count.keys.length - 1].t || st.taken < 1e9;
+      // Only a number it was seen to roll to counts: after three quick set() calls it still goes on from the last of those.
+      if (!landed || t > s.hold) showing = null;
+      else if (!still) showing = p;
       const b = locate(t);
       crank.style.transform = `translate(${b[0] * host.width}px, ${b[1] * host.height}px)`;
       crank.style.width = `${(b[2] - b[0]) * host.width}px`;
       crank.style.height = `${(b[3] - b[1]) * host.height}px`;
+      crank.style.display = o.interactive ? 'block' : 'none';
+    },
+    // Only the lowest drum has a crank, and only while the camera is not on its way out.
+    grab(x, y) {
+      if (seen > host.score.hold) return false;
+      const b = locate(seen);
+      return x > b[0] && x < b[2] && y > b[1] && y < b[3];
     },
     dispose: () => g.dispose(),
   };
@@ -348,14 +408,15 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 export const carry = define({
   id: 'carry',
   params,
-  score: (o, units): Score => countScore(readCount(o, CARRY_MAX), units),
+  score: (o): Score => countScore(readCount(o)),
   mount,
-  poster: 0.86,
+  poster: 0.88,
   ratio: 0.625,
   interactive: 'press',
+  touch: 'none',
   settle: 3.4,
   say(o) {
-    const c = readCount(o, CARRY_MAX);
+    const c = readCount(o);
     const v = (c.to / c.scale).toLocaleString('en-US', { minimumFractionDigits: c.places, maximumFractionDigits: c.places, useGrouping: o.group });
     return `${o.prefix}${v}${o.suffix}`;
   },

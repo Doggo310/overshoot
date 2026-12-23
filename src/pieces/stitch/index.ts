@@ -1,9 +1,9 @@
 import {
-  GL, Shutter, Sim, at, clamp, color, colors, curves, define, font, linear, mix, noise1, num, pick, quadVert, smooth, stream, text,
+  GL, Shutter, Sim, at, clamp, color, colors, curves, define, font, hash, linear, mix, noise1, num, pick, quadVert, smooth, stream, text,
   type CommonOptions, type Host, type InputTrack, type Mesh, type Renderer, type Score, type Tex, type Values,
 } from '../../core';
 import { planStitches, type StitchPlan } from './plan';
-import { stitchFrag, stitchHoleFrag, stitchHoleVert, stitchLens, stitchRibbonFrag, stitchRibbonVert, stitchShade, stitchVert } from './shaders';
+import { stitchFrag, stitchHoleFrag, stitchHoleVert, stitchLens, stitchSoft, stitchRibbonFrag, stitchRibbonVert, stitchShade, stitchVert } from './shaders';
 
 /**
  * Stitch: a word embroidered on felt by one thread, then unravelled by pulling that thread.
@@ -17,7 +17,7 @@ const params = {
   cloth: color('#1f4a38', '羊毛氈顏色', { clear: true, hint: '設為透明時只留下繡線、影子和針孔' }),
   yarn: color('#f4e4c1', '主線顏色'),
   accents: colors(['#ec6a4c', '#e2a52e'], '配色線'),
-  accentOn: pick('outline', '配色線用在', { outline: '外框', glyphs: '逐字換色', dip: '整條線漸層' }),
+  accentOn: pick('outline', '配色線用在', { outline: '外框', glyphs: '逐字換色', dip: '由上往下染' }),
   thread: num(9.5, '線粗', { min: 7, max: 24, step: 0.5, unit: '‰', hint: '相對於字高；越細針數越多' }),
   longest: num(22, '最長針', { min: 4, max: 30, step: 1, unit: '線寬', hint: '筆畫比這更寬時，改用磚形接針' }),
   outline: num(0.085, '外框距離', { min: 0, max: 0.2, step: 0.005, unit: 'em', hint: '0 = 不要外框' }),
@@ -29,22 +29,24 @@ const params = {
 };
 type Options = Values<typeof params> & CommonOptions;
 
-function score(_: Options, n: number): Score {
-  const slow = Math.min(18, n * 0.3);
-  const last = Math.max(slow, n - 4);
+/** `n` counts the stitches of the letters; the outline has a track of its own. */
+function score(o: Options, n: number): Score {
+  const slow = Math.min(18, n * 0.3), rim = o.outline > 0;
   return {
     tracks: {
-      feed: { label: '車縫', unit: '針', keys: [{ t: 0, v: -1, e: curves.settle }, { t: 0.42, v: 0, e: [0.5, 0.12, 0.8, 0.5] }, { t: 1.65, v: slow, e: [0.62, 0.004, 0.4, 1] }, { t: 3.65, v: last, e: [0.2, 0.55, 0.6, 0.85] }, { t: 4.35, v: n, e: [0.4, 0, 0.7, 0.4] }, { t: 4.95, v: n + 1 }] },
-      zoom: { label: '鏡頭拉遠', keys: [{ t: 0, v: 0, e: 'linear' }, { t: 1.5, v: 0.07, e: [0.54, 0.03, 0.16, 1] }, { t: 3.85, v: 1, e: 'linear' }, { t: 6.95, v: 1.04, e: curves.swing }, { t: 8.3, v: 0 }] },
-      tilt: { label: '鏡頭傾角', unit: '°', keys: [{ t: 0, v: 47, e: 'linear' }, { t: 1.5, v: 41, e: [0.6, 0, 0.2, 1] }, { t: 4, v: 13, e: 'linear' }, { t: 6.95, v: 8, e: curves.swing }, { t: 8.3, v: 47 }] },
-      sun: { label: '燈的方位', unit: '°', keys: [{ t: 0, v: 128, e: 'linear' }, { t: 3.4, v: 146, e: [0.3, 0, 0.6, 1] }, { t: 6.4, v: 98, e: curves.swing }, { t: 8.3, v: 128 }] },
-      tug: { label: '拉線頭', unit: '×', keys: [{ t: 5.75, v: 0, e: [0.5, 0, 0.2, 1] }, { t: 6.25, v: 1, e: 'linear' }, { t: 7.4, v: 1, e: [0.5, 0, 0.8, 0.5] }, { t: 7.95, v: 3 }] },
-      pull: { label: '拆線', keys: [{ t: 6.12, v: 0, e: [0.62, 0, 0.62, 0.86] }, { t: 7.5, v: 1 }] },
-      heal: { label: '針孔復原', keys: [{ t: 7.4, v: 0, e: [0.4, 0, 0.5, 1] }, { t: 8.25, v: 1 }] },
+      feed: { label: '繡字', unit: '針', keys: [{ t: 0, v: -1, e: curves.settle }, { t: 0.42, v: 0, e: [0.5, 0.12, 0.8, 0.5] }, { t: 1.6, v: slow, e: [0.55, 0.02, 0.75, 0.6] }, { t: 2.15, v: slow + (n - slow) * 0.09, e: [0.3, 0.25, 0.6, 0.9] }, { t: 3.6, v: n }] },
+      rim: { label: '外框', keys: [{ t: 3.6, v: 0, e: rim ? [0.35, 0, 0.45, 1] : 'linear' }, { t: rim ? 4.6 : 3.62, v: 1, e: [0.4, 0, 0.7, 0.4] }, { t: rim ? 5.2 : 4.22, v: 2 }] },
+      zoom: { label: '鏡頭拉遠', keys: [{ t: 0, v: 0, e: 'linear' }, { t: 1.6, v: 0.07, e: [0.46, 0.06, 0.3, 1] }, { t: 3.75, v: 1, e: 'linear' }, { t: 7.45, v: 1.03, e: curves.swing }, { t: 8.8, v: 0 }] },
+      tilt: { label: '鏡頭傾角', unit: '°', keys: [{ t: 0, v: 47, e: 'linear' }, { t: 1.6, v: 41, e: [0.6, 0, 0.2, 1] }, { t: 4.1, v: 13, e: 'linear' }, { t: 7.45, v: 8, e: curves.swing }, { t: 8.8, v: 47 }] },
+      sun: { label: '燈的方位', unit: '°', keys: [{ t: 0, v: 128, e: 'linear' }, { t: 3.6, v: 146, e: [0.3, 0, 0.6, 1] }, { t: 6.6, v: 98, e: curves.swing }, { t: 8.8, v: 128 }] },
+      sweep: { label: '掃光', keys: [{ t: 4.45, v: 0, e: [0.4, 0.1, 0.5, 0.95] }, { t: 5.9, v: 1 }] },
+      tug: { label: '拉線頭', unit: '×', keys: [{ t: 6.1, v: 0, e: [0.5, 0, 0.2, 1] }, { t: 6.6, v: 1, e: 'linear' }, { t: 7.85, v: 1, e: [0.5, 0, 0.8, 0.5] }, { t: 8.5, v: 3 }] },
+      pull: { label: '拆線', keys: [{ t: 6.45, v: 0, e: [0.6, 0, 0.7, 0.8] }, { t: 7.95, v: 1 }] },
+      heal: { label: '針孔復原', keys: [{ t: 7.85, v: 0, e: [0.4, 0, 0.5, 1] }, { t: 8.75, v: 1 }] },
     },
-    marks: [{ t: 0.42, label: '第一針' }, { t: 2.5, label: '全速' }, { t: 4.35, label: '收針' }, { t: 4.74, label: '剪線' }, { t: 6.12, label: '拆線' }, { t: 7.5, label: '線頭離開' }],
-    hold: 5.75,
-    end: 8.3,
+    marks: [{ t: 0.42, label: '第一針' }, { t: 2.15, label: '全速' }, { t: 3.6, label: '字繡完' }, { t: rim ? 4.6 : 3.62, label: '收針' }, { t: 6.45, label: '拆線' }, { t: 7.95, label: '線頭離開' }],
+    hold: 6.1,
+    end: 8.8,
   };
 }
 
@@ -53,6 +55,7 @@ const CUT = 0.38; // the thread is cut this far into the needle's way out
 const NODES = 52; // points along any loose thread
 const LOW = 26; // of the working thread's points, this many lie between cloth and needle eye
 const FINER = 3; // drawn points per simulated one
+const SHAFT = 12; // points along the needle
 const COPIES = 8; // most moments of needle and thread drawn into one frame
 const BRUSH = [44, 28] as const;
 
@@ -60,72 +63,15 @@ interface Tail { live: boolean; loose: boolean; tugged: boolean; rest: number; h
 interface Hand { x: number; y: number; vx: number; vy: number; on: number; lean: Float32Array }
 type Point = [number, number, number];
 
-/** Ribbons rebuilt every frame: a few copies of one curve, each a triangle strip facing the lens. */
-class StitchRibbon {
-  readonly mesh: Mesh;
-  private pos: Float32Array;
-  private way: Float32Array;
-  private info: Float32Array;
-  readonly points: number;
-  constructor(g: GL, points: number) {
-    this.points = points;
-    const v = points * COPIES * 2;
-    this.pos = new Float32Array(v * 4);
-    this.way = new Float32Array(v * 4);
-    this.info = new Float32Array(v * 4);
-    const index = new Uint16Array((points - 1) * COPIES * 6);
-    let k = 0;
-    for (let c = 0; c < COPIES; c++) for (let i = 0; i < points - 1; i++) {
-      const a = (c * points + i) * 2;
-      index.set([a, a + 1, a + 2, a + 2, a + 1, a + 3], k);
-      k += 6;
-    }
-    this.mesh = g.mesh({ pos: { size: 4, data: this.pos }, way: { size: 4, data: this.way }, info: { size: 4, data: this.info } }, ['pos', 'way', 'info'], index);
-  }
-  /** p: xyz per point. Weight 0 hides a copy. */
-  put(copy: number, p: Float64Array, radius: (i: number) => number, slot: (i: number) => number, unit: number, weight: number) {
-    const n = this.points;
-    let run = 0;
-    for (let i = 0; i < n; i++) {
-      const a = Math.max(0, i - 1) * 3, b = Math.min(n - 1, i + 1) * 3, c = i * 3;
-      if (i) run += Math.hypot(p[c] - p[c - 3], p[c + 1] - p[c - 2], p[c + 2] - p[c - 1]);
-      const dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], dz = p[b + 2] - p[a + 2];
-      const d = Math.hypot(dx, dy, dz) || 1;
-      for (let s = 0; s < 2; s++) {
-        const v = ((copy * n + i) * 2 + s) * 4;
-        this.pos[v] = p[c]; this.pos[v + 1] = p[c + 1]; this.pos[v + 2] = p[c + 2]; this.pos[v + 3] = radius(i);
-        this.way[v] = dx / d; this.way[v + 1] = dy / d; this.way[v + 2] = dz / d; this.way[v + 3] = s ? 1 : -1;
-        this.info[v] = run / unit; this.info[v + 1] = slot(i); this.info[v + 2] = i / (n - 1); this.info[v + 3] = weight;
-      }
-    }
-  }
-  send() {
-    this.mesh.update('pos', this.pos);
-    this.mesh.update('way', this.way);
-    this.mesh.update('info', this.info);
-  }
-}
-
-/** Catmull–Rom through the simulated points, so a coarse rope draws as a smooth thread. */
-function finer(p: Float64Array, out: Float64Array) {
-  const n = p.length / 3;
-  for (let i = 0, k = 0; i < n - 1; i++) for (let q = 0; q < (i === n - 2 ? FINER + 1 : FINER); q++, k++) {
-    const u = q / FINER, a = Math.max(0, i - 1) * 3, b = i * 3, c = b + 3, d = Math.min(n - 1, i + 2) * 3;
-    for (let x = 0; x < 3; x++) {
-      const A = p[a + x], B = p[b + x], C = p[c + x], D = p[d + x];
-      out[k * 3 + x] = B + 0.5 * u * (C - A + u * (2 * A - 5 * B + 4 * C - D + u * (3 * (B - C) + D - A)));
-    }
-  }
-}
-
-/** A tile of matted wool: thousands of short curled fibres. Red is height, green is tint. Shared by every instance. */
-let feltShared: HTMLCanvasElement | null = null;
-function feltTile(): HTMLCanvasElement {
+/** A tile of matted wool: thousands of short curled fibres. Height, tint, and the slope of the height both ways. Shared by every instance. */
+let feltShared: Uint8Array | null = null;
+const FELT = 1024;
+function feltTile(): Uint8Array {
   if (feltShared) return feltShared;
-  const S = 1024;
+  const S = FELT;
   const c = document.createElement('canvas');
   c.width = c.height = S;
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.fillStyle = 'rgb(70,128,0)';
   ctx.fillRect(0, 0, S, S);
   const rand = stream(56);
@@ -149,7 +95,33 @@ function feltTile(): HTMLCanvasElement {
     }
     ctx.stroke();
   }
-  return (feltShared = c);
+  const d = ctx.getImageData(0, 0, S, S).data, out = new Uint8Array(S * S * 4);
+  for (let y = 0, k = 0; y < S; y++) {
+    const up = ((y + S - 1) % S) * S, down = ((y + 1) % S) * S;
+    for (let x = 0; x < S; x++, k += 4) {
+      out[k] = d[k];
+      out[k + 1] = d[k + 1];
+      out[k + 2] = 127.5 + (d[(y * S + ((x + 1) % S)) * 4] - d[(y * S + ((x + S - 1) % S)) * 4]) / 2;
+      out[k + 3] = 127.5 + (d[(down + x) * 4] - d[(up + x) * 4]) / 2;
+    }
+  }
+  return (feltShared = out);
+}
+
+/** Slow unevenness of the dye, three octaves, repeating. */
+function dyeClouds(S: number): Uint8Array {
+  const out = new Uint8Array(S * S);
+  const soft = (f: number) => f * f * (3 - 2 * f);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let v = 0;
+    for (const [n, share] of [[8, 0.5], [22, 0.3], [54, 0.2]]) {
+      const u = (x / S) * n, w = (y / S) * n, i = Math.floor(u), j = Math.floor(w);
+      const h = (a: number, b: number) => hash(a % n, b % n, n);
+      v += share * mix(mix(h(i, j), h(i + 1, j), soft(u - i)), mix(h(i, j + 1), h(i + 1, j + 1), soft(u - i)), soft(w - j));
+    }
+    out[y * S + x] = v * 255;
+  }
+  return out;
 }
 
 function mount(host: Host<Values<typeof params>>): Renderer {
@@ -164,11 +136,44 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const cast = g.target(4, 4, { float: true });
   const lit = g.target(4, 4, { float: true });
   const over = g.target(4, 4, { float: true });
-  const loose = new StitchRibbon(g, (NODES - 1) * FINER + 1);
-  const needle = new StitchRibbon(g, 12);
-  const lead = new StitchRibbon(g, NODES - LOW + 1); // what stays in the needle after the cut
-  const wool = g.texture(feltTile(), { repeat: true, mipmap: true });
+  const soft = g.target(4, 4, { float: true });
+  const blur = g.program(quadVert, stitchSoft);
+  // Ribbons are strips of points and sides; where they run is worked out on the GPU. One instance per moment.
+  const strip = (points: number, step: number) => {
+    const corner = new Float32Array(points * 4), index = new Uint16Array((points - 1) * 6);
+    for (let i = 0; i < points; i++) {
+      corner.set([i * step, -1, i * step, 1], i * 4);
+      if (i) index.set([i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1], (i - 1) * 6);
+    }
+    return g.mesh({ corner: { size: 2, data: corner }, copy: { size: 1, data: Float32Array.from({ length: COPIES }, (_, i) => i), instanced: true } }, ['corner', 'copy'], index);
+  };
+  const threadStrip = strip((NODES - 1) * FINER + 1, 1 / FINER);
+  const needleStrip = strip(SHAFT, 1);
+  // Rows of the rope texture: loose thread and the end left in the needle, a row per copy; then what else they need to know.
+  const ropeData = new Float32Array(NODES * COPIES * 4 * 4);
+  const ropes: Tex = { tex: gl.createTexture()!, width: NODES, height: COPIES * 4 };
+  gl.bindTexture(gl.TEXTURE_2D, ropes.tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, NODES, COPIES * 4, 0, gl.RGBA, gl.FLOAT, null);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  /** Lay `n` points into a row, stretched over its whole width. */
+  const layRope = (row: number, p: Float64Array, from: number, n: number, weight: number, slot: (k: number) => number) => {
+    let run = 0;
+    const a = row * NODES * 4, b = (row + COPIES * 2) * NODES * 4;
+    for (let k = 0; k < NODES; k++) {
+      const u = (k / (NODES - 1)) * (n - 1), i = Math.min(n - 2, Math.floor(u)), f = u - i, q = (from + i) * 3, o = a + k * 4;
+      for (let c = 0; c < 3; c++) ropeData[o + c] = p[q + c] + (p[q + 3 + c] - p[q + c]) * f;
+      if (k) run += Math.hypot(ropeData[o] - ropeData[o - 4], ropeData[o + 1] - ropeData[o - 3], ropeData[o + 2] - ropeData[o - 2]);
+      ropeData[o + 3] = run;
+      ropeData[b + k * 4] = slot(k);
+      ropeData[b + k * 4 + 1] = weight;
+    }
+    for (let k = 0; k < NODES; k++) ropeData[b + k * 4 + 2] = run;
+  };
+  const tips = new Float32Array(COPIES * 4);
+  const wool = g.texture({ data: feltTile(), width: FELT, height: FELT, channels: 4 }, { repeat: true, mipmap: true });
+  const clouds = g.texture({ data: dyeClouds(128), width: 128, height: 128, channels: 1 }, { repeat: true, mipmap: true });
   const brushBytes = new Uint8Array(BRUSH[0] * BRUSH[1] * 2).fill(128);
+  let brushed = false; // does the texture hold anything but rest?
   const brush = g.texture({ data: brushBytes, width: BRUSH[0], height: BRUSH[1], channels: 2 });
 
   // Two float layers and depth: what the light pass needs to know about every pixel.
@@ -195,6 +200,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
   let plan: StitchPlan | null = null;
   let stitches: Mesh | null = null;
+  let coarse: Mesh | null = null; // the same with fewer points along, for when they are small on screen
   let pricks: Mesh | null = null;
   let field: Tex | null = null;
 
@@ -202,6 +208,20 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const E = (i: number, c: number) => plan!.ends[clamp(i, 0, Math.max(0, plan!.count - 1)) * 4 + c];
   const axis: Point = [0.5, 0.5, Math.SQRT1_2];
   const needleLength = () => plan!.thread * 34;
+  /** The stitch the needle is at: letters first, then the outline, then away. */
+  const needleAt = (t: number) => {
+    const { letters: n, count } = plan!, f = at(host.score, 'feed', t), r = at(host.score, 'rim', t);
+    return f < n || r <= 0 ? Math.min(f, n) : r < 1 ? n + r * (count - n) : count + r - 1;
+  };
+  /** Where sewing is going on around stitch f: the mean of its neighbours. */
+  let sums = new Float64Array(2);
+  const front = (f: number, c: number) => {
+    const n = plan!.letters;
+    if (!n) return 0;
+    const half = 11 + Math.min(Math.max(0, f) * 0.3, n * 0.06);
+    const a = clamp(Math.floor(f - half), 0, n - 1), b = clamp(Math.ceil(f + half), a + 1, n);
+    return (sums[b * 2 + c] - sums[a * 2 + c]) / (b - a);
+  };
 
   /** Needle tip at a feed value: over to the next hole, down through the cloth, back up. */
   const tipAt = (f: number, out: Point) => {
@@ -221,9 +241,6 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   };
   const tip: Point = [0, 0, 0];
   const work = new Float64Array(NODES * 3);
-  const drawn3 = new Float64Array(((NODES - 1) * FINER + 1) * 3);
-  const spool = new Float64Array((NODES - LOW + 1) * 3);
-  const shaft = new Float64Array(12 * 3);
 
   /** The thread from the last hole, through the eye, up to the spool somewhere off frame. */
   const workingThread = (f: number, t: number, p: Float64Array) => {
@@ -279,8 +296,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           for (let c = 0; c < 3; c++) p[k * 3 + c] = mix(full[j * 3 + c], full[(j + 1) * 3 + c], u - j);
           // Springs back from the blade, with a twist left in it from the spool.
           const e = k / (NODES - 1);
-          q[k * 3] = p[k * 3] - (Math.sin(e * 5) * 60 * e + 90 * e) * w * 0.003;
-          q[k * 3 + 1] = p[k * 3 + 1] - (Math.cos(e * 5) * 50 * e - 190 * e) * w * 0.003;
+          q[k * 3] = p[k * 3] - (Math.sin(e * 4) * 50 * e + 90 * e) * w * 0.003;
+          q[k * 3 + 1] = p[k * 3 + 1] - (Math.cos(e * 4) * 36 * e - 190 * e) * w * 0.003;
           q[k * 3 + 2] = p[k * 3 + 2];
           if (k) s.rest += Math.hypot(p[k * 3] - p[k * 3 - 3], p[k * 3 + 1] - p[k * 3 - 2], p[k * 3 + 2] - p[k * 3 - 1]);
         }
@@ -305,20 +322,24 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           p[a + c] += v - (c === 2 ? fall : 0);
         }
       }
+      // Keep the length, and resist bending over two spans and over six.
+      const pull = (k: number, gap: number, stiff: number, want: number, only: boolean) => {
+        const a = k * 3, b = a - gap * 3;
+        const dx = p[a] - p[b], dy = p[a + 1] - p[b + 1], dz = p[a + 2] - p[b + 2];
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+        if (only && d > want) return;
+        const f = ((d - want) / d) * 0.5 * stiff;
+        p[a] -= dx * f; p[a + 1] -= dy * f; p[a + 2] -= dz * f;
+        p[b] += dx * f; p[b + 1] += dy * f; p[b + 2] += dz * f;
+      };
+      const { rest } = s;
       for (let it = 0; it < 14; it++) {
         if (!s.loose) p.set(foot, 0);
         if (s.tugged) p.set(hand, z);
         for (let k = 1; k < NODES; k++) {
-          for (const [gap, stiff, hold] of [[1, 1, false], [2, 0.6, true], [6, 0.22, true]] as const) {
-            if (k < gap) continue;
-            const a = k * 3, b = (k - gap) * 3;
-            const dx = p[a] - p[b], dy = p[a + 1] - p[b + 1], dz = p[a + 2] - p[b + 2];
-            const d = Math.hypot(dx, dy, dz) || 1e-6, want = s.rest * gap * (hold ? 0.985 : 1);
-            if (hold && d > want) continue;
-            const f = ((d - want) / d) * 0.5 * stiff;
-            p[a] -= dx * f; p[a + 1] -= dy * f; p[a + 2] -= dz * f;
-            p[b] += dx * f; p[b + 1] += dy * f; p[b + 2] += dz * f;
-          }
+          pull(k, 1, 1, rest, false);
+          if (k > 1) pull(k, 2, 0.6, rest * 1.97, true);
+          if (k > 5) pull(k, 6, 0.22, rest * 5.91, true);
         }
       }
       for (let k = 0; k < NODES; k++) {
@@ -364,7 +385,6 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const vp = new Float32Array(16);
   const ages = new Float32Array(10), loosen = new Float32Array(6);
   const palette = new Float32Array(18);
-  const opening = [0, 0]; // where the first stitches go: the close-up is framed on them
 
   return {
     layout(changed) {
@@ -377,36 +397,40 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           outline: o.outline, hand: o.hand, accentOn: o.accentOn, accents: Math.min(5, o.accents.length), seed: o.seed,
         });
         stitches?.dispose();
+        coarse?.dispose();
         pricks?.dispose();
         if (field) gl.deleteTexture(field.tex);
         const list = { ends: { size: 4, data: plan.ends, instanced: true }, bed: { size: 4, data: plan.bed, instanced: true }, tag: { size: 4, data: plan.tag, instanced: true } };
-        const stations = [0, 0.05, 0.14, 0.3, 0.5, 0.7, 0.86, 0.95, 1];
-        const corner: number[] = [], index: number[] = [];
-        stations.forEach((s, i) => {
-          corner.push(s, -1, s, 0, s, 1);
-          if (i) for (const c of [0, 1]) { const a = (i - 1) * 3 + c, b = a + 3; index.push(a, a + 1, b, b, a + 1, b + 1); }
-        });
         const names = ['corner', 'ends', 'bed', 'tag'];
-        stitches = g.mesh({ corner: { size: 2, data: new Float32Array(corner) }, ...list }, names, new Uint16Array(index));
+        const arcs = (stations: number[]) => {
+          const corner: number[] = [], index: number[] = [];
+          stations.forEach((s, i) => {
+            corner.push(s, -1, s, 0, s, 1);
+            if (i) for (const c of [0, 1]) { const a = (i - 1) * 3 + c, b = a + 3; index.push(a, a + 1, b, b, a + 1, b + 1); }
+          });
+          return g.mesh({ corner: { size: 2, data: new Float32Array(corner) }, ...list }, names, new Uint16Array(index));
+        };
+        stitches = arcs([0, 0.05, 0.14, 0.3, 0.5, 0.7, 0.86, 0.95, 1]);
+        coarse = arcs([0, 0.08, 0.26, 0.74, 0.92, 1]);
         pricks = g.mesh({ corner: { size: 2, data: new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]) }, ...list }, names, new Uint16Array([0, 1, 2, 2, 1, 3]));
         field = g.texture({ ...plan.field, channels: 4 });
+        sums = new Float64Array((plan.letters + 1) * 2);
+        for (let i = 0; i < plan.letters; i++) for (let c = 0; c < 2; c++) sums[i * 2 + 2 + c] = sums[i * 2 + c] + (plan.ends[i * 4 + c] + plan.ends[i * 4 + 2 + c]) / 2;
       }
       timed = null;
       hand.forget(0);
-      return plan?.count ?? 0;
+      return plan?.letters ?? 0;
     },
     onInput: (t) => hand.forget(t),
     draw({ t, clock, still, quality }) {
       const { opts: o, score: s, width: W, height: H } = host;
-      if (!plan || !field || !stitches || !pricks) return;
+      if (!plan || !field || !stitches || !coarse || !pricks) return;
       const N = plan.count, w = plan.thread;
       if (timed !== s) {
         // When does the feed pass the cut? Keys can be dragged, so look it up instead of assuming.
         timed = s;
-        opening[0] = opening[1] = 0;
-        for (let i = 0; i < 22; i++) for (let c = 0; c < 2; c++) opening[c] += (E(i, c) + E(i, c + 2)) / 44;
         cutAt = Infinity;
-        for (let q = 0; q < s.end; q += 1 / 240) if (at(s, 'feed', q) >= N + CUT) { cutAt = q; break; }
+        for (let q = 0; q < s.end; q += 1 / 240) if (needleAt(q) >= N + CUT) { cutAt = q; break; }
         tail.forget(0);
       }
       const cols = [o.yarn, ...o.accents.slice(0, 5)];
@@ -418,15 +442,18 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       sizeLayers(cw, ch);
       g.resize(lit, cw, ch);
       g.resize(over, cw, ch);
-      g.resize(cast, cw >> 1, ch >> 1);
+      g.resize(cast, Math.max(1, cw >> 1), Math.max(1, ch >> 1));
+      if (!still) g.resize(soft, Math.max(1, cw >> 1), Math.max(1, ch >> 1));
 
       const mine = hand.at(Math.max(0, clock));
-      if (mine.on > 0.001) {
-        for (let i = 0; i < brushBytes.length; i++) brushBytes[i] = Math.round(128 + mine.lean[i] * 127);
-      } else if (!host.input.touches.length) brushBytes.fill(128);
-      gl.bindTexture(gl.TEXTURE_2D, brush.tex);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BRUSH[0], BRUSH[1], gl.RG, gl.UNSIGNED_BYTE, brushBytes);
+      const leaning = host.input.touches.length > 0;
+      if (leaning || brushed) {
+        for (let i = 0; i < brushBytes.length; i++) brushBytes[i] = Math.round(128 + (leaning ? mine.lean[i] * 127 : 0));
+        gl.bindTexture(gl.TEXTURE_2D, brush.tex);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BRUSH[0], BRUSH[1], gl.RG, gl.UNSIGNED_BYTE, brushBytes);
+        brushed = leaning;
+      }
 
       const lampOn = [1.0, 0.845, 0.63].map((c) => c * 2.35);
       const sky = [0.1, 0.125, 0.14];
@@ -440,7 +467,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         const jx = samples > 1 ? ((pass * 0.7548777 + 0.5) % 1) - 0.5 : 0, jy = samples > 1 ? ((pass * 0.5698403 + 0.5) % 1) - 0.5 : 0;
         const turn = pass * 1.7;
         pass++;
-        const feed = at(s, 'feed', now);
+        const feed = needleAt(now);
         const left = (1 - at(s, 'pull', now)) * N;
         const heal = 1 - at(s, 'heal', now);
         const head = clamp(feed, 0, N);
@@ -451,9 +478,13 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         const tilt = (at(s, 'tilt', now) * Math.PI) / 180;
         const near = w * (W > H ? 34 : 46);
         const drift = smooth(0, 1, now) * (1 - smooth(s.end - 1, s.end, now)); // the last frame has to meet the first
-        const span = near * Math.pow((H * 0.94) / near, zoom);
-        const keep = N ? 1 - zoom : 0;
-        const lookX = (opening[0] + w * 3) * keep + noise1(now * 0.35, 8) * span * 0.008 * drift, lookY = (opening[1] + w * 2) * keep + noise1(now * 0.31, 9) * span * 0.008 * drift;
+        // The whole word, outline included, with air around it: whichever of width and height asks for more.
+        const { box } = plan!, whole = Math.max((((box.x1 - box.x0) * H) / W) * 1.13, (box.y1 - box.y0) * 1.2, H * 0.6);
+        const span = near * Math.pow(whole / near, zoom);
+        // Before that the picture stays with the place where thread is going in, or coming out.
+        const keep = N ? clamp(1 - zoom) : 0, seen = Math.min(sewn, plan!.letters);
+        const look = [w * 3, w * 2].map((off, c) => (front(seen, c) + off) * keep + ((c ? box.y0 + box.y1 : box.x0 + box.x1) / 2) * (1 - keep));
+        const lookX = look[0] + noise1(now * 0.35, 8) * span * 0.008 * drift, lookY = look[1] + noise1(now * 0.31, 9) * span * 0.008 * drift;
         const dist = span / 2 / LENS;
         const yaw = (1 - zoom) * 0.34 + noise1(now * 0.22, 5) * 0.02 * drift;
         const F = [Math.sin(yaw) * Math.cos(tilt) * -1, Math.sin(tilt), -Math.cos(tilt) * Math.cos(yaw)];
@@ -473,8 +504,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           vp[c * 4 + 3] = Z[c];
         }
         // Focus rides on the needle during the close-up and rests on the cloth afterwards.
-        const eyeOn = left < N ? 0 : clamp(feed, 0, Math.min(24, N - 1)), fi = Math.floor(eyeOn), close = N ? 1 - smooth(0.05, 0.6, zoom) : 0;
-        const spot = [0, 1].map((c) => mix(lookX * (1 - c) + lookY * c, mix(E(fi, c) + E(fi, c + 2), E(fi + 1, c) + E(fi + 1, c + 2), eyeOn - fi) / 2, close));
+        const close = N ? 1 - smooth(0.05, 0.6, zoom) : 0;
+        const spot = [mix(lookX, front(seen, 0), close), mix(lookY, front(seen, 1), close)];
         const focus = (spot[0] - eye[0]) * F[0] + (spot[1] - eye[1]) * F[1] + (w * 2 * close - eye[2]) * F[2];
         const aperture = (o.depth * 10 * ch) / span;
 
@@ -495,11 +526,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         gl.depthFunc(gl.LEQUAL);
         const drawn = Math.min(N, Math.ceil(sewn));
         if (drawn > 0) {
-          for (let k = 0; k < 10; k++) ages[k] = Math.min(at(s, 'feed', now - k * 0.02), N + 1) - 1;
+          for (let k = 0; k < 10; k++) ages[k] = Math.min(needleAt(now - k * 0.02), N + 1) - 1;
           for (let k = 0; k < 6; k++) loosen[k] = left < N || at(s, 'pull', now + 0.1) > 0 ? (1 - at(s, 'pull', now + k * 0.012)) * N : 1e6 - k;
           sewing.use({ vp, ages, loosen, hand: o.hand });
           // A stitch exists once the needle has gone down at its far end.
-          g.draw(stitches!, undefined, left < N ? Math.ceil(left) : Math.floor(sewn));
+          g.draw((w * ch) / span < 11 && !still ? coarse! : stitches!, undefined, left < N ? Math.ceil(left) : Math.floor(sewn));
         }
         const pierced = Math.min(N, Math.floor(head));
         if (pierced > 0 && heal > 0.01) {
@@ -519,7 +550,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         const open = 1 / 24 / 2.4 / samples;
         const cut = now >= cutAt;
         // What still separates neighbouring moments is spread over the gap, or a fast needle would leave stripes.
-        const f0 = clamp(at(s, 'feed', now - open / 2), -1, N + 1), f1 = clamp(at(s, 'feed', now + open / 2), -1, N + 1);
+        const f0 = clamp(needleAt(now - open / 2), -1, N + 1), f1 = clamp(needleAt(now + open / 2), -1, N + 1);
         tipAt(f0, tip);
         const [sx, sy] = tip;
         tipAt(f1, tip);
@@ -529,22 +560,20 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         for (let m = 0; m < COPIES; m++) {
           const tm = m < copies ? now + (copies > 1 ? m / (copies - 1) - 0.5 : 0) * open : now;
           const weight = m < copies && N ? 1 / copies : 0;
-          const fm = at(s, 'feed', tm);
+          const fm = needleAt(tm);
           tipAt(clamp(fm, -1, N + 1), tip);
-          const L = needleLength();
-          for (let i = 0; i < 12; i++) for (let c = 0; c < 3; c++) shaft[i * 3 + c] = tip[c] + axis[c] * L * NEEDLE[i][0];
           const there = fm > -0.999 && fm < N + 0.999 ? weight : 0;
-          needle.put(m, shaft, (i) => NEEDLE[i][1] * w, () => 0, w, there);
+          tips.set(tip, m * 4);
+          tips[m * 4 + 3] = there;
           if (tm < cutAt) {
             workingThread(clamp(fm, -1, N + 1), tm, work);
             const slot = plan!.tag[clamp(Math.floor(fm), 0, N - 1) * 4];
-            finer(work, drawn3);
-            loose.put(m, drawn3, () => w * 0.5, () => slot, w, there);
-            lead.put(m, spool, () => w * 0.5, () => 0, w, 0);
+            layRope(m, work, 0, NODES, there, () => slot);
+            ropeData.fill(0, (m + COPIES * 3) * NODES * 4, (m + COPIES * 3 + 1) * NODES * 4);
           } else {
             workingThread(clamp(fm, -1, N + 1), tm, work);
-            spool.set(work.subarray((LOW - 1) * 3));
-            lead.put(m, spool, () => w * 0.5, () => plan!.tag[(N - 1) * 4], w, there);
+            const last = plan!.tag[(N - 1) * 4];
+            layRope(m + COPIES, work, LOW - 1, NODES - LOW + 1, there, () => last);
             const rope = tail.at(tm);
             const g_ = (1 - at(s, 'pull', tm)) * N;
             // The rope moves in steps of 1/240 s; between two steps it is somewhere in between.
@@ -561,22 +590,22 @@ function mount(host: Host<Values<typeof params>>): Renderer {
               work[k * 3 + 2] += Math.abs(bend) * 0.6;
             }
             const off = at(s, 'tug', tm) >= 3 ? 0 : weight;
-            finer(work, drawn3);
-            loose.put(m, drawn3, () => w * 0.5, (k) => plan!.tag[clamp(Math.floor(g_ + k * 0.2), 0, N - 1) * 4], w, off);
+            layRope(m, work, 0, NODES, off, (k) => plan!.tag[clamp(Math.floor(g_ + k * 0.6), 0, N - 1) * 4]);
           }
         }
-        loose.send();
-        lead.send();
-        needle.send();
-        const view = { vp, eye, camF: F, lamp, lampRef, lampCol: lampOn, sky, ground, gloss: o.gloss, thread: w, palette, focus, aperture, resY: ch, fov: LENS };
+        gl.bindTexture(gl.TEXTURE_2D, ropes.tex);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, NODES, COPIES * 4, gl.RGBA, gl.FLOAT, ropeData);
+        const view = { vp, eye, camF: F, lamp, lampRef, lampCol: lampOn, sky, ground, gloss: o.gloss, thread: w, palette, focus, aperture, resY: ch, fov: LENS, ropes, deep: COPIES * 2, tips, axis, reach: needleLength() };
         const ribbons = (shadow: number) => {
           g.blend('add');
-          ribbon.use({ ...view, shadow, steel: 0, smear: flutter });
-          g.draw(loose.mesh);
+          ribbon.use({ ...view, shadow, steel: 0, smear: flutter, first: 0, cutEnds: [left <= 0 ? 1 : 0, cut ? 1 : 0] });
+          g.draw(threadStrip, undefined, copies);
           if (feed < N + 1) {
-            if (cut) g.draw(lead.mesh);
+            if (cut) { ribbon.use({ first: COPIES, cutEnds: [1, 0] }); g.draw(threadStrip, undefined, copies); }
             ribbon.use({ steel: 1, smear });
-            g.draw(needle.mesh);
+            g.draw(needleStrip, undefined, copies);
           }
           g.blend('off');
         };
@@ -586,19 +615,28 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         ribbons(0);
 
         /* 3. light */
+        const sweep = at(s, 'sweep', now);
         tipAt(clamp(feed, -1, N + 1), tip);
         const push = feed > 0 && feed < N ? smooth(w * 5, 0, Math.abs(tip[2] + w * 1.5)) * (feed % 1 < 0.8 ? 1 : -0.55) : 0;
         g.begin(lit);
         shade.use({
-          g0, g1, wool, field: field!, brush, shadows: cast, res: [cw, ch], jitter: [jx, jy], stage: [W, H], vp, eye, camR: R, camU: U, camF: F, fov: LENS,
+          g0, g1, wool, clouds, field: field!, brush, shadows: cast, res: [cw, ch], jitter: [jx, jy], stage: [W, H], vp, eye, camR: R, camU: U, camF: F, fov: LENS,
           thread: w, head, sewn, total: Math.max(N, 1), nap: o.nap, clear, press: heal, tile: small * 0.3, cloth, poke: [tip[0], tip[1], push],
           palette, lamp, lampRef, lampCol: lampOn, sky, ground, gloss: o.gloss,
+          steps: still ? 8 : 6,
+          beam: [mix(((box.x0 - H * 0.3) / W) * 13.3, ((box.x1 + H * 0.3) / W) * 13.3, sweep), sweep > 0 && sweep < 1 ? Math.min(1, sweep * 6, (1 - sweep) * 6) * 2.4 : 0],
         });
         g.draw();
 
         /* 4. lens */
+        const optics = { src: lit, res: [cw, ch], eye, camR: R, camU: U, camF: F, fov: LENS, focus, aperture, turn };
+        if (!still) {
+          g.begin(soft);
+          blur.use(optics);
+          g.draw();
+        }
         g.begin(target, null);
-        lens.use({ src: lit, over, res: [cw, ch], eye, camR: R, camU: U, camF: F, fov: LENS, focus, aperture, vignette: 0.42, turn, clear });
+        lens.use({ ...optics, soft, over, vignette: 0.42, clear, quick: still ? 0 : 1 });
         g.draw();
       });
     },
@@ -606,13 +644,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       layers.forEach((q) => gl.deleteTexture(q));
       gl.deleteFramebuffer(frame);
       gl.deleteRenderbuffer(deep);
+      gl.deleteTexture(ropes.tex);
       g.dispose();
     },
   };
 }
-
-/** Needle profile: share of its length, radius in thread widths. */
-const NEEDLE: readonly (readonly [number, number])[] = [[0, 0.02], [0.012, 0.13], [0.035, 0.27], [0.065, 0.39], [0.1, 0.48], [0.14, 0.48], [0.3, 0.5], [0.6, 0.53], [0.76, 0.56], [0.8, 0.9], [0.985, 0.9], [1, 0.75]];
 
 export const stitch = define({
   id: 'stitch',

@@ -1,7 +1,7 @@
 import { glslKit } from '../../core';
 
-/** Most drums one counter can hold. */
-export const CARRY_MAX = 11;
+/** Most drums one counter can hold: thirteen digits and one drum for the sign. */
+export const CARRY_MAX = 14;
 
 /**
  * The whole instrument, ray-traced. Lengths are in drum radii: the drums are cylinders of radius 1
@@ -22,9 +22,11 @@ uniform vec2 strip;            // its size in texels
 uniform float mean;            // the ink that was removed
 uniform sampler2D face;        // r: ink on the unit plates, g: paint on the front plate
 uniform vec2 res, jitter;
-uniform vec3 eye, look, key, keyTint;
+uniform vec3 eye, look, eyeGo, lookGo, key, keyTint; // *Go: camera travel while this sub-frame is exposed
+uniform float shift;           // another noise pattern for every sub-frame
 uniform float fov, count, wide, gap, left;   // drum width, gap width, left edge of the first drum
-uniform vec4 drums[MAX];       // position (turns) at shutter open, turns while open, axial play, decimal?
+uniform float first;           // first gap with gears in it: a sign drum has none
+uniform vec4 drums[MAX];       // position (turns) at shutter open, turns while open, axial play, 1 = decimal, 2 = sign
 uniform vec4 gears[MAX];       // per gap: ring angle, ring blur, sector angle, sector blur
 uniform vec4 body;             // front plate: centre, half size
 uniform vec4 plates[2];        // unit plates: centre, half size (0 = none)
@@ -37,6 +39,8 @@ uniform float opaque;
 ${glslKit}
 const float PI = 3.14159265;
 const float FRONT = 1.2, BACK = -0.9, LIP = 0.17, SHEET = 0.2;
+const vec2 ROOM = vec2(0.2, 0.3);            // space round the drums behind the lip of the window
+const float ARM = 0.3;                       // how far beside the case the reset lever swings
 const float RING = 0.86, TOOTH = 0.034;
 const float PINION = RING * 8.0 / 30.0;      // 30 teeth on the ring, 8 on the pinion
 const float MESH = -0.86;                    // where on the drum the pinion sits, below the reading line
@@ -87,8 +91,8 @@ float tooth(float phase, float still) { return clamp(cos(phase) * 1.7 - 0.35, -1
 float shell(vec3 p) {
   vec2 w = vec2(rbox(p.xy - body.xy, body.zw, 0.3), abs(p.z - (FRONT + BACK) * 0.5) - (FRONT - BACK) * 0.5) + LIP;
   float d = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - LIP;
-  // The case is hollow: behind the lip of the window the drums turn free of any wall.
-  d = max(d, -max(rbox(p.xy, win + 0.45, 0.07), p.z - FRONT + SHEET));
+  // The case is hollow: behind the lip of the window the drums turn free of any wall. See chamber().
+  d = max(d, -max(rbox(p.xy, win + ROOM, 0.07), p.z - FRONT + SHEET));
   return smax(d, -rbox(p.xy, win, 0.07), 0.1);
 }
 float bead(vec3 p) { return length(vec2(rbox(p.xy, win, 0.07) - 0.06, p.z - FRONT)) - 0.052; }
@@ -97,11 +101,11 @@ float outside(vec3 p) { return min(shell(p), bead(p)); }
 /* Reset lever: a boss on the side, a brass arm, an ivory ball. y picks the material. */
 vec2 handle(vec3 p) {
   p.x -= body.x + body.z;
-  float boss = max(length(p.yz) - 0.2, abs(p.x - 0.1) - 0.16) - 0.02;
+  float boss = max(length(p.yz) - 0.2, abs(p.x - ARM * 0.5 - 0.04) - ARM * 0.5 - 0.03) - 0.02;
   vec2 dir = lever.yx;
   float s = clamp(dot(p.yz, dir), 0.0, 1.3);
-  float arm = length(vec3(p.x - 0.2, p.yz - dir * s)) - mix(0.07, 0.045, s / 1.3);
-  float ball = length(vec3(p.x - 0.2, p.yz - dir * 1.36)) - 0.17;
+  float arm = length(vec3(p.x - ARM, p.yz - dir * s)) - mix(0.07, 0.045, s / 1.3);
+  float ball = length(vec3(p.x - ARM, p.yz - dir * 1.36)) - 0.17;
   float m = min(boss, arm);
   return ball < m ? vec2(ball, 1.0) : vec2(m, 0.0);
 }
@@ -121,7 +125,7 @@ float works(vec3 p) {
   kind = 0; slot = int(g);
   float e = r - 0.42;
   if (e < d) { d = e; kind = 2; }
-  if (g >= 0.0 && g < count - 1.5) {
+  if (g > first - 0.5 && g < count - 1.5) {
     vec4 w = gears[int(g)];
     float phi = atan(p.y, p.z);
     // Ring on the higher drum.
@@ -172,11 +176,32 @@ vec3 metal(vec3 tint, vec3 n, vec3 rd, float rough, float vis) {
   return fresnel(tint, dot(-rd, n)) * (studio(r, rough) * vis * 0.95) + tint * 0.10 * vis * keyTint * max(dot(n, key), 0.0);
 }
 
+/* Inside of the case, seen past the drums: blackened walls, lit only by what comes through the window. */
+float wallAt(vec3 ro, vec3 rd, out vec3 n) {
+  vec2 b = win + ROOM;
+  vec3 s = (mix(vec3(-b, BACK + 0.1), vec3(b, FRONT), step(0.0, rd)) - ro) / rd;
+  float t = min(s.x, min(s.y, s.z));
+  n = t == s.x ? vec3(-sign(rd.x), 0, 0) : t == s.y ? vec3(0, -sign(rd.y), 0) : vec3(0, 0, 1);
+  return t;
+}
+vec3 chamber(vec3 p, vec3 n, vec3 rd) {
+  float sky = through(p, normalize(n * 0.7 + vec3(0, 0.12, 1)), 0.9);
+  float r = length(p.yz);
+  if (abs(n.x) > 0.5 && r < 0.56) {
+    // The axle runs in a bush.
+    vec3 m = normalize(n + vec3(0, p.yz / r) * smoothstep(0.5, 0.56, r) * 0.9);
+    return metal(BRASS, m, rd, 0.25, 0.12 + 0.4 * sky) * smoothstep(0.42, 0.47, r);
+  }
+  vec3 paint = shellTint * 0.05 + 0.006;
+  return paint * (keyTint * max(dot(n, key), 0.0) * through(p, key, 0.3) * 1.4 + 0.75 * sky + 0.06);
+}
+
 vec3 shadeDrum(vec3 p, vec3 n, vec3 rd, int i, float px, bool rim) {
   vec4 d = drums[i];
   float lx = p.x - left - float(i) * (wide + gap) - d.z;
-  vec3 skin = d.w > 0.5 ? accentTint : drumTint;
-  vec3 mark = d.w > 0.5 ? accentInk : inkTint;
+  bool tenth = d.w > 0.5 && d.w < 1.5;
+  vec3 skin = tenth ? accentTint : drumTint;
+  vec3 mark = tenth ? accentInk : inkTint;
   float ink = 0.0;
   if (!rim) {
     float phi = atan(p.y, p.z);
@@ -186,29 +211,40 @@ vec3 shadeDrum(vec3 p, vec3 n, vec3 rd, int i, float px, bool rim) {
     vec2 a = vec2(lx / wide - px / wide * 0.5, v - foot * 0.5) * strip;
     vec2 b = vec2(lx / wide + px / wide * 0.5, v + d.y + foot * 0.5) * strip;
     vec2 lo = min(a, b), hi = max(a, b), grow = max(1.0 - (hi - lo), 0.0) * 0.5;
-    ink = inkIn(lo - grow, hi + grow);
+    if (d.w > 1.5) {
+      // Sign drum: a bar on every other face, averaged over the same rectangle as the numerals.
+      vec2 y = vec2(lo.y - grow.y, hi.y + grow.y) / strip.y * 10.0;
+      vec2 run = floor(y * 0.5) * 0.18 + clamp(mod(y, 2.0) - 1.41, 0.0, 0.18);
+      vec2 x = clamp((vec2(lo.x - grow.x, hi.x + grow.x) / strip.x - 0.2) / 0.6, 0.0, 1.0) * 0.6;
+      ink = clamp((run.y - run.x) / (y.y - y.x), 0.0, 1.0) * clamp((x.y - x.x) * strip.x / (hi.x - lo.x + 2.0 * grow.x), 0.0, 1.0);
+    } else ink = inkIn(lo - grow, hi + grow);
     // Rounded shoulders.
     float e = min(lx, wide - lx);
     float k = smoothstep(0.035, 0.0, e);
     n = normalize(n + vec3(lx < wide * 0.5 ? -1.0 : 1.0, 0, 0) * k * 0.9);
   }
   vec3 tint = mix(skin, mark, ink);
-  float vis = through(p, key, 0.15);
+  // The lip's shadow has a wide penumbra, and no two drums sit at quite the same height under it.
+  vec3 seat = vec3(0, d.z * 5.0, 0);
+  float vis = through(p + seat, key, 0.36 + d.z * 6.0);
   float open = through(p, vec3(0, 0.12, 0.99), 0.95);
   float lamb = max(dot(n, key), 0.0);
   vec3 lit = tint * (keyTint * 0.88 * lamb * vis + vec3(0.26, 0.25, 0.24) * open * (0.2 + 0.8 * n.z * n.z));
   lit += tint * groundTint * 0.10 * open;
   vec3 r = reflect(rd, n);
   float rough = mix(0.11, 0.2, ink);
-  lit += fresnel(vec3(mix(0.075, 0.025, ink)), dot(-rd, n)) * studio(r, rough) * through(p, r, 0.12);
+  lit += fresnel(vec3(mix(0.075, 0.025, ink)), dot(-rd, n)) * studio(r, rough + 0.03) * through(p + seat, r, 0.26);
   return lit;
 }
 
 void main() {
   vec2 q = (gl_FragCoord.xy + jitter) * 2.0 - res;
   q /= res.y;
-  vec3 f = normalize(look - eye), rt = normalize(cross(f, vec3(0, 1, 0))), up = cross(rt, f);
-  vec3 rd = normalize(f * fov + rt * q.x + up * q.y), ro = eye;
+  // Every pixel looks at its own moment of the camera move: fine grain instead of stacked copies of bright edges.
+  float when = h21(fract(gl_FragCoord.xy * vec2(0.7548777, 0.5698403) + shift) * 91.7) - 0.5;
+  vec3 from = eye + eyeGo * when;
+  vec3 f = normalize(look + lookGo * when - from), rt = normalize(cross(f, vec3(0, 1, 0))), up = cross(rt, f);
+  vec3 rd = normalize(f * fov + rt * q.x + up * q.y), ro = from;
   float cone = 2.0 / res.y / fov;            // width of a pixel at distance 1
 
   // Ground: exact colour, only ever darkened by what stands on it.
@@ -239,18 +275,22 @@ void main() {
       if (d < 0.0006 * t * cone * 700.0) { best = t; break; }
       t += d;
       if (t > tEnd) break;
-      if (rbox(pa.xy, win, 0.07) < 0.0 && ro.z + rd.z * t < FRONT - SHEET - 0.01) { inWindow = true; break; }
+      // Past the lip, whichever way it came: the rest of the journey is inside the case.
+      vec3 q = ro + rd * t;
+      if (q.z < FRONT - SHEET - 0.004 && rbox(q.xy, win + ROOM, 0.07) < 0.0) { inWindow = true; break; }
     }
   }
   // 2. Lever
   float xl = body.x + body.z;
   vec3 pl = ro + rd * ((1.6 - ro.z) / rd.z);
-  if (max(pl.x, pe.x) > xl - 0.05 && min(pl.x, pe.x) < xl + 0.42) {
+  // A ray that went in at the window can only meet the lever in front of it.
+  float reach = inWindow ? t : tEnd;
+  if (max(pl.x, pe.x) > xl - 0.05 && min(pl.x, pe.x) < xl + ARM + 0.22) {
     float s = (1.6 - ro.z) / rd.z;
     for (int i = 0; i < 48; i++) {
       vec2 h = handle(ro + rd * s);
       if (h.x < 0.0015) {
-        if (s < best) {
+        if (s < min(best, reach)) {
           best = s; hit = true;
           vec3 p = ro + rd * s; vec2 e = vec2(0.003, -0.003);
           vec3 n = normalize(e.xyy * handle(p + e.xyy).x + e.yyx * handle(p + e.yyx).x + e.yxy * handle(p + e.yxy).x + e.xxx * handle(p + e.xxx).x);
@@ -262,7 +302,7 @@ void main() {
         break;
       }
       s += h.x * 0.95;
-      if (s > tEnd) break;
+      if (s > reach) break;
     }
   }
 
@@ -275,9 +315,6 @@ void main() {
     float px = best * cone;
     if (bead(p) < shell(p)) {
       col = metal(BRASS, n, rd, 0.09, 1.0);
-    } else if (p.z < FRONT - 0.12 && dw < 0.02) {
-      // Inside of the case: blackened, lit only by what comes through.
-      col = shellTint * 0.25 * (0.15 + max(dot(n, key), 0.0) * through(p + n * 0.02, key, 0.2));
     } else {
       vec3 base = shellTint;
       float gloss = 0.028, f0 = 0.045;
@@ -321,7 +358,11 @@ void main() {
         float sh = 1.0 - 0.35 * smoothstep(0.2, 0.05, dw) * step(0.05, dw);
         vec3 lit = base * (keyTint * 0.98 * max(dot(n, key), 0.0) + vec3(0.26) * (0.75 + 0.25 * n.y) * sh);
         lit += base * groundTint * 0.35 * max(-n.y * 0.5 + 0.2, 0.0);
-        col = lit + fresnel(vec3(f0), dot(-rd, n)) * studio(reflect(rd, n), gloss);
+        // The flanks mirror the wall right behind the case, and that lies in the case's own shadow.
+        vec3 r = reflect(rd, n);
+        col = lit + fresnel(vec3(f0), dot(-rd, n)) * studio(r, gloss) * mix(1.0, 0.22, smoothstep(0.05, -0.35, r.z));
+        // The cut edge of the window falls into the dark of the case.
+        col *= mix(1.0, 0.1 + 0.25 * max(n.y, 0.0), smoothstep(FRONT - 0.02, FRONT - 0.17, p.z) * step(dw, 0.04));
       }
     }
   }
@@ -329,7 +370,10 @@ void main() {
   // 3. Drums and gears, through the window
   if (!hit && inWindow) {
     hit = true;
-    col = shellTint * 0.02;
+    vec3 wn;
+    float wall = wallAt(ro, rd, wn);
+    best = wall;
+    bool ok = false;
     vec2 far = tube(ro, rd, vec2(0), 1.0), out1 = tube(ro, rd, axis(), PINION + 0.05);
     float start = min(far.x, out1.x);
     if (start < 1e4) {
@@ -339,20 +383,21 @@ void main() {
       float room = lx < wide ? min(lx, wide - lx) : 0.0;
       if (i < 0.0 || i >= count) room = 0.0;
       if (far.x < 1e4 && room > abs(xh - xs) + 0.03) {
+        ok = true;
         best = far.x;
         vec3 p = ro + rd * best;
         col = shadeDrum(p, vec3(0, p.yz), rd, int(i), best * cone, false);
       } else {
-        float s1 = start; bool ok = false; float d = 0.0;
+        float s1 = start, d = 0.0;
         for (int k = 0; k < 80; k++) {
           d = works(ro + rd * s1);
           if (d < 0.0012) { ok = true; break; }
           s1 += d;
-          if (s1 > start + 3.0) break;
+          if (s1 > wall) break;
         }
-        best = s1;
-        col = shellTint * 0.02;
+        ok = ok && s1 < wall;
         if (ok) {
+          best = s1;
           vec3 p = ro + rd * s1;
           works(p);
           int what = kind, g = slot;
@@ -382,28 +427,31 @@ void main() {
           } else col = metal(STEEL, n, rd, 0.25, 0.15);
         }
       }
-      // The pinion shaft runs in front of the drums.
-      vec2 rod = tube(ro, rd, axis(), 0.042);
-      if (rod.x < best) {
-        vec3 p = ro + rd * rod.x;
-        vec3 n = vec3(0, (p.yz - axis()) / 0.042);
-        col = metal(STEEL, n, rd, 0.12, 0.3 + 0.7 * through(p, key, 0.2));
-      }
+    }
+    if (!ok) col = chamber(ro + rd * wall, wn, rd);
+    // The pinion shaft runs in front of the drums.
+    vec2 rod = tube(ro, rd, axis(), 0.042);
+    if (rod.x < best) {
+      vec3 p = ro + rd * rod.x;
+      vec3 n = vec3(0, (p.yz - axis()) / 0.042);
+      col = metal(STEEL, n, rd, 0.12, 0.3 + 0.7 * through(p, key, 0.2));
     }
   }
 
   if (!hit) {
     // Soft shadow: the outline of the case projected from several heights, softer the higher it is.
-    float sh = 0.0;
+    // Each height lets part of the light by, so the outlines melt into one another instead of leaving bands.
+    float pass = 1.0;
     vec2 slide = key.xy / key.z;
     for (int i = 0; i < 8; i++) {
       float h = 0.03 + float(i) * 0.27;
-      float k = 0.06 + h * 0.46;
-      sh = max(sh, smoothstep(k, -k * 1.25, rbox(gp.xy + slide * h * 0.8 - body.xy, body.zw - 0.05, 0.3)) * (0.8 - 0.12 * h));
+      float k = 0.09 + h * 0.5;
+      pass *= 1.0 - smoothstep(k, -k * 1.3, rbox(gp.xy + slide * h * 0.8 - body.xy, body.zw - 0.05, 0.3)) * (0.34 - 0.07 * h);
     }
+    float sh = 1.0 - pass;
     float amb = smoothstep(0.55, -0.1, rbox(gp.xy - body.xy, body.zw, 0.3)) * 0.3;
     // Lever: a thin shadow that slides with it.
-    float x0 = xl + 0.2;
+    float x0 = xl + ARM;
     vec2 tip = lever.yx * 1.36, bh = vec2(-BACK, tip.y - BACK);
     vec2 A = vec2(x0, 0.0) - slide * bh.x * 0.8, B = vec2(x0, tip.x) - slide * bh.y * 0.8;
     float u = clamp(dot(gp.xy - A, B - A) / dot(B - A, B - A), 0.0, 1.0);
