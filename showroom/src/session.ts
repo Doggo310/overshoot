@@ -26,9 +26,14 @@ export class Session {
   private lastAt = 0;
   private off: () => void;
 
-  constructor(readonly entry: Entry, readonly stage: HTMLElement, piece?: Piece<any>) {
+  readonly entry: Entry;
+  readonly stage: HTMLElement;
+  constructor(entry: Entry, stage: HTMLElement, piece?: Piece<any>) {
+    this.entry = entry;
+    this.stage = stage;
     // The showroom always loops and plays exits; neither is part of what the visitor changed.
-    this.piece = piece ?? entry.create(stage, { ...entry.options, loop: true, exit: true });
+    this.piece = piece ?? entry.create(stage, { ...entry.options, loop: true, exit: true, keepTake: true });
+    this.piece.set({ keepTake: true });
     this.off = this.piece.on('change', () => this.version.set((v) => v + 1));
   }
 

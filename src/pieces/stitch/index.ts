@@ -66,7 +66,9 @@ class StitchRibbon {
   private pos: Float32Array;
   private way: Float32Array;
   private info: Float32Array;
-  constructor(g: GL, readonly points: number) {
+  readonly points: number;
+  constructor(g: GL, points: number) {
+    this.points = points;
     const v = points * COPIES * 2;
     this.pos = new Float32Array(v * 4);
     this.way = new Float32Array(v * 4);

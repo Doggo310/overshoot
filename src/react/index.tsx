@@ -1,3 +1,4 @@
+'use client';
 /**
  * React wrapper for any Overshoot piece. Needs React 19, nothing else.
  *
@@ -11,7 +12,7 @@ import { createElement, useEffect, useImperativeHandle, useLayoutEffect, useRef,
 interface Live {
   readonly ready: Promise<void>;
   play(): void; pause(): void; replay(): void; destroy(): void;
-  seek(t: number): void;
+  seek(t: number, now?: boolean): void;
   set(options: object): void;
 }
 type Make = (target: HTMLElement, options?: any) => Live;
@@ -45,7 +46,7 @@ export function useOvershoot<C extends Make>(of: C, options: OptionsFor<C> & Con
   const told = useRef(onReady);
   const { time, play, paused, ...given } = options as Control & Record<string, unknown>;
   const run = time !== undefined ? undefined : play ?? (paused === undefined ? undefined : !paused);
-  if (time !== undefined || run !== undefined) given.trigger = 'manual';
+  if (time !== undefined || run !== undefined) { given.trigger = 'manual'; given.interactive ??= false; }
 
   // Compared by content, so { score: {…} } or [...] written inline is not a change.
   const now = new Map(Object.entries(given).filter(([, v]) => v !== undefined).map(([k, v]) => [k, JSON.stringify(v)]));
@@ -71,7 +72,7 @@ export function useOvershoot<C extends Make>(of: C, options: OptionsFor<C> & Con
     if (changed.length) piece.current?.set(Object.fromEntries(changed));
   });
 
-  useLayoutEffect(() => { if (time !== undefined) piece.current?.seek(time); }, [time, of, names]);
+  useLayoutEffect(() => { if (time !== undefined) piece.current?.seek(time, true); }, [time, of, names]);
   useLayoutEffect(() => {
     const p = piece.current;
     if (!p || run === undefined) return;

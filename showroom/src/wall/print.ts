@@ -57,7 +57,10 @@ export class Print {
   private lastT = NaN;
   private hold: ReturnType<typeof setInterval> | undefined;
 
-  constructor(readonly entry: Entry) {
+  readonly entry: Entry;
+
+  constructor(entry: Entry) {
+    this.entry = entry;
     const { id, name, line, ground } = entry;
     this.window.style.background = ground;
     this.window.append(this.art, h('a.open', { href: `#${id}`, 'aria-label': `${name}：${line}`, draggable: 'false' }));

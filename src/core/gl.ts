@@ -49,7 +49,10 @@ export class GL {
   readonly half: boolean;
   private trash: (() => void)[] = [];
 
-  constructor(readonly canvas: HTMLCanvasElement, opts: WebGLContextAttributes = {}) {
+  readonly canvas: HTMLCanvasElement;
+
+  constructor(canvas: HTMLCanvasElement, opts: WebGLContextAttributes = {}) {
+    this.canvas = canvas;
     const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', ...opts });
     if (!gl) throw new Error('overshoot: WebGL2 is not available');
     this.gl = gl;
@@ -284,7 +287,9 @@ export class Shutter {
   private scene: Target;
   private add: Program;
   private out: Program;
-  constructor(private g: GL, o: { depth?: boolean } = {}) {
+  private g: GL;
+  constructor(g: GL, o: { depth?: boolean } = {}) {
+    this.g = g;
     this.scene = g.target(4, 4, { float: true, depth: o.depth });
     this.sum = g.target(4, 4, { float: true });
     this.add = g.program(quadVert, `#version 300 es

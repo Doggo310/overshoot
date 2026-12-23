@@ -1,26 +1,28 @@
 import type { InputTrack } from './input';
 
+export interface SimSpec<S> {
+  /** Seconds per step, e.g. 1/240. */
+  dt: number;
+  /** Snapshot every n steps. */
+  every?: number;
+  init: () => S;
+  /** Advance `s` in place from time t to t + dt. */
+  advance: (s: S, t: number, input: InputTrack) => void;
+  clone: (s: S) => S;
+}
 /**
  * A simulation you can scrub. Steps are a fixed length and snapshots are kept along the way, so
  * asking for any time gives the same state whether you played there, jumped there or went back.
  */
 export class Sim<S> {
+  private readonly cfg: SimSpec<S>;
+  private readonly input: InputTrack;
   private state: S;
   private step = 0;
   private saved: S[] = [];
-  constructor(
-    private readonly cfg: {
-      /** Seconds per step, e.g. 1/240. */
-      dt: number;
-      /** Snapshot every n steps. */
-      every?: number;
-      init: () => S;
-      /** Advance `s` in place from time t to t + dt. */
-      advance: (s: S, t: number, input: InputTrack) => void;
-      clone: (s: S) => S;
-    },
-    private input: InputTrack,
-  ) {
+  constructor(cfg: SimSpec<S>, input: InputTrack) {
+    this.cfg = cfg;
+    this.input = input;
     this.state = cfg.init();
     this.saved[0] = cfg.clone(this.state);
   }
