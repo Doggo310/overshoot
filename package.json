@@ -1,0 +1,25 @@
+{
+  "name": "overshoot",
+  "version": "0.1.0",
+  "description": "Motion and UI pieces on a deterministic, seekable clock. Zero runtime dependencies.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite showroom",
+    "build": "node tools/bundle.mjs && tsc --noEmit && vite build showroom",
+    "check": "tsc --noEmit",
+    "bundle": "node tools/bundle.mjs"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ts5": "npm:typescript@^5.9.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}
