@@ -7,15 +7,15 @@
    "line": "同一座立體字，正面讀是一個詞，轉過去是另一個。",
    "ts": {
     "file": "ambiform.ts",
-    "bytes": 72391,
-    "gzip": 25048,
-    "lines": 1773
+    "bytes": 73142,
+    "gzip": 25285,
+    "lines": 1789
    },
    "js": {
     "file": "ambiform.js",
-    "bytes": 60126,
-    "gzip": 21180,
-    "lines": 1516
+    "bytes": 60744,
+    "gzip": 21378,
+    "lines": 1530
    },
    "core": [
     "params",
@@ -39,15 +39,15 @@
    "line": "長鏡頭裡的夜城，燈一直都在，只有對焦在移動。",
    "ts": {
     "file": "bokeh.ts",
-    "bytes": 124823,
-    "gzip": 42299,
-    "lines": 2858
+    "bytes": 125574,
+    "gzip": 42526,
+    "lines": 2874
    },
    "js": {
     "file": "bokeh.js",
-    "bytes": 107625,
-    "gzip": 36945,
-    "lines": 2500
+    "bytes": 108243,
+    "gzip": 37136,
+    "lines": 2514
    },
    "core": [
     "params",
@@ -71,15 +71,15 @@
    "line": "只轉最低一輪，其餘由齒輪從 9 帶到 0，一格一格進位。",
    "ts": {
     "file": "carry.ts",
-    "bytes": 100460,
-    "gzip": 34872,
-    "lines": 2315
+    "bytes": 101211,
+    "gzip": 35103,
+    "lines": 2331
    },
    "js": {
     "file": "carry.js",
-    "bytes": 86806,
-    "gzip": 30580,
-    "lines": 2042
+    "bytes": 87424,
+    "gzip": 30769,
+    "lines": 2056
    },
    "core": [
     "params",
@@ -102,15 +102,15 @@
    "line": "每個字都是真的會壓扁、黏住、彈回來的麻糬，可以捏著拉長再丟出去。",
    "ts": {
     "file": "mochi.ts",
-    "bytes": 144111,
-    "gzip": 47895,
-    "lines": 3372
+    "bytes": 144862,
+    "gzip": 48129,
+    "lines": 3388
    },
    "js": {
     "file": "mochi.js",
-    "bytes": 125551,
-    "gzip": 42194,
-    "lines": 2970
+    "bytes": 126169,
+    "gzip": 42376,
+    "lines": 2984
    },
    "core": [
     "params",
@@ -134,15 +134,15 @@
    "line": "給原稿與定稿兩句話，紅筆當場改給你看，鉛字再重排。",
    "ts": {
     "file": "redline.ts",
-    "bytes": 151525,
-    "gzip": 50454,
-    "lines": 3388
+    "bytes": 152172,
+    "gzip": 50663,
+    "lines": 3403
    },
    "js": {
     "file": "redline.js",
-    "bytes": 130794,
-    "gzip": 44276,
-    "lines": 2994
+    "bytes": 131308,
+    "gzip": 44440,
+    "lines": 3007
    },
    "core": [
     "params",
@@ -165,15 +165,15 @@
    "line": "畫面每一列看到的是不同時刻的同一塊字，轉動時成了彩帶。",
    "ts": {
     "file": "slitscan.ts",
-    "bytes": 74852,
-    "gzip": 26350,
-    "lines": 1806
+    "bytes": 75603,
+    "gzip": 26575,
+    "lines": 1822
    },
    "js": {
     "file": "slitscan.js",
-    "bytes": 61004,
-    "gzip": 21909,
-    "lines": 1502
+    "bytes": 61622,
+    "gzip": 22092,
+    "lines": 1516
    },
    "core": [
     "params",
@@ -196,15 +196,15 @@
    "line": "一條線把字繡完，再抓住線頭把整個字拆掉。",
    "ts": {
     "file": "stitch.ts",
-    "bytes": 158963,
-    "gzip": 53078,
-    "lines": 3510
+    "bytes": 159715,
+    "gzip": 53314,
+    "lines": 3526
    },
    "js": {
     "file": "stitch.js",
-    "bytes": 139922,
-    "gzip": 47312,
-    "lines": 3164
+    "bytes": 140541,
+    "gzip": 47506,
+    "lines": 3178
    },
    "core": [
     "params",
@@ -229,15 +229,15 @@
    "line": "格線跟著拍子推擠，字被拉長壓扁，筆畫粗細不變。",
    "ts": {
     "file": "stretch.ts",
-    "bytes": 92457,
-    "gzip": 31406,
-    "lines": 2045
+    "bytes": 93104,
+    "gzip": 31612,
+    "lines": 2060
    },
    "js": {
     "file": "stretch.js",
-    "bytes": 76892,
-    "gzip": 26471,
-    "lines": 1713
+    "bytes": 77406,
+    "gzip": 26632,
+    "lines": 1726
    },
    "core": [
     "params",

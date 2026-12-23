@@ -16,7 +16,7 @@ export function trace(r: Pick<Raster, 'data' | 'width' | 'height'>, tolerance = 
   const v = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : data[y * w + x]);
   const iso = 127.5;
   const cut = (a: number, b: number) => (iso - a) / (b - a);
-  // Each cell edge that crosses the iso level gets an id; segments link edge to edge, ink on the left.
+  // Each cell edge that crosses the iso level gets an id; segments link edge to edge, ink on the right.
   const next = new Map<number, number>();
   const pos = new Map<number, [number, number]>();
   const W = w + 2;
@@ -64,7 +64,7 @@ export function trace(r: Pick<Raster, 'data' | 'width' | 'height'>, tolerance = 
     }
     const points = tolerance > 0 ? simplify(pts, tolerance) : pts;
     const area = signedArea(points);
-    if (points.length >= 6 && Math.abs(area) > 0.5) out.push({ points, area: Math.abs(area), hole: area > 0 });
+    if (points.length >= 6 && Math.abs(area) > 0.5) out.push({ points, area: Math.abs(area), hole: area < 0 });
   }
   return out;
 }

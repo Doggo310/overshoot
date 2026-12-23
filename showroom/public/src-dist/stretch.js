@@ -210,7 +210,7 @@ const start = (fn) => {
   if (!raf) raf = requestAnimationFrame(beat);
 };
 
-const steps = [1, 0.75, 0.55, 0.4];
+const steps = [1, 0.7, 0.48, 0.3, 0.18];
 
 /** Turn a definition into something you call with an element. */
 function define(def) {
@@ -245,7 +245,7 @@ function define(def) {
     let width = 0;
     let height = 0;
     let fixed = null; // set while capturing
-    let tier = 0;
+    let tier = matchMedia('(pointer: coarse)').matches ? 1 : 0; // phones start one step down and climb if they can
     let still = true;
     let units = 1;
     let score;
@@ -274,7 +274,7 @@ function define(def) {
       get score() { return score; },
       get width() { return width; },
       get height() { return height; },
-      get dpr() { return baseDpr() * Math.max(0.5, Math.sqrt(quality())); },
+      get dpr() { return baseDpr() * Math.max(0.42, Math.sqrt(quality())); },
       input,
       canvas() {
         const c = document.createElement('canvas');
@@ -333,6 +333,9 @@ function define(def) {
       renderer.draw({ t: opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: quality() });
     }
 
+    /** Below a few pixels there is nothing to lay out. */
+    const roomy = () => width >= 8 && height >= 8;
+
     /* ---- clock ---- */
     let before = 0;
     let slow = 0;
@@ -340,7 +343,8 @@ function define(def) {
     function frame(now) {
       const gap = before ? now - before : 0;
       before = now;
-      if (!visible || !width || !height) return sleep();
+      if (fixed) return; // a capture owns the stage
+      if (!visible || !roomy()) return sleep();
       const moving = playing && !fixed;
       if (moving) {
         govern(gap);
@@ -420,7 +424,7 @@ function define(def) {
       wake();
       if (was) emit('pause');
     };
-    const relayoutIfSized = () => { if (width && height) relayout(); };
+    const relayoutIfSized = () => { if (roomy()) relayout(); };
     const replay = () => { time = 0; resting = 0; playing = false; play(); };
 
     /* ---- gestures become recordings ---- */
@@ -435,13 +439,14 @@ function define(def) {
       const record = (e, down, over) => {
         const r = root.getBoundingClientRect();
         if (!r.width) return;
-        if (!takeEnd) {
+        const first = !takeEnd;
+        if (first) {
           // First contact: the demo pass is kept up to now, the visitor owns the rest.
           if (score) time = Math.min(time, score.hold);
           input.touches = input.touches.filter((q) => q.t < time);
-          emit('take');
         }
         takeEnd = time + (def.settle ?? 2);
+        if (first) emit('take');
         input.record({ t: time + 1e-4, x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, down, over });
         renderer.onInput?.(time);
         if (!playing) { playing = true; before = 0; begun = true; emit('play'); }
@@ -472,7 +477,7 @@ function define(def) {
     /* ---- the outside world ---- */
     const poster = () => (score ? score.hold : 0) * (def.poster ?? 1);
     const wantStart = () => {
-      if (begun || !visible || !width || opts.trigger === 'manual') return;
+      if (begun || !visible || !roomy() || opts.trigger === 'manual') return;
       relayout();
       if (reduced.matches) { begun = true; time = poster(); wake(); return; }
       if (opts.trigger !== 'visible') { time = poster(); wake(); return; }
@@ -507,7 +512,7 @@ function define(def) {
     seen.observe(root);
 
     const ready = (async () => {
-      while (!dead && !(width && height)) await new Promise((r) => setTimeout(r, 30));
+      while (!dead && !roomy()) await new Promise((r) => setTimeout(r, 30));
       if (dead) return;
       relayout();
       for (let i = 0; i < fonts.length; i++) await fonts[i]; // the list may grow while waiting
@@ -555,6 +560,14 @@ function define(def) {
         mark('take');
         renderer.onInput?.(0);
         replay();
+      },
+      loadTake(touches) {
+        if (!touches.length) return;
+        input.touches = touches.slice();
+        takeEnd = input.last + (def.settle ?? 2);
+        renderer.onInput?.(0);
+        emit('take');
+        wake();
       },
       on(event, fn) {
         if (!listeners.has(event)) listeners.set(event, new Set());
@@ -819,7 +832,7 @@ function trace(r, tolerance = 0.25) {
   const v = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : data[y * w + x]);
   const iso = 127.5;
   const cut = (a, b) => (iso - a) / (b - a);
-  // Each cell edge that crosses the iso level gets an id; segments link edge to edge, ink on the left.
+  // Each cell edge that crosses the iso level gets an id; segments link edge to edge, ink on the right.
   const next = new Map();
   const pos = new Map();
   const W = w + 2;
@@ -867,7 +880,7 @@ function trace(r, tolerance = 0.25) {
     }
     const points = tolerance > 0 ? simplify(pts, tolerance) : pts;
     const area = signedArea(points);
-    if (points.length >= 6 && Math.abs(area) > 0.5) out.push({ points, area: Math.abs(area), hole: area > 0 });
+    if (points.length >= 6 && Math.abs(area) > 0.5) out.push({ points, area: Math.abs(area), hole: area < 0 });
   }
   return out;
 }

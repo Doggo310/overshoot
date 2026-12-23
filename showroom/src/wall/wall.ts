@@ -110,7 +110,7 @@ export function createWall(category: Category) {
     begun = true;
     if (hidden) return;
     if (calm.matches) clock.playing.set(false); // poster frames until someone moves the tape
-    else clock.t = -0.12;
+    else clock.t = 3.3; // open mid-act: every print has something on it in the first second
     clock.start();
   }
   const close = new IntersectionObserver((list) => {

@@ -218,8 +218,9 @@ export class GL {
     const long = index instanceof Uint32Array;
     const dispose = () => { gl.deleteVertexArray(vao); buffers.forEach((b) => gl.deleteBuffer(b)); if (ib) gl.deleteBuffer(ib); };
     this.trash.push(dispose);
+    const forget = () => { dispose(); this.trash = this.trash.filter((fn) => fn !== dispose); };
     const mesh: Mesh = {
-      vao, count, instances, indexed: !!index, dispose,
+      vao, count, instances, indexed: !!index, dispose: forget,
       update: (name, data) => {
         gl.bindBuffer(gl.ARRAY_BUFFER, buffers.get(name)!);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);

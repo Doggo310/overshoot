@@ -10,7 +10,7 @@
   text-align: center; line-height: 18px; white-space: nowrap; transition: background .12s, transform .25s var(--press);
 }
 .export-segments b { font-weight: 400; }
-.export-segments small { font: 400 11px/14px var(--num); color: var(--ink-2); letter-spacing: -.03em; }
+.export-segments small { font: 400 12px/14px var(--num); color: var(--ink-2); letter-spacing: -.03em; }
 .export-segments rect { fill: none; stroke: currentColor; stroke-width: 1.5; }
 .export-segments input:checked + span { background: var(--raised); }
 .export-segments input:checked + span rect { fill: currentColor; }

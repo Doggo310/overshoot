@@ -43,7 +43,7 @@ try {
   const info = await page.evaluate(async ([options, take]) => {
     window.p = window.make('#s', options);
     await p.ready;
-    if (take) for (const [t, x, y, d] of take) p.input.record({ t, x, y, down: !!d, over: true });
+    if (take) p.loadTake(take.map(([t, x, y, d]) => ({ t, x, y, down: !!d, over: true })));
     return { duration: p.duration, hold: p.score.hold, end: p.score.end, units: p.units, tracks: Object.fromEntries(Object.entries(p.score.tracks).map(([k, t]) => [k, t.keys.length])) };
   }, [options, opt.take ? JSON.parse(opt.take) : null]);
   console.log(JSON.stringify(info));
@@ -96,8 +96,9 @@ try {
     const ms = await page.evaluate(() => {
       const D = p.duration;
       const out = [];
-      for (let i = 0; i < 20; i++) { const a = performance.now(); p.ghost((D * i) / 20); out.push(performance.now() - a); }
-      return out.sort((x, y) => x - y)[10];
+      const one = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      for (let i = 0; i < 8; i++) { const a = performance.now(); const g = p.ghost((D * (i + 0.5)) / 8); const c = g.querySelector('canvas'); if (c) { one.drawImage(c, 0, 0, 1, 1); one.getImageData(0, 0, 1, 1); } out.push(performance.now() - a); }
+      return out.sort((x, y) => x - y)[4];
     });
     console.log(`median ${ms.toFixed(1)} ms/frame (software GL, includes read-back)`);
   } else {
