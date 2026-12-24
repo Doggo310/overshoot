@@ -1,6 +1,6 @@
 {
- "totalBytes": 14247568,
- "fileCount": 121,
+ "totalBytes": 14475600,
+ "fileCount": 126,
  "files": [
   {
    "family": "OS Sans TC",
@@ -1233,6 +1233,61 @@
    "stretch": null,
    "role": "simplified (fill)",
    "source": "LXGW WenKai TC"
+  },
+  {
+   "family": "OS Grotesk",
+   "file": "os-grotesk.woff2",
+   "bytes": 73344,
+   "chars": 562,
+   "weight": "100 900",
+   "style": "normal",
+   "stretch": null,
+   "role": "latin",
+   "source": "Inter Tight"
+  },
+  {
+   "family": "OS Wide",
+   "file": "os-wide.woff2",
+   "bytes": 49224,
+   "chars": 409,
+   "weight": "200 900",
+   "style": "normal",
+   "stretch": null,
+   "role": "latin",
+   "source": "Zalando Sans Expanded"
+  },
+  {
+   "family": "OS Didone",
+   "file": "os-didone.woff2",
+   "bytes": 36420,
+   "chars": 392,
+   "weight": "400 900",
+   "style": "normal",
+   "stretch": null,
+   "role": "latin",
+   "source": "Bodoni Moda"
+  },
+  {
+   "family": "OS Tall",
+   "file": "os-tall.woff2",
+   "bytes": 28012,
+   "chars": 449,
+   "weight": "400",
+   "style": "normal",
+   "stretch": null,
+   "role": "latin",
+   "source": "Anton"
+  },
+  {
+   "family": "OS Mono",
+   "file": "os-mono.woff2",
+   "bytes": 41032,
+   "chars": 415,
+   "weight": "100 900",
+   "style": "normal",
+   "stretch": null,
+   "role": "latin",
+   "source": "Geist Mono"
   },
   {
    "family": "OS B612",

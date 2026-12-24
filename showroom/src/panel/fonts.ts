@@ -17,6 +17,10 @@ export interface Face {
 const cjk = '"OS Sans TC", sans-serif';
 export const SYSTEM = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
 export const faces: Face[] = [
+  { family: 'OS Grotesk', name: 'Inter Tight', public: 'Inter Tight', weights: [100, 900, 100], after: cjk },
+  { family: 'OS Wide', name: 'Zalando Expanded', public: 'Zalando Sans Expanded', weights: [200, 900, 100], after: cjk },
+  { family: 'OS Didone', name: 'Bodoni Moda', public: 'Bodoni Moda', weights: [400, 900, 100], after: '"OS Serif TC", serif' },
+  { family: 'OS Tall', name: 'Anton', public: 'Anton', weights: [400, 400, 100], after: cjk },
   { family: 'OS Sans TC', name: '思源黑體', public: 'Noto Sans TC', weights: [100, 900, 100], after: 'sans-serif' },
   { family: 'OS Serif TC', name: '思源宋體', public: 'Noto Serif TC', weights: [200, 900, 100], after: 'serif' },
   { family: 'OS Round TC', name: '昭源環方', public: 'Chiron GoRound TC', weights: [200, 900, 100], after: 'sans-serif' },
@@ -24,8 +28,7 @@ export const faces: Face[] = [
   { family: 'OS Hand TC', name: '芫荽手寫', public: 'Iansui', weights: [400, 400, 100], after: 'cursive' },
   { family: 'OS Archivo', name: 'Archivo', public: 'Archivo', weights: [100, 900, 100], after: cjk },
   { family: 'OS Barlow Cond', name: 'Barlow Condensed', public: 'Barlow Condensed', weights: [500, 700, 100], after: cjk },
-  { family: 'OS B612', name: 'B612', public: 'B612', weights: [400, 700, 300], after: cjk },
-  { family: 'OS B612 Mono', name: 'B612 Mono', public: 'B612 Mono', weights: [400, 700, 300], after: cjk },
+  { family: 'OS Mono', name: 'Geist Mono', public: 'Geist Mono', weights: [100, 900, 100], after: cjk },
   { family: '', name: '系統字體', public: '', weights: [100, 900, 100], after: SYSTEM },
 ];
 export const faceOf = (font: string) => faces.find((f) => f.family && font.includes(`"${f.family}"`)) ?? faces[faces.length - 1];

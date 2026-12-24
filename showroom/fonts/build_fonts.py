@@ -64,6 +64,11 @@ CJK = [
          fill=dict(dir="lxgwwenkaitc", src="LXGWWenKaiTC-Regular.ttf", name="LXGW WenKai TC")),
 ]
 LATIN = [
+    dict(id="os-grotesk", family="OS Grotesk", dir="intertight", src="InterTight[wght].ttf", name="Inter Tight", weight="100 900"),
+    dict(id="os-wide", family="OS Wide", dir="zalandosansexpanded", src="ZalandoSansExpanded[wght].ttf", name="Zalando Sans Expanded", weight="200 900"),
+    dict(id="os-didone", family="OS Didone", dir="bodonimoda", src="BodoniModa[opsz,wght].ttf", name="Bodoni Moda", weight="400 900", axes={'opsz': 96}),
+    dict(id="os-tall", family="OS Tall", dir="anton", src="Anton-Regular.ttf", name="Anton", weight="400"),
+    dict(id="os-mono", family="OS Mono", dir="geistmono", src="GeistMono[wght].ttf", name="Geist Mono", weight="100 900"),
     dict(id="os-b612-400", family="OS B612", dir="b612", src="B612-Regular.ttf", name="B612", weight="400"),
     dict(id="os-b612-400-italic", family="OS B612", dir="b612", src="B612-Italic.ttf", name="B612", weight="400", style="italic"),
     dict(id="os-b612-700", family="OS B612", dir="b612", src="B612-Bold.ttf", name="B612", weight="700"),
@@ -75,6 +80,16 @@ LATIN = [
     dict(id="os-archivo", family="OS Archivo", dir="archivo", src="Archivo[wdth,wght].ttf", name="Archivo", weight="100 900", stretch="62% 125%"),
 ]
 SHA256 = {
+    "intertight/InterTight[wght].ttf": "b81b73dcb64df3c230cabade7df6c5773bf863233f24c9ee51087519f1f88b6f",
+    "intertight/OFL.txt": "50240ab035cf1b6b3307940235481d515c4b6de3ab1fa843dbe59e7892cb9d58",
+    "zalandosansexpanded/ZalandoSansExpanded[wght].ttf": "e3f331b7125dfdcd202f2135c8b48a3766ba5c4fafaa6fedad1bf37b01d6fb3b",
+    "zalandosansexpanded/OFL.txt": "411a22de2734b25584e4764f7212b004f241181ac04944a3bcee0e0371afe547",
+    "bodonimoda/BodoniModa[opsz,wght].ttf": "550f5e34ee0a828d7941b1fe9bc58b34e5260d3f33a61532e6d0a0114e79a5cf",
+    "bodonimoda/OFL.txt": "931dfe2e0cd3c9443295f5c1d754b8a8403bf060df50c1d5900267ade83d0046",
+    "anton/Anton-Regular.ttf": "a4ba3a92350ebb031da0cb47630ac49eb265082ca1bc0450442f4a83ab947cab",
+    "anton/OFL.txt": "ee67e6ee22790b7929f1a3769ca2801d565c64b5a9096942c1adf5596de9c9e4",
+    "geistmono/GeistMono[wght].ttf": "d00e590b8eb3a59acc329b2d044fd143ae935090b7da33199ebee27cc7de8196",
+    "geistmono/OFL.txt": "1781d2806a07d91c4edf4740b88449fab7d0eadad53f7c351b94cd4d4eb8c00f",
     "archivo/Archivo[wdth,wght].ttf": "0e094a7d3c7c4c25cf1310c4b30014f1dae9332220b1c2c88f4fa996f0b05053",
     "archivo/OFL.txt": "108b4e57c9c796d3d38d0428ca7ee39de47ad93187302718d9b2d8864b9b716b",
     "b612/B612-Bold.ttf": "91749541ac7b2c328b58832b7e2c4df809d7e2ba38d62a3a5aa3f8e38b271814",
@@ -346,6 +361,10 @@ def build_cjk(cfg, cache, out, trad, simp, pool):
 
 def build_latin(cfg, cache, out):
     font = TTFont(gf(cache, cfg["dir"], cfg["src"]), recalcTimestamp=False)
+    if "axes" in cfg:                                      # an axis nobody here varies, pinned
+        font = instancer.instantiateVariableFont(font, cfg["axes"])
+        buf = io.BytesIO(); font.save(buf); buf.seek(0)    # settle the tables before cutting
+        font = TTFont(buf, recalcTimestamp=False)
     cps = [c for c in LATIN_SET if c in font.getBestCmap()]
     feats = sorted({r.FeatureTag for t in ("GSUB", "GPOS") if t in font and font[t].table.FeatureList
                     for r in font[t].table.FeatureList.FeatureRecord} - {"aalt"})
