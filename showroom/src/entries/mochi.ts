@@ -6,7 +6,7 @@ export const entry: Entry = {
   create: mochi,
   name: '麻糬',
   latin: 'Mochi',
-  line: '每個字都是真的會壓扁、黏住、彈回來的麻糬，可以捏著拉長再丟出去。',
+  line: '會壓扁、黏住、彈回來的字。',
   options: { text: 'SOFT', font: '900 "OS Grotesk", sans-serif', palette: ['#111111', '#111111', '#f0240a', '#111111'], ground: '#e8e8e6', flour: 0, sheen: 1.4 },
   presets: [
     { name: 'SOFT', options: {} },

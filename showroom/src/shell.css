@@ -41,7 +41,12 @@
 .touched .caption b + b::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 2px 6px; background: var(--ink); }
 
 .receding .wall { transform: scale(.95); opacity: 0; }
-.receding .top, .receding .dock {
+.receding .top, .receding .dock { opacity: 0; }
+.gone { visibility: hidden; }
+.asleep { content-visibility: hidden; }
+.benched { overflow: hidden; }
+
+.dock {
   position: fixed; inset: auto 0 0; z-index: 4; height: calc(58px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
   display: grid; grid-template-columns: 62px 1fr; background: var(--panel); border-top: 1px solid var(--line); transition: opacity .24s; user-select: none;
 }
