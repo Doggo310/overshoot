@@ -521,6 +521,8 @@ interface Definition<P extends Params> {
   mount(host: Host<Values<P>>): Renderer;
   /** The most telling moment, as a fraction of the hold time. Used for posters and reduced motion. */
   poster?: number;
+  /** Pixels per CSS pixel this stage never goes below, however slow the device. For pieces with hairlines or small print. */
+  least?: (width: number, height: number) => number;
   /** Height / width when the container has no height of its own. */
   ratio?: number;
   /** 'press': dragging records a take. 'hover': moving over it is enough. */
@@ -699,7 +701,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       get score() { return score; },
       get width() { return width; },
       get height() { return height; },
-      get dpr() { return baseDpr() * Math.max(0.42, Math.sqrt(quality())); },
+      get dpr() { return Math.max(baseDpr() * Math.max(0.42, Math.sqrt(quality())), fixed ? 0 : Math.min(baseDpr(), def.least?.(width, height) ?? 0)); },
       input,
       canvas() {
         const c = document.createElement('canvas');

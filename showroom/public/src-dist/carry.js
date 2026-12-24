@@ -436,7 +436,7 @@ function define(def) {
       get score() { return score; },
       get width() { return width; },
       get height() { return height; },
-      get dpr() { return baseDpr() * Math.max(0.42, Math.sqrt(quality())); },
+      get dpr() { return Math.max(baseDpr() * Math.max(0.42, Math.sqrt(quality())), fixed ? 0 : Math.min(baseDpr(), def.least?.(width, height) ?? 0)); },
       input,
       canvas() {
         const c = document.createElement('canvas');

@@ -114,23 +114,8 @@ function redlineLayer(): RedlineLayer {
   return { canvas, ctx: canvas.getContext('2d')! };
 }
 
-/**
- * Hairlines and small print need pixels more than they need samples. A slow graphics card is given a coarser
- * picture, but this one never goes below 0.8 pixels per CSS pixel on a small stage.
- * The size is therefore set here, where the quality of the frame is known, and not from outside.
- */
-function redlineOwnSize(c: HTMLCanvasElement): (w: number, h: number) => void {
-  const real = (['width', 'height'] as const).map((k) => {
-    const own = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, k)!;
-    Object.defineProperty(c, k, { configurable: true, get: () => own.get!.call(c), set: () => {} });
-    return (v: number) => { const n = Math.max(1, Math.round(v)); if (c[k] !== n) own.set!.call(c, n); };
-  });
-  return (w, h) => { real[0](w); real[1](h); };
-}
-
 function mount(host: Host<Values<typeof params>>): Renderer {
   const view = host.canvas();
-  const resize = redlineOwnSize(view);
   const scene = new RedlineScene(view);
   // Rules the page has for p or span must not reach this text, hence the plain element and inline styles.
   const copy = document.createElement('div');
@@ -612,15 +597,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     layout,
     draw({ t, still, quality }) {
       const s = host.score, o = host.opts;
-      const { width: W, height: H, dpr } = host;
-      const best = dpr / Math.max(0.42, Math.sqrt(quality));
-      const scale = Math.max(dpr, Math.min(best, 0.8, Math.sqrt(160000 / (W * H))));
-      resize(W * scale, H * scale);
       setType(t, still);
       setWax(t, quality);
       const cam = at(s, 'camera', t);
       const c = redlineCamera(frame, host.width / host.height, o.view, 0.89 + 0.035 * cam, cam);
-      if (still) register(c);
+      register(c);
       const open = 1 / 72; // shorter than the type's shutter: the point has to stay readable
       const one = hold(t - open / 2), two = hold(t + open / 2);
       const shown = at(s, 'hand', t) > 0.002 || at(s, 'hand', t + open / 2) > 0.002;
@@ -651,5 +632,6 @@ export const redline = define({
   mount,
   poster: 0.66, // marked up, the pencil about to tap
   ratio: 0.625,
+  least: (w, h) => Math.min(0.8, Math.sqrt(160000 / (w * h))), // a slow device draws fewer samples before it loses the small print
   say: (o) => redlineCrop(o.after, REDLINE_MAX).replace(/\s+/g, ' ').trim(),
 });
