@@ -18,7 +18,7 @@ const category = (name: string, ids: string[] = []): Category => ({
 
 /** To open a category, list its pieces here. */
 export const categories: Category[] = [
-  category('文字動態', ['ambiform', 'bokeh', 'stitch', 'stretch', 'slitscan', 'mochi', 'carry', 'redline']),
+  category('文字動態', ['ambiform', 'bokeh', 'stitch', 'stretch', 'slitscan', 'press', 'carry', 'redline']),
   category('轉場'),
   category('光與材質'),
   category('粒子與物理'),

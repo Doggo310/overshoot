@@ -23,13 +23,13 @@ const params = {
   weave: num(1.25, '布紋粗細', { min: 0.5, max: 2.5, step: 0.05, unit: '線寬', hint: '一根紗的寬度，以繡線為準' }),
   pucker: num(1, '布面皺縮', { min: 0, max: 2, hint: '繡線把布拉緊的程度' }),
   rake: num(24, '斜光角度', { min: 10, max: 60, step: 1, unit: '°', hint: '越低，線的影子越長' }),
-  crop: num(1.15, '取景', { min: 0.6, max: 2, step: 0.01, unit: '×', hint: '0.9 看得到整個字，1 以上切出畫面' }),
+  crop: num(0.92, '取景', { min: 0.6, max: 2, step: 0.01, unit: '×', hint: '0.9 看得到整個字，1 以上會切出畫面' }),
   angle: num(1, '側拍角度', { min: -1.4, max: 1.4, step: 0.05, unit: '×', hint: '0 是正上方，負值從右邊拍' }),
   depth: num(1, '景深', { min: 0, max: 2 }),
 };
 type Options = Values<typeof params> & CommonOptions;
 
-function score(o: Options, n: number): Score {
+function score(_: Options, n: number): Score {
   // Seven strikes in time, then the machine opens up.
   const slow = Math.min(7, n * 0.3), away: [number, number, number, number] = [0.5, 0, 0.9, 0.55];
   return {

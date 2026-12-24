@@ -38,4 +38,5 @@ export const entry: Entry = {
     '打開「含退場」和循環：校樣抽走，下面是還沒改的那一張，正好接回開頭。',
   ],
   kind: 'video',
+  gpu: { film: [760, 560], load: 6 },
 };

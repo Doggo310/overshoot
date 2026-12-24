@@ -22,4 +22,5 @@ export const entry: Entry = {
     '打開「含退場」和循環：結尾鑽進筆畫，正好接上開頭。兩個底色設為透明可疊在影片上。',
   ],
   kind: 'video',
+  gpu: { film: [640, 560], load: 4 },
 };

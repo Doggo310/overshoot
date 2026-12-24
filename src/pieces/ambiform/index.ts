@@ -25,7 +25,7 @@ const params = {
   shade: num(1.25, '影子長度', { min: 0.2, max: 3, unit: '字高' }),
   height: num(1, '鏡頭高度', { min: 0.2, max: 3, unit: '×', hint: '越高，地面的影子越完整' }),
   gap: num(0.05, '字距', { min: 0.02, max: 0.4, hint: '以字高為單位；轉動時會自己讓開' }),
-  zoom: num(1, '取景', { min: 0.5, max: 2.4, unit: '×', hint: '1 時字已經切出畫面；小於 0.8 看得到全字' }),
+  zoom: num(1, '取景', { min: 0.5, max: 2.4, unit: '×', hint: '1 = 兩個詞停下時都完整；更大就切出畫面' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0＝關閉' }),
 };
 type Options = Values<typeof params> & CommonOptions;
@@ -726,19 +726,16 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         const yaw = crew('orbit', m, 3, -3) * rad;
         const shown = 2 * crew('frame', m, 0, 1);
         const across = shown < 1 ? mix(widest[0], widest[1], shown) : shown < 2 ? mix(widest[1], widest[2], shown - 1) : mix(widest[2], widest[0], shown / 2 - 1);
-        // At a zoom of 1 the word is larger than the picture: a sliver of the outer letters stays outside.
+        // At a zoom of 1 both words stand whole while they rest; the turn is seen from closer.
         const letter = across / Math.max(...rows.map((r) => r.length));
-        const need = (Math.max((tall - 0.06) * 1.08, (across - 0.46 * letter) / aspect) / 2 / o.zoom) * crew('dolly', m, 1, 1);
+        const need = (Math.max(tall / 0.83, (across * 1.07) / aspect) / 2 / o.zoom) * crew('dolly', m, 1, 1);
         const dist = need * FOV;
         const high = crew('rise', m, 0.24, 0.24) * o.height;
         const eyeY = dist * high;
         // Where the floor line runs: low enough to be large, high enough to leave room for the shadows.
         const units = tall / need;
-        const low = Math.max(Math.min(-0.61, Math.max(-0.86, 1 + 0.08 / need - units)), -units / 2 - 0.06);
-        // Tops leave the picture or keep clear of its edge, but never just touch it.
-        const lift = smooth(0.8, 0.92, low + units) * Math.max(0, Math.min(-0.51, 1.08 - units) - low);
-        const line = low + lift + Math.max(0, high - 0.4) * 0.3;
-        const aside = Math.min(0.35 * letter, Math.max(0.15 * letter, need * aspect - across / 2 + 0.12 * letter)) * (shown < 1 ? shown - 1 : shown < 2 ? (1 - shown) * 0.4 : -0.4 - 0.6 * (shown / 2 - 1)); // more is lost of the last letter than of the first, which carries the word
+        const line = -0.76 + 0.42 * Math.max(0, 1.66 - units) + Math.max(0, high - 0.4) * 0.3;
+        const aside = Math.max(0, Math.min(0.35 * letter, need * aspect - across / 2 - 0.08 * letter)) * (shown < 1 ? shown - 1 : shown < 2 ? (1 - shown) * 0.4 : -0.4 - 0.6 * (shown / 2 - 1));
         return { eye: [Math.sin(yaw) * dist + aside, eyeY, Math.cos(yaw) * dist], ahead: [-Math.sin(yaw), 0, -Math.cos(yaw)], shift: (-eyeY * FOV) / dist - line };
       };
       /** Everything that moves, at one moment. */

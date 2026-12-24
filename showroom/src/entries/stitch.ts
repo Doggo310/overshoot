@@ -23,4 +23,5 @@ export const entry: Entry = {
     '移動滑鼠可以帶著燈走；按住拖曳會撥動布紋和緞面的光澤。',
   ],
   kind: 'video',
+  gpu: { film: [960, 720], load: 7 },
 };

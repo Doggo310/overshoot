@@ -1,17 +1,17 @@
 /**
- * 麻糬  Mochi
- * 每個字都是真的會壓扁、黏住、彈回來的麻糬，可以捏著拉長再丟出去。
+ * 重壓  Press
+ * 壓板慢慢壓到底，泡棉字擠成一塊；一鬆開，全部彈回原形。
  *
  * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案（TypeScript），沒有相依套件。
  *
- *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@900&display=swap">
+ *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton:wght@400&display=swap">
  *   <div id="stage" style="height: 480px"></div>
  *
- *   import { mochi } from './mochi';
- *   const piece = mochi('#stage', { text: 'もちもち', font: '900 "Chiron GoRound TC", sans-serif' });
+ *   import { press } from './press';
+ *   const piece = press('#stage', { text: 'HOLD', font: '400 "Anton", sans-serif' });
  *
- * 網頁　這個檔案要經過 Vite 之類的建置工具；沒有建置工具就改用 mochi.js。
- * React　用同一批檔案裡的 react.tsx：<Overshoot of={mochi} style={{ height: 480 }} />，選項寫成屬性。
+ * 網頁　這個檔案要經過 Vite 之類的建置工具；沒有建置工具就改用 press.js。
+ * React　用同一批檔案裡的 react.tsx：<Overshoot of={press} style={{ height: 480 }} />，選項寫成屬性。
  * 高度　作品填滿容器，請給容器 height。沒有高度，或只寫 min-height 時，舞台維持 1.78:1。
  * 字體　`font` 只寫字重與字體名稱，不寫字級。字體要由頁面載入，沒載入就用系統字體。
  * 環境　需要 WebGL2。沒有、或顯示卡中途斷線時，同樣的字改用 Canvas 2D 繼續動，piece.failed 是 true，piece.why 寫原因；接得回來就自動接回。一頁最好不超過八件。
@@ -23,29 +23,29 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　drop 放手、heavy 最重的字、guide 引導歸位、breath 呼吸、pull 手指拉扯、tilt 地板傾斜、camera 鏡頭距離、light 柔光箱移動
+ * 軌道　slab 壓板行程、tilt 壓板傾斜、crane 開合模、guide 引導歸位、camera 鏡頭距離、orbit 鏡頭側移
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
- * · 兩到六個字最好看；換行會一排疊在一排上面，下排先落地。
- * · 粗圓體最像麻糬，細字體會變成麵條，建議字重 700 以上。
- * · 抓、拉、丟都會錄進時間軸，可以倒帶重看；手機上先橫向起手再拉，直向滑動留給頁面捲動。
- * · 點字腳下的地板會震一下，站著的字會跟著跳；丟遠的字會自己跳回原位。
+ * · 兩到六個粗體大寫字最有份量；換行或直幅會疊成幾排，每排都撐滿模槽，上排直接站在下排上。
+ * · 拖壓板可以自己壓，壓到一半放手也會彈；直接拉字也行，拉歪了會自己站回原位。每次操作都會錄進時間軸。
+ * · 壓力調到 1 時字幾乎認不得，要保持可讀請留在 0.8 以下。孔隙設 0 是矽膠，設 1 是粗孔泡棉。
+ * · 開場和退場都是整面壓板的顏色，循環時會接起來，也可以當轉場用。
+ * · 背景設為透明時，輸出只有字、影子和壓板。
  *
  * 選項
- *   text         'もちもち'            文字，最多 32 字          文字：可換行；太長會自動分行疊起來
+ *   text         'HOLD'                文字，最多 32 字          文字：可換行，每行都會撐滿模槽；直幅會自動疊成幾行
  *   font         字重與字體名稱                                  字體
- *                '900 "Yuanti TC", "Hiragino Maru Gothic ProN", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
- *   palette      顏色陣列                                        麻糬顏色：依序分給每個字
- *                ['#ee6f3c', '#f9cf63', '#f4a3b4', '#fbf3e2', '#9dbb68']
- *   ground       '#9ccbe6'             顏色或 'transparent'      背景：選透明時只留字和影子
- *   size         1                     0.5–1.25 ×                大小
- *   inflate      1                     0.35–1.6                  蓬度：字鼓起來的厚度
- *   softness     0.5                   0–1                       柔軟：落地壓扁和拉長的程度
- *   bounce       0.5                   0–1                       彈性：低：悶，一下就停；高：晃比較久
- *   gravity      20                    6–40                      重力
- *   stickiness   0.5                   0–1                       黏性：黏住地板和旁邊的字，要用力才拔得開
- *   flour        0.6                   0–1                       手粉：字上、地上和落地揚起的粉
- *   sheen        0.6                   0–1.5                     光澤：柔光箱映在表面的亮度
+ *                '900 "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'
+ *   letter       '#f4f4f2'             顏色                      字的顏色
+ *   slab         '#f0240a'             顏色                      壓板顏色：也會映在靠近它的字上
+ *   ground       '#b8b8b8'             顏色或 'transparent'      模槽顏色：選透明時只留字和壓板
+ *   pressure     0.8                   0.2–1                     壓力：壓板走到底時剩下多少空隙；1 = 幾乎全部填滿
+ *   softness     0.5                   0–1                       柔軟：低：硬，鬆開時彈得猛；高：軟，回得慢
+ *   bounce       0.6                   0–1                       回彈：鬆開後餘震的長短
+ *   plump        0.6                   0–1.5                     鼓起：受壓時正面往鏡頭凸出的程度
+ *   thickness    0.34                  0.08–0.7 em               厚度
+ *   grain        0.5                   0–1                       孔隙：0 = 緻密矽膠，1 = 粗孔泡棉
+ *   light        -35                   -70–70 °                  主燈方向：負值從左邊來
  *   shadow       1                     0–1                       陰影
  *   shutter      180                   0–360 °                   快門角度：動態模糊的長度，0 = 關閉
  *
@@ -114,7 +114,6 @@ type NumSpec = Extra & { min: number; max: number; step?: number; unit?: string 
 const num = (value: number, label: string, s: NumSpec): NumParam => ({ kind: 'num', default: value, label, step: 0.01, ...s });
 const text = (value: string, label: string, s: Extra & { max?: number; multiline?: boolean } = {}): TextParam => ({ kind: 'text', default: value, label, ...s });
 const color = (value: string, label: string, s: Extra & { clear?: boolean } = {}): ColorParam => ({ kind: 'color', default: value, label, ...s });
-const colors = (value: readonly string[], label: string, s: Extra = {}): ColorsParam => ({ kind: 'colors', default: value, label, ...s });
 const flag = (value: boolean, label: string, s: Extra = {}): FlagParam => ({ kind: 'flag', default: value, label, ...s });
 const pick = <T extends string>(value: NoInfer<T>, label: string, of: Record<T, string>, s: Extra = {}): PickParam<T> => ({ kind: 'pick', default: value, label, of, ...s });
 /** A CSS font shorthand without the size, e.g. '900 "Noto Sans TC", sans-serif'. */
@@ -228,43 +227,6 @@ const backends = new WeakMap<HTMLCanvasElement, Backend>();
 
 /* ================================================================================== core/glyph */
 
-/** Text measured the way typesetters see it: grapheme by grapheme, Chinese and Latin alike. */
-interface Glyph {
-  /** One grapheme: 字, A, é, 👨‍👩‍👧. */
-  ch: string;
-  /** Left edge of the advance box and the baseline, in px, relative to the block's top left. */
-  x: number;
-  y: number;
-  /** Advance width, tracking excluded. */
-  w: number;
-  line: number;
-  /** Order within the text, spaces not counted. This is what stagger uses. */
-  i: number;
-  cjk: boolean;
-}
-interface TextBlock {
-  glyphs: Glyph[];
-  lines: { x: number; y: number; w: number; from: number; to: number }[];
-  /** Size of the block and of the em. */
-  width: number;
-  height: number;
-  size: number;
-  /** Distance from baseline to the top and bottom of the ink that this font can produce. */
-  ascent: number;
-  descent: number;
-}
-interface TextSpec {
-  font: string;
-  size: number;
-  /** Extra space between glyphs, in em. */
-  tracking?: number;
-  /** Baseline to baseline, in em. */
-  leading?: number;
-  /** Wrap at this width in px. */
-  width?: number;
-  align?: 'left' | 'center' | 'right';
-}
-
 let seg: Intl.Segmenter | null | undefined;
 function graphemes(s: string): string[] {
   seg ??= typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' }) : null;
@@ -273,115 +235,12 @@ function graphemes(s: string): string[] {
 
 const isCjk = (ch: string) => /[\u2e80-\u303f\u3040-\u30ff\u3100-\u312f\u31a0-\u31ef\u3400-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[\ud840-\ud888]/.test(ch);
 
-/* Kinsoku: what may not begin a line, and what may not end one. */
-const noStart = new Set('、。，．・：；？！）〕］｝〉》」』】〗〙〞’”…‥—～ー々!),.:;?]}%‰℃');
-const noEnd = new Set('（〔［｛〈《「『【〖〘〝‘“([{$£¥#');
-
 let pen: CanvasRenderingContext2D | undefined;
 /** A shared 2D context for measuring. */
 function measurer(spec: string, px: number): CanvasRenderingContext2D {
   pen ??= document.createElement('canvas').getContext('2d')!;
   pen.font = fontAt(spec, px);
   return pen;
-}
-
-/** Break, measure and place text. Newlines are honoured; Latin words stay whole. */
-function layoutText(source: string, spec: TextSpec): TextBlock {
-  const { font, size, tracking = 0, leading = 1.2, width = Infinity, align = 'left' } = spec;
-  const ctx = measurer(font, size);
-  const gap = tracking * size;
-  type Atom = { chars: string[]; ws: number[]; w: number; space: boolean };
-  const box = ctx.measureText('國Ågj');
-  const ascent = box.actualBoundingBoxAscent;
-  const descent = box.actualBoundingBoxDescent;
-
-  const rows: Atom[][] = [];
-  for (const para of source.split('\n')) {
-    // 1. atoms: a CJK glyph, a Latin word, or a run of spaces
-    const atoms: Atom[] = [];
-    let word: string[] = [];
-    const push = (chars: string[], space = false) => {
-      if (!chars.length) return;
-      const ws = chars.map((c, k) => {
-        if (space || k === chars.length - 1) return ctx.measureText(c).width;
-        return ctx.measureText(c + chars[k + 1]).width - ctx.measureText(chars[k + 1]).width; // keeps kerning
-      });
-      atoms.push({ chars, ws, w: ws.reduce((a, b) => a + b + gap, 0), space });
-    };
-    for (const ch of graphemes(para)) {
-      if (/^\s$/.test(ch)) { push(word); word = []; push([ch], true); }
-      else if (isCjk(ch)) { push(word); word = []; push([ch]); }
-      else word.push(ch);
-    }
-    push(word);
-    // 2. lines
-    let row: Atom[] = [];
-    let used = 0;
-    const flush = () => {
-      while (row.length && row[row.length - 1].space) row.pop();
-      rows.push(row);
-      row = [];
-      used = 0;
-    };
-    for (const a of atoms) {
-      if (used + a.w - gap > width + 0.01 && row.some((r) => !r.space) && !a.space) {
-        const carry: Atom[] = [];
-        const solid = () => row.filter((r) => !r.space).length;
-        // Move atoms down until the break is legal on both sides.
-        let head = a;
-        while (solid() > 1) {
-          const tail = row[row.length - 1];
-          if (tail.space) break;
-          if (!noStart.has(head.chars[0]) && !noEnd.has(tail.chars[tail.chars.length - 1])) break;
-          carry.unshift(row.pop()!);
-          head = tail;
-        }
-        flush();
-        for (const c of carry) { row.push(c); used += c.w; }
-      }
-      if (!row.length && a.space) continue;
-      row.push(a);
-      used += a.w;
-    }
-    flush();
-  }
-
-  // 3. place
-  const lineH = leading * size;
-  const lines: TextBlock['lines'] = [];
-  const glyphs: Glyph[] = [];
-  const widths = rows.map((r) => r.reduce((w, a) => w + a.w, 0) - (r.length ? gap : 0));
-  const full = Math.max(0, ...widths);
-  const outer = width === Infinity ? full : Math.max(width, full);
-  rows.forEach((r, k) => {
-    let x = align === 'left' ? 0 : align === 'center' ? (outer - widths[k]) / 2 : outer - widths[k];
-    const y = ascent + k * lineH;
-    const from = glyphs.length;
-    lines.push({ x, y, w: widths[k], from, to: from });
-    for (const a of r) {
-      a.chars.forEach((ch, q) => {
-        if (!a.space) glyphs.push({ ch, x, y, w: a.ws[q], line: k, i: glyphs.length, cjk: isCjk(ch) });
-        x += a.ws[q] + gap;
-      });
-    }
-    lines[k].to = glyphs.length;
-  });
-  return { glyphs, lines, width: outer, height: ascent + descent + (rows.length - 1) * lineH, size, ascent, descent };
-}
-
-/** The largest size at which the text fits a box, wrapping allowed. */
-function fitText(source: string, spec: Omit<TextSpec, 'size' | 'width'>, box: { width: number; height: number; max?: number; wrap?: boolean }): TextBlock {
-  let lo = 4;
-  let hi = box.max ?? Math.max(box.width, box.height) * 1.5;
-  const tryAt = (size: number) => layoutText(source, { ...spec, size, width: box.wrap === false ? undefined : box.width });
-  const words = (b: TextBlock) => b.lines.every((l) => l.w <= box.width + 0.5);
-  for (let i = 0; i < 14; i++) {
-    const mid = (lo + hi) / 2;
-    const b = tryAt(mid);
-    if (b.height <= box.height && words(b)) lo = mid;
-    else hi = mid;
-  }
-  return tryAt(lo);
 }
 
 /** Coverage of one string drawn at a size, cropped to its ink plus padding. */
@@ -1476,341 +1335,6 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
   return Object.assign(create, { def });
 }
 
-/* ========================================================================== pieces/mochi/paint */
-
-/** Most letters one mesh carries. */
-const MOCHI_MAX = 32;
-
-/* Shared by every pass that draws the dough: smooth skinning by position and deformation gradient. */
-const skin = `
-uniform highp sampler2D nodes;
-uniform float lag, puff;
-layout(location = 0) in vec4 rest;     // x, y, swell, body
-layout(location = 1) in vec2 pixel;
-layout(location = 2) in vec4 n0;
-layout(location = 3) in vec4 n1;
-layout(location = 4) in vec4 w0;
-layout(location = 5) in vec4 w1;
-layout(location = 6) in float side;
-vec2 drift = vec2(0);      // speed of this vertex
-vec4 cellAt(int i) { return texelFetch(nodes, ivec2(i & 511, i >> 9), 0); }
-void bend(float n, float w, inout vec2 p, inout vec4 f) {
-  if (w <= 0.0) return;
-  int i = int(n) * 2;
-  vec4 a = cellAt(i), b = cellAt(i + 1);
-  p += w * (a.xy + a.zw * lag);
-  drift += w * a.zw;
-  f += w * b;
-}
-/* World position of this vertex; f = deformation gradient (row major), thick = how much it bulges. */
-vec3 dough(out vec4 f, out float thick) {
-  vec2 p = vec2(0); f = vec4(0);
-  for (int k = 0; k < 4; k++) bend(n0[k], w0[k], p, f);
-  for (int k = 0; k < 4; k++) bend(n1[k], w1[k], p, f);
-  p += vec2(dot(f.xy, rest.xy), dot(f.zw, rest.xy));
-  thick = pow(clamp(f.x * f.w - f.y * f.z, 0.3, 2.6), -0.7);
-  return vec3(p, side * puff * thick * sqrt(rest.z));
-}`;
-
-/** Straight-on map of the letters: colour and height. Blurred, it answers "what is near this point?" */
-const mochiFrontVert = `#version 300 es
-precision highp float;${skin}
-uniform vec4 frame;        // x0, y0, width, height
-uniform vec3 tint[${MOCHI_MAX}];
-out vec4 v;
-void main() {
-  vec4 f; float t;
-  vec3 p = dough(f, t);
-  v = vec4(tint[int(rest.w)], p.z);
-  gl_Position = vec4((p.xy - frame.xy) / frame.zw * 2.0 - 1.0, 0.0, 1.0);
-}`;
-const mochiFrontFrag = `#version 300 es
-precision highp float;
-in vec4 v; out vec4 o;
-void main() { o = vec4(v.rgb, 0.25 + v.a); }`;
-
-/** The same view, but how fast everything moves. Blurred, it also covers the air a letter is about to pass through. */
-const mochiDriftVert = `#version 300 es
-precision highp float;${skin}
-uniform vec4 frame;
-out vec4 v;
-void main() {
-  vec4 f; float t;
-  vec3 p = dough(f, t);
-  v = vec4(drift, 0.0, 1.0);
-  gl_Position = vec4((p.xy - frame.xy) / frame.zw * 2.0 - 1.0, 0.0, 1.0);
-}`;
-const mochiDriftFrag = `#version 300 es
-precision highp float;
-in vec4 v; out vec4 o;
-void main() { o = v; }`;
-
-const mochiBlurFrag = `#version 300 es
-precision highp float;
-in vec2 uv; out vec4 o;
-uniform sampler2D src;
-uniform vec2 dir;
-void main() {
-  vec4 c = vec4(0); float s = 0.0;
-  for (int i = -5; i <= 5; i++) { float x = float(i) / 2.4, w = exp(-0.5 * x * x); c += w * texture(src, uv + dir * float(i)); s += w; }
-  o = c / s;
-}`;
-
-const mochiCopyFrag = `#version 300 es
-precision highp float;
-in vec2 uv; out vec4 o;
-uniform sampler2D src;
-uniform float weight;
-void main() { o = texture(src, uv) * weight; }`;
-
-/** Motion blur while playing: one drawing, smeared along the speed found at each place. A paused frame gets the real thing. */
-const mochiSmearFrag = `#version 300 es
-precision highp float;
-in vec2 uv; out vec4 o;
-uniform sampler2D src, drift;
-uniform vec4 frame;
-uniform vec3 eye0, camR, camU, camF, lens;
-uniform float open, taps;
-void main() {
-  // Where this pixel meets the plane the letters stand in.
-  vec2 q = (uv * 2.0 - 1.0) / lens.xy;
-  vec3 ray = camF + camR * q.x + camU * q.y;
-  float far = -eye0.z / ray.z;
-  vec2 at = eye0.xy + ray.xy * far;
-  vec4 d = texture(drift, (at - frame.xy) / frame.zw);
-  vec2 go = d.a > 0.004 ? d.xy / d.a * open / far : vec2(0.0);
-  go = 0.5 * lens.xy * vec2(dot(vec3(go, 0.0), camR), dot(vec3(go, 0.0), camU));
-  if (dot(go, go) < 1e-6) { o = texture(src, uv); return; }
-  float a = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
-  o = vec4(0.0);
-  for (float i = 0.5; i < taps; i++) o += texture(src, uv + go * ((i + a * 0.7) / taps - 0.5));
-  o /= taps;
-}`;
-
-/** The hand-made part, baked into a tile that repeats every two em: dents and tooth (xy), flour in patches (z), loose grains (w). */
-const mochiNoiseFrag = `#version 300 es
-precision highp float;
-in vec2 uv; out vec4 o;
-float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-float n(vec2 p, float cells) {
-  p *= cells;
-  vec2 i = floor(p), f = fract(p), j = mod(i + 1.0, cells); i = mod(i, cells); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(h21(i + cells), h21(vec2(j.x, i.y) + cells), f.x), mix(h21(vec2(i.x, j.y) + cells), h21(j + cells), f.x), f.y);
-}
-/* One grain per cell, some missing. */
-float grains(vec2 p, float cells, float some) {
-  p *= cells;
-  vec2 i = mod(floor(p), cells), f = fract(p) - 0.5;
-  vec2 c = vec2(h21(i + 3.1), h21(i + 7.7)) - 0.5;
-  float r = 0.10 + 0.22 * h21(i + 1.3);
-  return step(h21(i + 9.2), some) * smoothstep(r, r * 0.3, length(f - c * 0.5));
-}
-void main() {
-  vec2 e = vec2(0.01, 0.0), k = e * 0.2;
-  vec2 dent = vec2(n(uv + e, 14.0), n(uv + e.yx, 14.0)) - n(uv, 14.0);
-  vec2 tooth = vec2(n(uv + k, 240.0), n(uv + k.yx, 240.0)) - n(uv, 240.0);
-  float patchy = smoothstep(0.40, 0.85, n(uv, 9.0) * 0.6 + n(uv, 23.0) * 0.4);
-  float loose = grains(uv, 92.0, 0.12 + 0.5 * patchy) + 0.7 * grains(uv, 166.0, 0.14 + 0.6 * patchy);
-  o = vec4(0.5 - dent * 0.84 + tooth * 0.12, patchy, clamp(loose * 0.6, 0.0, 1.0));
-}`;
-
-/* Everything that both the dough and the ground need to know about light. */
-const light = `
-uniform sampler2D near1, near2, near3, noise;
-uniform vec4 frame;
-uniform vec3 toLight, eye;
-uniform vec3 ground;
-uniform float shade, flour, span;
-vec2 onMap(vec2 p) { return (p - frame.xy) / frame.zw; }
-vec3 shoulder(vec3 c) { return mix(c, 0.78 + 0.22 * (1.0 - exp(-(c - 0.78) / 0.22)), step(0.78, c)); }
-`;
-
-const view = `
-uniform vec3 eye0, camR, camU, camF;
-uniform vec3 lens;         // focal / aspect, focal, -
-vec4 project(vec3 p) {
-  vec3 q = p - eye0;
-  float w = dot(q, camF);
-  return vec4(vec2(dot(q, camR) * lens.x, dot(q, camU) * lens.y), (w - 1.0) / 60.0 * 2.0 * w - w, w);
-}`;
-
-const mochiGroundFrag = `#version 300 es
-precision highp float;
-in vec2 uv; out vec4 o;
-${light}
-uniform vec3 camR, camU, camF, lens;
-uniform float solid;
-/* The letters stand in one plane, so the shadow at a point behind them is what the light crosses there: sharp near the foot, wide further back. */
-float fallen(vec3 p) {
-  float s = max(-p.z, 0.0) / toLight.z;
-  vec2 at = p.xy + toLight.xy * s, m = onMap(at);
-  float soft = 0.05 + 0.18 * s;
-  float a = mix(texture(near1, m).a * 3.0, texture(near2, m).a * 2.9, smoothstep(0.05, 0.17, soft));
-  a = mix(a, texture(near3, m).a * 2.7, smoothstep(0.17, 0.42, soft));
-  return smoothstep(0.05, 1.0, a) * smoothstep(0.10, -0.04, p.z);
-}
-void main() {
-  vec2 q = (uv * 2.0 - 1.0) / lens.xy;
-  vec3 rd = normalize(camF + camR * q.x + camU * q.y);
-  float t = rd.y < -0.001 ? -eye.y / rd.y : 1e3;
-  t = min(t, 1e3);
-  vec3 p = eye + rd * t;
-  // The sweep: the floor curves up into the backdrop without a line.
-  float back = smoothstep(0.34, 0.02, -rd.y);
-  vec2 d = vec2(p.x, p.z * 1.3) / (span + 0.4);
-  vec3 base = ground * (0.88 + 0.20 * exp(-dot(d, d) * 0.45));
-  base = mix(base, mix(ground, vec3(1.0), 0.42), back * 0.85);
-  float fall = 1.0;
-  vec3 tone = vec3(1.0), glow = vec3(0.0);
-  if (-p.z < 6.0) {
-    float z = abs(p.z);
-    // What stands close by takes light from the dome and gives some of its own colour back.
-    vec4 a = texture(near1, onMap(vec2(p.x, 0.05))), b = texture(near2, onMap(vec2(p.x, 0.22)));
-    float touch = smoothstep(0.02, 0.32, a.a) * exp(-z * z / 0.020);
-    float stand = smoothstep(0.0, 0.42, b.a) * exp(-z / 0.42);
-    float ao = (1.0 - 0.80 * touch * shade) * (1.0 - 0.5 * stand * shade);
-    float key = 1.0 - fallen(p) * 0.92 * shade * smoothstep(6.0, 3.5, -p.z);
-    vec3 dim = ground * vec3(0.44, 0.52, 0.68) * 0.9;
-    tone = mix(dim + 0.05, vec3(1.0), key) * mix(ground * 0.55, vec3(1.0), ao);
-    fall = key * ao;
-    glow = b.rgb * exp(-z / 0.42) * 0.20 * ground;
-    // A dusting of flour where the letters come down.
-    float zone = exp(-z * z / 0.10) * smoothstep(span + 0.9, span - 0.4, abs(p.x)) * flour;
-    if (zone > 0.004) {
-      vec2 n = texture(noise, p.xz * vec2(0.46, 0.7) + 0.3).zw;
-      base = mix(base, vec3(0.97), clamp((n.y * 1.1 + 0.30 * n.x) * zone * 0.8, 0.0, 0.85));
-    }
-  }
-  if (solid > 0.5) o = vec4(shoulder(base * tone + glow), 1.0);
-  else o = vec4(0.0, 0.0, 0.0, clamp((1.0 - fall) * 0.62, 0.0, 1.0));
-}`;
-
-const mochiVert = `#version 300 es
-precision highp float;${skin}
-${view}
-uniform vec3 tint[${MOCHI_MAX}];
-out vec3 at;
-out vec2 tex;
-out vec4 grad;
-out float bulge;
-out vec3 own;
-out vec2 who;
-void main() {
-  vec4 f; float t;
-  at = dough(f, t);
-  // Inverse transpose of the deformation carries gradients from the rest shape to the present.
-  float d = max(f.x * f.w - f.y * f.z, 0.15);
-  grad = vec4(f.w, -f.z, -f.y, f.x) / d;
-  bulge = t;
-  tex = pixel;
-  own = tint[int(rest.w)];
-  who = vec2(rest.w, side);
-  gl_Position = project(at);
-}`;
-
-const mochiFrag = `#version 300 es
-precision highp float;
-in vec3 at; in vec2 tex; in vec4 grad; in float bulge;
-in vec3 own; in vec2 who;
-out vec4 o;
-${light}
-uniform sampler2D tiles;
-uniform vec2 tilesSize;
-uniform float puff, sheen;
-void main() {
-  if (at.y < -0.012 && abs(at.x) < span + 1.5) discard;   // pressed into the floor
-  vec4 q = texture(tiles, tex / tilesSize);
-  float swell = max(q.x, 0.0);
-  vec2 g = vec2(dot(grad.xy, q.yz), dot(grad.zw, q.yz));
-  // height = puff * sqrt(swell): written this way the normal stays finite right up to the edge.
-  vec3 n = normalize(vec3(-0.5 * puff * bulge * g, sqrt(swell) + 1e-4));
-  n.z *= who.y;
-  vec4 hand = texture(noise, tex / 320.0 + who.x * vec2(0.37, 0.61));
-  vec2 bump = hand.xy - 0.5;
-  n = normalize(vec3(n.xy + bump * (0.5 + 0.3 * flour), n.z));
-  vec3 v = normalize(eye - at);
-  float nv = clamp(dot(n, v), 0.0, 1.0);
-
-  /* flour clings in patches, more on top */
-  float dusted = clamp((0.10 + hand.z * 0.34 + hand.w * 0.62) * (0.75 + 0.4 * n.y) * flour, 0.0, 0.72);
-  vec3 skinTone = mix(own, vec3(0.98, 0.955, 0.925), dusted);
-
-  /* key: a wide softbox; red travels furthest inside the dough, so the terminator is warm */
-  float ndl = dot(n, toLight);
-  vec3 wrap = vec3(0.62, 0.40, 0.30);
-  vec3 lam = clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0);
-  lam *= lam * (0.35 / (lam + 0.35)) * 1.35;
-  // Strokes shade each other: is there dough higher than the ray, a little and a bit further towards the light?
-  vec3 s1 = at + toLight * 0.10, s2 = at + toLight * 0.27;
-  vec4 a = texture(near1, onMap(s1.xy)), b = texture(near2, onMap(at.xy + n.xy * 0.27));
-  float hid = smoothstep(0.0, 0.13, a.a - 0.25 - s1.z) * 0.55 + smoothstep(0.0, 0.16, texture(near2, onMap(s2.xy)).a - 0.24 - s2.z) * 0.5;
-  float key = 1.0 - clamp(hid, 0.0, 1.0) * shade * smoothstep(-0.35, 0.15, ndl);
-  vec3 lit = pow(vec3(key), vec3(0.62, 0.88, 1.0));
-
-  /* the rest of the room, and what neighbours take away from it */
-  float up = max(at.z, 0.0);
-  float occ = smoothstep(0.02, 0.30, texture(near1, onMap(at.xy + n.xy * 0.085)).a - 0.17 - up * 0.8) * 0.55 * (1.0 - n.z * 0.6);
-  occ += smoothstep(0.05, 0.40, b.a - 0.06 - up * 0.7) * 0.34 * (1.0 - n.z * 0.5);
-  float down = exp(-max(at.y, 0.0) / 0.10) * clamp(0.45 - n.y, 0.0, 1.0);
-  float ao = clamp(1.0 - (occ + down * 0.7) * shade, 0.08, 1.0);
-  // Light trapped between coloured walls picks up their colour instead of going grey.
-  vec3 ao3 = max(vec3(ao), ((skinTone * 2.0404 - 0.3324) * -ao + (skinTone * 4.7951 - 0.6417)) * -ao * ao + ao * (skinTone * 2.7552 + 0.6903));
-  ao3 = mix(vec3(ao), clamp(ao3, 0.0, 1.0), 0.8);
-  vec3 sky = mix(ground, vec3(1.0), 0.62);
-  vec3 dome = mix(ground * 0.52, sky, 0.5 + 0.5 * n.y) * 0.44 + vec3(0.10) * clamp(n.z, 0.0, 1.0);
-  vec3 kin = b.rgb * clamp(length(n.xy), 0.0, 1.0) * 0.30 * smoothstep(0.05, 0.3, b.a);
-
-  vec3 light = vec3(1.03, 0.99, 0.94) * lam * lit * 1.02 + dome * ao3 + kin * ao;
-  // Where little light arrives it has travelled through more dough: deeper colour, not greyer.
-  float dimness = 1.0 - clamp(dot(light, vec3(0.34)), 0.0, 1.0);
-  vec3 c = pow(skinTone, vec3(1.0 + 0.55 * dimness)) * light * (1.0 + 0.12 * dimness);
-
-  /* thin parts let light through */
-  float thin = exp(-swell * 110.0);
-  c += own * own * vec3(1.0, 0.72, 0.55) * thin * (0.14 + 0.24 * clamp(dot(-v, toLight) + 0.6, 0.0, 1.0)) * ao;
-
-  /* reflections: the softbox itself, broken up by powder, a strip behind, and the velvet rim that only powder has */
-  vec3 r = reflect(-v, n);
-  vec3 side = normalize(cross(vec3(0, 1, 0), toLight)), upper = cross(toLight, side);
-  float rl = dot(r, toLight);
-  vec2 box = abs(vec2(dot(r, side), dot(r, upper)) / max(rl, 1e-3)) - vec2(0.58, 0.36);
-  float edge = 0.30 + 0.55 * dusted;
-  float soft = rl > 0.0 ? smoothstep(edge, -edge, box.x) * smoothstep(edge, -edge, box.y) : 0.0;
-  float nf = 1.0 - nv, fres = 0.04 + 0.96 * nf * nf * nf * nf * nf;
-  c += soft * (0.19 + fres * 0.5) * sheen * lit * (1.0 - dusted * 0.9) * (0.8 + bump.x * 2.0);
-  c += smoothstep(0.35, 0.95, dot(r, vec3(0.692, 0.507, -0.553))) * 0.10 * ao * sheen;
-  c += mix(own, vec3(1.0), 0.6) * nf * nf * (0.10 + 0.14 * flour) * (0.4 + 0.6 * ao) * (0.55 + 0.45 * n.y) * ao;
-  o = vec4(shoulder(c), 1.0);
-}`;
-
-const mochiDustVert = `#version 300 es
-precision highp float;
-${view}
-layout(location = 0) in vec2 corner;
-layout(location = 1) in vec4 grain;    // x, y, z, radius
-layout(location = 2) in float veil;
-out vec2 c; out float a;
-void main() {
-  c = corner; a = veil;
-  gl_Position = project(grain.xyz + (camR * corner.x + camU * corner.y) * grain.w);
-}`;
-const mochiDustFrag = `#version 300 es
-precision highp float;
-in vec2 c; in float a; out vec4 o;
-void main() {
-  float d = dot(c, c);
-  if (a > 1.0) {
-    // The fingertip: a soft disc with a clear edge, over a little shadow of its own.
-    float r = sqrt(d), k = a - 1.0;
-    float disc = smoothstep(0.80, 0.74, r) * (0.30 + 0.70 * smoothstep(0.54, 0.70, r)) * k;
-    float dark = smoothstep(1.0, 0.6, r) * 0.28 * k * (1.0 - disc);
-    o = vec4(vec3(1.0) * disc, disc + dark);
-    return;
-  }
-  float f = d < 1.0 ? (1.0 - d) * (1.0 - d) * a : 0.0;
-  o = vec4(vec3(0.97, 0.965, 0.95) * f, f);
-}`;
-
 /* ===================================================================================== core/gl */
 
 /** Just enough WebGL2: programs with uniforms by name, textures, targets, meshes, one-call clean-up. */
@@ -2191,851 +1715,334 @@ void main() { vec4 c = texture(src, uv); vec3 s = c.a > 0.0 ? toSrgb(c.rgb / c.a
   }
 }
 
-/* =================================================================================== core/rand */
+/* ========================================================================== pieces/press/paint */
 
-/** Deterministic randomness. Nothing in Overshoot calls Math.random: same seed, same film. */
+/** Most letters one mesh carries. */
+const PRESS_MAX = 32;
 
-/** Hash up to three numbers to 0..1. Stateless, so any frame can ask in any order. */
-function hash(a: number, b = 0, c = 0): number {
-  let h = Math.imul((a * 1000) | 0, 0x9e3779b1) ^ Math.imul((b * 1000) | 0, 0x85ebca6b) ^ Math.imul((c * 1000) | 0, 0xc2b2ae35);
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
-  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+/* Shared by every pass that draws the letters: smooth skinning by position and deformation gradient. */
+const skin = `
+uniform highp sampler2D nodes;
+uniform float lag, thick, plump;
+layout(location = 0) in vec4 rest;     // x, y, edge, dome (heights squared; edge < 0 = far end of the side wall)
+layout(location = 1) in vec2 pixel;
+layout(location = 2) in vec4 n0;
+layout(location = 3) in vec4 n1;
+layout(location = 4) in vec4 w0;
+layout(location = 5) in vec4 w1;
+vec2 drift = vec2(0.0);    // speed of this vertex
+vec4 cellAt(int i) { return texelFetch(nodes, ivec2(i & 511, i >> 9), 0); }
+void bend(float n, float w, inout vec2 p, inout vec4 f) {
+  if (w <= 0.0) return;
+  int i = int(n) * 2;
+  vec4 a = cellAt(i), b = cellAt(i + 1);
+  p += w * (a.xy + a.zw * lag);
+  drift += w * a.zw;
+  f += w * b;
 }
+/* World position of this vertex. f = deformation gradient (row major); swell = how far the front face is pushed out: x scales it, y domes it. */
+vec3 foam(out vec4 f, out vec2 swell) {
+  vec2 p = vec2(0.0); f = vec4(0.0);
+  for (int k = 0; k < 4; k++) bend(n0[k], w0[k], p, f);
+  for (int k = 0; k < 4; k++) bend(n1[k], w1[k], p, f);
+  p += vec2(dot(f.xy, rest.xy), dot(f.zw, rest.xy));
+  float area = clamp(f.x * f.w - f.y * f.z, 0.35, 1.8), all = dot(f, f);
+  // What is squeezed out of the plane comes towards the camera.
+  float least = sqrt(max(0.5 * (all - sqrt(max(all * all - 4.0 * area * area, 0.0))), 0.0));
+  float load = clamp(1.0 - least, 0.0, 0.7);
+  swell = vec2(1.0 + 0.5 * load, plump * (0.05 + 1.6 * load * load + 0.5 * max(0.0, 1.0 - area)));
+  float z = rest.z < 0.0 ? -thick : swell.x * sqrt(rest.z + swell.y * rest.w);
+  return vec3(p, z);
+}`;
 
-const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
-const smooth = (a: number, b: number, x: number) => {
-  const p = clamp((x - a) / (b - a));
-  return p * p * (3 - 2 * p);
-};
+/** Straight-on map of the letters: height, and one. Blurred, it answers "what is near this point?" */
+const pressFrontVert = `#version 300 es
+precision highp float;${skin}
+uniform vec4 frame;        // x0, y0, width, height
+out vec4 v;
+void main() {
+  vec4 f; vec2 s;
+  vec3 p = foam(f, s);
+  v = vec4(max(p.z, 0.0), drift, 1.0);
+  gl_Position = vec4((p.xy - frame.xy) / frame.zw * 2.0 - 1.0, 0.0, 1.0);
+}`;
+const pressFrontFrag = `#version 300 es
+precision highp float;
+in vec4 v; out vec4 o;
+void main() { o = v; }`;
 
-/* ========================================================================== pieces/mochi/world */
+const pressBlurFrag = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D src;
+uniform vec2 dir;
+void main() {
+  vec4 c = vec4(0.0); float s = 0.0;
+  for (int i = -4; i <= 4; i++) { float x = float(i) / 1.9, w = exp(-0.5 * x * x); c += w * texture(src, uv + dir * float(i)); s += w; }
+  o = c / s;
+}`;
 
-/**
- * Soft bodies in a plane. Every lattice cell is pulled towards the nearest rotation of its rest shape,
- * so a cell that was turned inside out always finds its way back, and none stretches past a limit.
- * One Gauss-Seidel sweep per 1/240 s. Bodies touch through skin discs and stick to the floor; a guide
- * brings each letter back to its place, on its feet if it can, with a hop if it cannot.
- *
- * Units: em and seconds, angles counter-clockwise. Nothing here knows how large the canvas is, so the
- * same word always falls the same way.
- */
-const MOCHI_DT = 1 / 240;
-const MOCHI_DUST = 220;
-const PATCH = 28;
-/** Seconds from letting go to the height where the physics takes over. */
-const LEAD = 0.1;
-/** Seconds a letter crouches before it hops. */
-const CROUCH = 0.12;
+const pressCopyFrag = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D src;
+uniform float weight;
+void main() { o = texture(src, uv) * weight; }`;
 
-interface MochiPlace {
-  body: MochiBody;
-  size: number;
-  /** Where the middle of its underside belongs. */
-  x: number;
-  y: number;
-  heavy: number;
-  /** Arrival order, 0 first. */
-  rank: number;
+/** Motion blur while playing: one drawing, smeared along the speed found at each place. A paused frame gets the real thing. */
+const pressSmearFrag = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D src, near2;
+uniform vec4 frame;
+uniform vec3 eye, camR, camU, camF, lens;
+uniform float open, taps;
+void main() {
+  // Where this pixel meets the plane the letters stand in.
+  vec2 q = (uv * 2.0 - 1.0) / lens.xy;
+  vec3 ray = camF + camR * q.x + camU * q.y;
+  float far = -eye.z / ray.z;
+  vec2 at = eye.xy + ray.xy * far;
+  vec4 d = texture(near2, (at - frame.xy) / frame.zw);
+  vec2 go = d.a > 0.004 ? d.yz / d.a * open / far : vec2(0.0);
+  go = 0.5 * lens.xy * vec2(dot(vec3(go, 0.0), camR), dot(vec3(go, 0.0), camU));
+  if (dot(go, go) < 1e-6) { o = texture(src, uv); return; }
+  float a = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+  o = vec4(0.0);
+  for (float i = 0.5; i < taps; i++) o += texture(src, uv + go * ((i + a * 0.7) / taps - 0.5));
+  o /= taps;
+}`;
+
+/** Surfaces, baked into a tile that repeats every one em: slope of the foam (xy), its pores (z), the tooth of paint and stone (w). */
+const pressNoiseFrag = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float n(vec2 p, float cells) {
+  p *= cells;
+  vec2 i = floor(p), f = fract(p), j = mod(i + 1.0, cells); i = mod(i, cells); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i + cells), h21(vec2(j.x, i.y) + cells), f.x), mix(h21(vec2(i.x, j.y) + cells), h21(j + cells), f.x), f.y);
 }
-interface MochiFeel {
-  softness: number;
-  bounce: number;
-  gravity: number;
-  stickiness: number;
-  flour: number;
-  seed: number;
+/* Bubbles that were cut open: one per cell, most of them tiny. */
+float pores(vec2 p, float cells, float some) {
+  p *= cells;
+  vec2 c = floor(p), f = fract(p);
+  float deep = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y)), i = mod(c + g, cells);
+    vec2 at = g + 0.2 + 0.6 * vec2(h21(i + 3.1), h21(i + 7.7)) - f;
+    float r = 0.10 + 0.34 * pow(h21(i + 1.3), 3.0);
+    deep = max(deep, h21(i + 9.2) < some ? 1.0 - smoothstep(r * 0.55, r, length(at)) : 0.0);
+  }
+  return deep;
 }
-/** What the score says at one moment. */
-interface MochiCue {
-  /** 1 = still held above the stage, per arrival rank. */
-  held(rank: number): number;
-  guide: number;
-  breath: number;
-  /** Radians, positive = the right side goes down. */
-  tilt: number;
-  /** How far the demo finger has pulled, 0..1. */
-  pull: number;
+float cut(vec2 p) { return max(pores(p, 118.0, 0.55), 0.7 * pores(p + 0.37, 211.0, 0.6)); }
+void main() {
+  vec2 e = vec2(0.0012, 0.0);
+  float c = cut(uv);
+  vec2 slope = vec2(cut(uv + e.xy), cut(uv + e.yx)) - c;
+  vec2 dent = vec2(n(uv + e * 8.0, 18.0), n(uv + e.yx * 8.0, 18.0)) - n(uv, 18.0);
+  float tooth = 0.5 * n(uv, 260.0) + 0.3 * n(uv, 131.0) + 0.2 * n(uv, 37.0);
+  o = vec4(0.5 - slope * 0.28 - dent * 0.3, c, tooth);
+}`;
+
+/* Everything that letters, slot and slab need to know about the machine and its light. */
+const light = `
+uniform sampler2D near1, near2, near3, noise;
+uniform vec4 frame, steel;  // steel: half width of the slot, front plane, underside of the slab, its slope
+uniform vec3 toLight, eye;
+uniform float span;         // how far the lamp has to reach
+uniform vec3 ground, slab, white;
+uniform float shade, back;
+vec2 onMap(vec2 p) { return (p - frame.xy) / frame.zw; }
+vec3 shoulder(vec3 c) { return mix(c, 0.8 + 0.2 * (1.0 - exp(-(c - 0.8) / 0.2)), step(0.8, c)); }
+/* The lamp hangs close: the far corner of the machine gets half of what the near one gets. */
+float near(vec3 p) { vec2 d = (p.xy - vec2(toLight.x * 1.4, 0.75) * span) / span; return 0.52 + 0.62 * exp(-dot(d, d) * 0.62); }
+float under(float x) { return steel.z + steel.w * x; }
+/* How much of the big lamp reaches a place inside the slot, past the edges of the slab and the walls. */
+float opening(vec3 p) {
+  float s = max(steel.y - p.z, 0.0) / toLight.z;
+  vec2 at = p.xy + toLight.xy * s;
+  float w = 0.02 + 0.42 * s;
+  float a = smoothstep(-w, w, under(at.x) - at.y) * smoothstep(-w, w, at.x + steel.x) * smoothstep(-w, w, steel.x - at.x);
+  return mix(1.0, a, shade);
 }
-/** What the frame happens to show. Only matters for what goes beyond its edges. */
-interface MochiRoom {
-  half: number;
-  top: number;
-  /** Where the tipped floor ends, out of sight. */
-  edge: number;
+/* Red paint lights what is close to it: the share of the view a place has of the underside. */
+float reddened(vec3 p, vec3 n) {
+  float h = max(under(p.x) - p.y, 0.0);
+  return (0.46 + 0.54 * n.y) * (0.85 * exp(-h / 0.075) + 0.14 * exp(-h / 0.40));
 }
-/** The demo finger: which letter it takes, where, and how far it goes. */
-interface MochiPinch { who: number; x: number; y: number; dx: number; dy: number }
+`;
 
-interface MochiState {
-  /** Set apart so a renderer can extrapolate inside a step. */
-  x: Float64Array;
-  y: Float64Array;
-  vx: Float64Array;
-  vy: Float64Array;
-  /** Where each skin disc is stuck to the floor, NaN = nowhere. */
-  stuck: Float64Array;
-  /** Per body, in seconds: since it was let go, since it first landed (-1 = not yet), since a finger let go. */
-  air: Float64Array;
-  landed: Float64Array;
-  free: Float64Array;
-  /** Since the last hop began (9 = long ago), and how long that hop flies. */
-  hop: Float64Array;
-  fly: Float64Array;
-  /** A bump travelling through the floor: seconds until it arrives (9 = none), and its speed. */
-  bump: Float64Array;
-  lift: Float64Array;
-  /** Since the heavy one hit the floor, -1 = not yet. */
-  thud: number;
-  /** Seconds the floor has been tipped. */
-  slide: number;
-  /** Standing in its place; and how long it has been tangled up with a letter below it. */
-  home: Uint8Array;
-  knot: Float64Array;
-  /** Standing on something. */
-  foot: Uint8Array;
-  /** Slid off the tipped floor. */
-  gone: Uint8Array;
-  /** Finger: down, body, smoothed position and speed, then the nodes it holds. */
-  down: boolean;
-  demo: boolean;
-  grip: number;
-  fx: number;
-  fy: number;
-  fvx: number;
-  fvy: number;
-  held: number;
-  patch: Int32Array;
-  patchW: Float64Array;
-  patchX: Float64Array;
-  patchY: Float64Array;
-  /** Flour in the air: x y z, velocity x y z, age, size. */
-  dust: Float64Array;
-  next: number;
-  step: number;
-}
+const view = `
+uniform vec3 camR, camU, camF;
+uniform vec3 lens;         // focal / aspect, focal, size of a pixel at the front plane
+vec4 project(vec3 p) {
+  vec3 q = p - eye;
+  float w = dot(q, camF);
+  return vec4(vec2(dot(q, camR) * lens.x, dot(q, camU) * lens.y), (w - 1.0) / 60.0 * 2.0 * w - w, w);
+}`;
 
-interface MochiWorld {
-  nodes: number;
-  /** First node of every body, plus the end. */
-  from: Int32Array;
-  restX: Float64Array;
-  restY: Float64Array;
-  /** Distance from a point to the nearest dough. */
-  reach(s: MochiState, x: number, y: number): number;
-  init(): MochiState;
-  clone(s: MochiState): MochiState;
-  advance(s: MochiState, t: number, input: InputTrack): void;
-}
+/** The slot: one block of stone-grey metal with a channel cut into it, seen straight on. */
+const pressSlotFrag = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+${light}
+uniform vec3 camR, camU, camF, lens;
+uniform float solid;
+void main() {
+  vec2 q = (uv * 2.0 - 1.0) / lens.xy;
+  vec3 rd = camF + camR * q.x + camU * q.y;
+  vec3 a = eye + rd * ((steel.y - eye.z) / rd.z);      // where the ray meets the front plane
+  float tooth = texture(noise, a.xy * 0.5).w - 0.5;
+  vec3 face = ground * (near(a) * 0.98 + tooth * 0.05);
 
-function mochiWorld(
-  places: readonly MochiPlace[],
-  feel: MochiFeel,
-  room: MochiRoom,
-  pinch: MochiPinch | null,
-  cue: (t: number) => MochiCue,
-  pick: (x: number, y: number, t: number) => [number, number],
-): MochiWorld {
-  const dt = MOCHI_DT;
-  const B = places.length;
-  const from = new Int32Array(B + 1);
-  const discFrom = new Int32Array(B + 1);
-  const cellFrom = new Int32Array(B + 1);
-  places.forEach(({ body }, b) => {
-    from[b + 1] = from[b] + body.mass.length;
-    discFrom[b + 1] = discFrom[b] + body.discRadius.length;
-    cellFrom[b + 1] = cellFrom[b] + body.firm.length;
-  });
-  const N = from[B];
-  const D = discFrom[B];
-  const C = cellFrom[B];
-  const mass = new Float64Array(N);
-  const im = new Float64Array(N);
-  const qx = new Float64Array(N); // rest shape around its own centre of mass
-  const qy = new Float64Array(N);
-  const restX = new Float64Array(N);
-  const restY = new Float64Array(N);
-  const heft = new Float64Array(B);
-  const goalX = new Float64Array(B);
-  const goalY = new Float64Array(B);
-  const inertia = new Float64Array(B);
-  const cell = new Int32Array(C * 4);
-  const cellK = new Float64Array(C);
-  const cellX = new Float64Array(C); // offset of the cell's centre of mass from its middle
-  const cellY = new Float64Array(C);
-  const cellT = new Float64Array(C); // the same for the twist pattern + - + -
-  const dn = new Int32Array(D * 4);
-  const dw = new Float64Array(D * 4);
-  const dr = new Float64Array(D);
-  const discX = new Float64Array(D); // where the disc is once the word can be read
-  const di = new Float64Array(D); // how easily the disc moves: Σ w² / m
-  const elastic = 0.62 * 0.075 ** feel.softness; // share of the strain taken back per step
-  places.forEach(({ body, size, x, y, heavy }, b) => {
-    const o = from[b];
-    let m = 0, cx = 0, cy = 0;
-    for (let i = 0; i < body.mass.length; i++) {
-      const n = o + i;
-      mass[n] = body.mass[i] * heavy;
-      im[n] = 1 / mass[n];
-      restX[n] = body.nodes[i * 2] * size;
-      restY[n] = body.nodes[i * 2 + 1] * size;
-      m += mass[n]; cx += restX[n] * mass[n]; cy += restY[n] * mass[n];
-    }
-    cx /= m; cy /= m;
-    heft[b] = m;
-    goalX[b] = x + cx;
-    goalY[b] = y + cy;
-    for (let n = o; n < from[b + 1]; n++) { qx[n] = restX[n] - cx; qy[n] = restY[n] - cy; inertia[b] += mass[n] * (qx[n] ** 2 + qy[n] ** 2); }
-    const hx = (body.cellWidth * size) / 2, hy = (body.cellHeight * size) / 2;
-    for (let i = 0; i < body.firm.length; i++) {
-      const k = cellFrom[b] + i;
-      const e = [0, 1, 2, 3].map((q) => (cell[k * 4 + q] = o + body.cells[i * 4 + q])).map((n) => mass[n]);
-      const all = e[0] + e[1] + e[2] + e[3];
-      cellK[k] = body.firm[i];
-      cellX[k] = (hx * (e[1] + e[2] - e[0] - e[3])) / all;
-      cellY[k] = (hy * (e[2] + e[3] - e[0] - e[1])) / all;
-      cellT[k] = (e[0] - e[1] + e[2] - e[3]) / all;
-    }
-    for (let i = 0; i < body.discRadius.length; i++) {
-      const k = discFrom[b] + i;
-      dr[k] = body.discRadius[i] * size;
-      discX[k] = x;
-      for (let e = 0; e < 4; e++) {
-        dn[k * 4 + e] = o + body.discNode[i * 4 + e];
-        dw[k * 4 + e] = body.discWeight[i * 4 + e];
-        discX[k] += restX[dn[k * 4 + e]] * dw[k * 4 + e];
-        di[k] += dw[k * 4 + e] ** 2 * im[dn[k * 4 + e]];
-      }
-    }
-  });
-  const px = new Float64Array(N);
-  const py = new Float64Array(N);
-  const X = new Float64Array(D);
-  const Y = new Float64Array(D);
-  const box = new Float64Array(B * 4);
-  const active = new Uint8Array(B);
-  const ghost = new Uint8Array(B);
-  const midX = new Float64Array(B);
-  const midY = new Float64Array(B);
-  const home = new Float64Array(B);
-  const sinB = new Float64Array(B);
-  const cosB = new Float64Array(B);
-  const listA = new Int32Array(96);
-  const listB = new Int32Array(96);
+  // Hairline of light along the edges of the cut, where the tool left a tiny chamfer.
+  float px = lens.z;
+  vec2 e = vec2(steel.x - abs(a.x), a.y);
+  float within = min(e.x, e.y);
+  float mouth = clamp(within / px + 0.5, 0.0, 1.0);
+  face *= 1.0 + 0.22 * smoothstep(0.012, 0.004, -within) * (e.y < e.x ? 1.0 : a.x > 0.0 ? 1.0 : -0.9);
 
-  const g = feel.gravity;
-  const beat = Math.sqrt(20 / g); // everything ballistic keeps its shape and only changes pace
-  const calm = 1.3 + 13 * (1 - feel.bounce) ** 1.6;
-  const tack = feel.stickiness;
-  // Soft dough under strong gravity could not stand: the guide takes part of its weight once it has a footing.
-  const support = clamp(0.25 + 0.55 * feel.softness + (g - 20) * 0.012, 0.2, 0.92);
-  const reachMax = Math.max(0, ...places.map((p) => Math.abs(p.x) + (p.body.width * p.size) / 2));
+  // Into the channel: floor, walls, the slab's underside or the back, whichever comes first.
+  vec3 r = rd / -rd.z;
+  float depth = steel.y + back;
+  float tf = r.y < 0.0 ? a.y / -r.y : 1e3;
+  float tx = r.x > 0.0 ? (steel.x - a.x) / r.x : r.x < 0.0 ? (steel.x + a.x) / -r.x : 1e3;
+  float rise = r.y - steel.w * r.x;
+  float ts = rise > 0.0 ? (under(a.x) - a.y) / rise : 1e3;
+  float t = max(min(min(tf, tx), min(ts, depth)), 0.0);
+  vec3 p = a + r * t, n = vec3(0.0, 0.0, 1.0), base = ground;
+  if (ts < min(min(tf, tx), depth)) { n = vec3(0.0, -1.0, 0.0); base = slab; }
+  else if (tf < min(tx, depth)) n = vec3(0.0, 1.0, 0.0);
+  else if (tx < depth) n = vec3(r.x > 0.0 ? -1.0 : 1.0, 0.0, 0.0);
+  float grit = texture(noise, (abs(n.y) > 0.5 ? p.xz : abs(n.x) > 0.5 ? p.zy : p.xy) * 0.5).w - 0.5;
+  // Letters stand in the way of nearly everything.
+  vec4 m1 = texture(near1, onMap(p.xy + n.xy * 0.05)), m2 = texture(near2, onMap(p.xy + n.xy * 0.08)), m3 = texture(near3, onMap(p.xy + toLight.xy * 0.25));
+  float deep = smoothstep(steel.y, -back, p.z);
+  float hid = clamp(m1.a * 0.55 + m2.a * 0.6 + m3.a * 0.25, 0.0, 1.0) * mix(0.55, 1.0, deep);
+  float key = near(p) * opening(p) * clamp(dot(n, toLight) * 0.86 + 0.14, 0.0, 1.0) * (1.0 - hid * 0.94 * shade);
+  float corner = 1.0 - 0.55 * exp(-(steel.x - abs(p.x)) / 0.10) * step(abs(n.x), 0.5);
+  corner *= 1.0 - 0.5 * exp(-p.y / 0.09) * step(abs(n.y), 0.5);
+  float room = mix(1.0, 0.13, smoothstep(0.0, 0.9, deep)) * (1.0 - hid * 0.8) * corner;
+  // Where they stand, no light gets in at all.
+  float foot = n.y > 0.5 ? m1.a * exp(-max(p.z - 0.01, 0.0) / 0.028) * shade : 0.0;
+  key *= 1.0 - 0.9 * foot;
+  room *= 1.0 - 0.8 * foot;
+  vec3 c = base * (key * 1.02 + room * 0.26 + grit * 0.05 * (key + room));
+  if (n.y > -0.5) c += slab * ground * reddened(p, n) * 0.42 * (1.0 - hid * 0.7);
+  // The underside gets back what the white letters throw up at it.
+  else c += slab * (m2.a * 0.30 + 0.10) * smoothstep(-back, steel.y, p.z);
 
-  /** Where a disc is right now. Discs share nodes, so moving one moves others: always look again. */
-  const locate = (d: number) => {
-    const e = d * 4;
-    X[d] = px[dn[e]] * dw[e] + px[dn[e + 1]] * dw[e + 1] + px[dn[e + 2]] * dw[e + 2] + px[dn[e + 3]] * dw[e + 3];
-    Y[d] = py[dn[e]] * dw[e] + py[dn[e + 1]] * dw[e + 1] + py[dn[e + 2]] * dw[e + 2] + py[dn[e + 3]] * dw[e + 3];
-  };
-  const spread = (d: number, dx: number, dy: number) => {
-    const o = d * 4;
-    const k = 1 / di[d];
-    for (let e = 0; e < 4; e++) {
-      const n = dn[o + e];
-      const s = dw[o + e] * im[n] * k;
-      px[n] += dx * s;
-      py[n] += dy * s;
-    }
-    X[d] += dx;
-    Y[d] += dy;
-  };
+  if (a.y > under(a.x) + px && steel.x - abs(a.x) < 0.02) c = base * 0.02;             // the play between slab and wall
+  if (solid > 0.5) { o = vec4(shoulder(mix(face, c, mouth)), 1.0); return; }
+  float dark = clamp((hid * 0.5 + (1.0 - opening(p)) * 0.4) * mouth * step(a.y, under(a.x)), 0.0, 0.7);
+  o = vec4(0.0, 0.0, 0.0, dark);
+}`;
 
-  const puff = (s: MochiState, x: number, y: number, speed: number, key: number) => {
-    const amount = Math.min(5, Math.round(speed * 0.5 * feel.flour));
-    for (let k = 0; k < amount; k++) {
-      const o = s.next * 8;
-      s.next = (s.next + 1) % MOCHI_DUST;
-      const a = hash(s.step, key, k) * 2 - 1;
-      const c = hash(s.step, key, k + 40);
-      const z = hash(s.step, key, k + 80) * 2 - 1;
-      s.dust[o] = x + a * 0.06;
-      s.dust[o + 1] = y + 0.015;
-      s.dust[o + 2] = z * 0.12;
-      s.dust[o + 3] = a * speed * 0.42;
-      s.dust[o + 4] = (0.1 + 0.34 * c * c) * speed * (1 - 0.6 * Math.abs(a));
-      s.dust[o + 5] = z * speed * 0.3;
-      s.dust[o + 6] = 0;
-      s.dust[o + 7] = 0.5 + hash(s.step, key, k + 120);
-    }
-  };
+/** The slab's front face, laid over everything: painted steel, a crisp lower edge. Its speed is a straight line, so its blur is exact. */
+const pressSlabFrag = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+${light}
+uniform vec3 camR, camU, camF, lens;
+uniform float travel;      // how far it moves while the shutter is open
+void main() {
+  vec2 q = (uv * 2.0 - 1.0) / lens.xy;
+  vec3 rd = camF + camR * q.x + camU * q.y;
+  vec3 a = eye + rd * ((steel.y - eye.z) / rd.z);
+  float h = a.y - under(a.x), w = max(lens.z, travel);
+  float cover = clamp(h / w + 0.5, 0.0, 1.0) * clamp((steel.x - 0.006 - abs(a.x)) / lens.z + 0.5, 0.0, 1.0);
+  float tooth = texture(noise, vec2(a.x, h)).w - 0.5;
+  // Satin paint: the lamp is a long soft slope across it, nothing sharper.
+  vec2 d = vec2(uv.x - 0.5 - toLight.x * 0.6, (uv.y - 1.05) * 0.8);
+  float sheen = exp(-dot(d, d) * 2.6);
+  vec3 c = slab * (0.60 + 0.42 * sheen + 0.045 * tooth) + vec3(1.0) * 0.022 * sheen * sheen;
+  // It stands on something bright: a little of that comes back up the face.
+  c += slab * 0.09 * exp(-max(h, 0.0) / 0.10);
+  // The arris: a small chamfer that looks down into the dark, and a hairline above it that catches the lamp.
+  float soft = w * 1.2;
+  c *= 1.0 - 0.52 * smoothstep(0.020 + soft, 0.020 - soft * 0.2, h);
+  c += (slab * 0.6 + 0.05) * smoothstep(soft + 0.004, 0.0, abs(h - 0.0215)) * 0.5;
+  c *= 1.0 - 0.35 * smoothstep(0.05, 0.0, steel.x - abs(a.x));
+  o = vec4(shoulder(c), 1.0) * cover;
+}`;
 
-  /* ---- the way in: every letter passes the same height at the same speed, whatever the frame ---- */
-  const last = (p: MochiPlace) => p.rank === B - 1 && B > 1;
-  const entryY = (b: number) => goalY[b] + 1.3;
-  const entryV = (b: number) => (last(places[b]) ? 5.2 : 3.2 + 1.2 * hash(b, feel.seed, 5)) / beat;
-  /** Put a waiting letter `left` seconds before that height. */
-  const hang = (s: MochiState, b: number, left: number) => {
-    const p = places[b];
-    const w = (hash(b, feel.seed, 4) - 0.5) * 2;
-    const turn = (hash(b, feel.seed, 1) - 0.5) * (last(p) ? 0.3 : 1) - w * left;
-    const c = Math.cos(turn), q = Math.sin(turn);
-    const v = entryV(b);
-    // A tall frame means a longer way to fall in the same time: fast at first, the right speed at the end.
-    const extra = Math.max(0, room.top + p.body.height * p.size * 0.8 + 0.1 - entryY(b) - v * LEAD) / LEAD ** 2;
-    const cx = goalX[b] + (hash(b, feel.seed, 2) - 0.5) * 0.16;
-    const cy = entryY(b) + v * left + extra * left * left;
-    for (let n = from[b]; n < from[b + 1]; n++) {
-      const X0 = qx[n] * c - qy[n] * q, Y0 = qx[n] * q + qy[n] * c;
-      s.x[n] = cx + X0;
-      s.y[n] = cy + Y0;
-      s.vx[n] = -w * Y0;
-      s.vy[n] = -v - 2 * extra * left + w * X0;
-    }
-  };
+const pressVert = `#version 300 es
+precision highp float;${skin}
+uniform vec3 eye;
+${view}
+out vec3 at;
+out vec2 tex;
+out vec4 grad;
+out vec3 press;            // scale of the face, dome, how hard this place is squeezed
+void main() {
+  vec4 f; vec2 s;
+  at = foam(f, s);
+  // Inverse transpose of the deformation carries gradients from the rest shape to the present.
+  float d = max(f.x * f.w - f.y * f.z, 0.2);
+  grad = vec4(f.w, -f.z, -f.y, f.x) / d;
+  press = vec3(s, (s.x - 1.0) * 2.0);
+  tex = pixel;
+  gl_Position = project(at);
+}`;
 
-  function init(): MochiState {
-    const s: MochiState = {
-      x: new Float64Array(N), y: new Float64Array(N), vx: new Float64Array(N), vy: new Float64Array(N),
-      stuck: new Float64Array(D).fill(NaN), air: new Float64Array(B), landed: new Float64Array(B).fill(-1), free: new Float64Array(B).fill(9),
-      hop: new Float64Array(B).fill(9), fly: new Float64Array(B), bump: new Float64Array(B).fill(9), lift: new Float64Array(B),
-      home: new Uint8Array(B), knot: new Float64Array(B), thud: -1, slide: 0, foot: new Uint8Array(B), gone: new Uint8Array(B),
-      down: false, demo: false, grip: -1, fx: 0, fy: 0, fvx: 0, fvy: 0, held: 0,
-      patch: new Int32Array(PATCH), patchW: new Float64Array(PATCH), patchX: new Float64Array(PATCH), patchY: new Float64Array(PATCH),
-      dust: new Float64Array(MOCHI_DUST * 8).fill(9), next: 0, step: 0,
-    };
-    places.forEach((_, b) => hang(s, b, LEAD));
-    return s;
-  }
+const pressFrag = `#version 300 es
+precision highp float;
+in vec3 at; in vec2 tex; in vec4 grad; in vec3 press;
+out vec4 o;
+${light}
+uniform sampler2D tiles;
+uniform vec3 tilesSize;    // width, height, em per pixel
+uniform float grain, gloss;
+void main() {
+  vec2 uv = tex / tilesSize.xy;
+  vec4 e = texture(tiles, uv), dome = texture(tiles, uv + vec2(0.0, 0.5));
+  // height² = edge + dome: written this way the normal stays finite right up to the outline.
+  float high = max(e.x + press.y * dome.x, 0.0);
+  vec2 g = e.yz + press.y * dome.yz;
+  g = vec2(dot(grad.xy, g), dot(grad.zw, g));
+  float wall = smoothstep(0.0, -0.03, at.z);
+  vec3 n = normalize(vec3(-0.5 * press.x * g, (sqrt(high) + 1e-4) * (1.0 - wall)) + vec3(0.0, 1e-5, 0.0));
+  vec4 cut = texture(noise, (at.z < -0.0005 ? vec2(tex.x + tex.y, at.z / tilesSize.z) : tex) * tilesSize.z);
+  // Pores close where the foam is squeezed.
+  float pore = cut.z * grain * (1.0 - 0.5 * clamp(press.z * 1.4, 0.0, 1.0));
+  n = normalize(vec3(n.xy + (cut.xy - 0.5) * grain * 0.9, n.z));
+  vec3 v = normalize(eye - at);
 
-  const clone = (s: MochiState): MochiState => {
-    const c = { ...s } as unknown as Record<string, unknown>;
-    for (const k in c) { const v = c[k]; if (ArrayBuffer.isView(v)) c[k] = (v as Float64Array).slice(); }
-    return c as unknown as MochiState;
-  };
+  float up = max(at.z, 0.0);
+  /* neighbours: is there foam higher than this point, close by, further off, towards the lamp? The maps hold height and coverage. */
+  vec4 a = texture(near1, onMap(at.xy + n.xy * 0.045)), b = texture(near2, onMap(at.xy + n.xy * 0.10)), c3 = texture(near3, onMap(at.xy + toLight.xy * 0.22));
+  float sunk = smoothstep(0.0, -0.20, at.z);
+  // A crease is where the ground falls away between two high places.
+  float crease = smoothstep(-0.004, 0.040, a.x - up);
+  float cleft = smoothstep(-0.02, 0.085, b.x - up);
+  float occ = 1.0 - (0.72 * crease + 0.30 * cleft) * shade;
+  occ *= 1.0 - (0.35 * wall + 0.55 * sunk) * shade;
+  float thrown = smoothstep(0.0, 0.10, texture(near1, onMap(at.xy + toLight.xy * 0.07)).x - up - 0.03) * 0.5 + smoothstep(0.0, 0.12, c3.x - up - 0.05) * 0.3;
 
-  /** Distance from a point to the dough of one body. */
-  const distance = (s: MochiState, b: number, x: number, y: number) => {
-    let best = 1e3;
-    for (let d = discFrom[b]; d < discFrom[b + 1]; d++) {
-      let u = 0, v = 0;
-      for (let e = d * 4; e < d * 4 + 4; e++) { u += s.x[dn[e]] * dw[e]; v += s.y[dn[e]] * dw[e]; }
-      best = Math.min(best, Math.hypot(u - x, v - y) - dr[d]);
-    }
-    return best;
-  };
-  const there = (s: MochiState, b: number) => !s.gone[b] && (s.landed[b] >= 0 || s.air[b] >= LEAD);
+  /* the lamp: large, close, up and to the left. Light seeps through foam, so its shadows are never hard and never quite black. */
+  float ndl = dot(n, toLight);
+  float lam = clamp((ndl + 0.22) / 1.22, 0.0, 1.0);
+  lam = lam * lam * (3.0 - 2.0 * lam) * 0.45 + lam * 0.55;
+  float key = near(at) * opening(vec3(at.xy, up)) * (1.0 - thrown * shade) * mix(1.0, occ, 0.8);
+    float fill = (0.55 + 0.45 * n.z) * (0.72 + 0.28 * n.y) * occ;
+  float beneath = 0.55 + 0.45 * smoothstep(0.0, 0.5, under(at.x) - at.y);
+  vec3 c = white * (lam * key * 1.20 + fill * beneath * 0.17);
+  // Trapped between white walls light bounces on: creases go soft, not black.
+  c += white * white * white * (1.0 - occ) * 0.055;
 
-  /** Take hold of the dough nearest to the finger. */
-  function grab(s: MochiState, who: number) {
-    if (who < 0) {
-      let best = MOCHI_CATCH;
-      for (let b = 0; b < B; b++) {
-        if (!there(s, b)) continue;
-        const q = distance(s, b, s.fx, s.fy);
-        if (q < best) { best = q; who = b; }
-      }
-    }
-    s.grip = who;
-    s.held = 0;
-    if (who < 0) return shake(s, s.fx, 3.4); // nothing there: a slap on the floor, and everybody hops
-    s.hop[who] = 9;
-    s.fly[who] = 0;
-    s.bump[who] = 9;
-    const near: [number, number][] = [];
-    for (let n = from[who]; n < from[who + 1]; n++) near.push([Math.hypot(s.x[n] - s.fx, s.y[n] - s.fy), n]);
-    near.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    // A handful, not a point: that is what keeps a pull from drawing a spike.
-    const reach = Math.max(0.35 * places[who].size, near[Math.min(4, near.length - 1)][0] * 1.35);
-    for (const [r, n] of near) {
-      if (r >= reach || s.held >= PATCH) break;
-      s.patch[s.held] = n;
-      s.patchW[s.held] = 0.34 * (1 - (r / reach) ** 2) ** 4; // firm in the middle, barely there at the rim
-      s.patchX[s.held] = (s.x[n] - s.fx) * 0.8; // fingers pinch
-      s.patchY[s.held] = (s.y[n] - s.fy) * 0.8;
-      s.held++;
-    }
-  }
+  /* the slab's red, and the floor's grey, on what faces them */
+  c += slab * white * reddened(vec3(at.xy, up), n) * 0.55 * mix(1.0, occ, 0.7);
+  c += ground * white * 0.10 * clamp(-n.y, 0.0, 1.0) * exp(-at.y / 0.35) * occ;
 
-  const middle = (s: MochiState, b: number) => {
-    let x = 0;
-    for (let n = from[b]; n < from[b + 1]; n++) x += s.x[n] * mass[n];
-    return x / heft[b];
-  };
-  /** A jolt in the floor at x: it runs outwards and throws up whoever stands on it. */
-  function shake(s: MochiState, x: number, speed: number, not = -1) {
-    for (let b = 0; b < B; b++) {
-      if (b === not || s.landed[b] < 0 || s.grip === b) continue;
-      const far = Math.abs(middle(s, b) - x);
-      s.bump[b] = 0.02 + far * 0.06;
-      s.lift[b] = (speed * Math.exp(-far * 0.12)) / beat;
-    }
-  }
-
-  /** The finger: where it is, and what happens when it closes and opens. */
-  function hand(s: MochiState, q: Touch, c: MochiCue, t: number) {
-    const demo = q.down && !q.over;
-    let tx: number, ty: number;
-    if (demo && pinch) {
-      const shiver = smooth(0.75, 1, c.pull) * 0.012;
-      tx = pinch.x + pinch.dx * c.pull + Math.sin(t * 61) * shiver;
-      ty = pinch.y + pinch.dy * c.pull + Math.sin(t * 47) * shiver;
-    } else [tx, ty] = pick(q.x, q.y, t);
-    const onFloor = ty < -0.05; // in front of their feet: that is the floor, not a letter
-    ty = Math.max(0.05, ty);
-    // A visitor's hand takes over from the demo's, even in the middle of its pull.
-    if (q.down && (!s.down || s.demo !== demo) && (!demo || pinch)) {
-      s.down = true;
-      s.demo = demo;
-      s.fx = tx;
-      s.fy = ty;
-      s.fvx = s.fvy = 0;
-      s.grip = -1;
-      s.held = 0;
-      if (onFloor) shake(s, tx, 3.4);
-      else grab(s, demo ? pinch!.who : -1);
-    }
-    if (q.down) {
-      // Pointer events come 60 times a second at best; glide between them.
-      const k = 1 - Math.exp(-dt * 60);
-      const mx = (tx - s.fx) * k, my = (ty - s.fy) * k;
-      s.fx += mx;
-      s.fy += my;
-      const v = 1 - Math.exp(-dt * 28);
-      s.fvx += (mx / dt - s.fvx) * v;
-      s.fvy += (my / dt - s.fvy) * v;
-    } else {
-      if (s.grip >= 0) {
-        const b = s.grip;
-        s.free[b] = 0;
-        // The swing of the hand goes into the whole letter, not only into the part that was held.
-        const swing = Math.hypot(s.fvx, s.fvy);
-        if (swing > 1.2) for (let n = from[b]; n < from[b + 1]; n++) { s.vx[n] += (s.fvx - s.vx[n]) * 0.65; s.vy[n] += (s.fvy - s.vy[n]) * 0.65; }
-      }
-      s.down = false;
-      s.grip = -1;
-      s.held = 0;
-    }
-  }
-
-  /** One letter as a whole: gravity, guidance, hops, inner friction. */
-  function lead(s: MochiState, b: number, c: MochiCue, gx: number, gy: number, level: number, rush: number) {
-    const tipped = level <= 0;
-    const p = places[b];
-    if (s.gone[b]) { active[b] = 0; return; }
-    if (s.landed[b] < 0) {
-      if (s.air[b] === 0 && c.held(p.rank) > 0.5) { active[b] = 0; return; }
-      s.air[b] += dt;
-      if (s.air[b] <= LEAD + 1e-9) { hang(s, b, LEAD - s.air[b]); active[b] = 0; return; }
-    } else s.landed[b] += dt;
-    active[b] = 1;
-    if (s.grip !== b && s.free[b] < 9) s.free[b] = Math.min(8.9, s.free[b] + dt); // 9 = never touched
-    const mine = s.grip === b;
-    const a0 = from[b], a1 = from[b + 1];
-    let cx = 0, cy = 0, vx = 0, vy = 0;
-    for (let n = a0; n < a1; n++) { const m = mass[n]; cx += s.x[n] * m; cy += s.y[n] * m; vx += s.vx[n] * m; vy += s.vy[n] * m; }
-    const im0 = 1 / heft[b];
-    cx *= im0; cy *= im0; vx *= im0; vy *= im0;
-    midX[b] = cx;
-    midY[b] = cy;
-    let cs = 0, sn = 0, spin = 0, xx = 0, xy = 0, yy = 0;
-    for (let n = a0; n < a1; n++) {
-      const m = mass[n], X0 = s.x[n] - cx, Y0 = s.y[n] - cy;
-      cs += m * (qx[n] * X0 + qy[n] * Y0);
-      sn += m * (qx[n] * Y0 - qy[n] * X0);
-      spin += m * (X0 * s.vy[n] - Y0 * s.vx[n]);
-      xx += m * X0 * X0; xy += m * X0 * Y0; yy += m * Y0 * Y0;
-    }
-    const angle = Math.atan2(sn, cs);
-    spin /= xx + yy || 1;
-    const cos = Math.cos(angle), sin = Math.sin(angle);
-    sinB[b] = sin;
-    cosB[b] = cos;
-
-    if (c.guide < 0.5 && !mine && s.landed[b] > 1 && (cx > room.edge + 1.2 || cy < -3)) { s.gone[b] = 1; active[b] = 0; return; }
-
-    const dx = goalX[b] - cx;
-    const dy = goalY[b] - cy;
-    s.hop[b] = Math.min(9, s.hop[b] + dt);
-    const flight = s.hop[b] - CROUCH;
-    const hopping = flight < s.fly[b];
-    ghost[b] = +(hopping && flight > 0);
-
-    /* a bump in the floor arrives */
-    if (s.bump[b] < 9) {
-      s.bump[b] -= dt;
-      // Caught in the air, a letter gets it when it touches down.
-      if (s.bump[b] <= 0 && (s.foot[b] || s.bump[b] < -0.2)) {
-        const missed = s.bump[b] < -0.2;
-        s.bump[b] = 9;
-        if (!missed && !hopping && !mine) {
-          const twist = (hash(b, s.step, 3) - 0.5) * 0.9 * s.lift[b];
-          for (let n = a0; n < a1; n++) { s.vx[n] -= twist * (s.y[n] - cy); s.vy[n] += s.lift[b] + twist * (s.x[n] - cx); }
-          for (let d = discFrom[b]; d < discFrom[b + 1]; d++) s.stuck[d] = NaN;
-          vy += s.lift[b];
-          spin += twist;
-        }
-      }
-    }
-
-    /* lost its place: crouch, then hop back to it */
-    const settled = s.landed[b] > 0.75 && s.free[b] > 1.15 && !mine && s.hop[b] > s.fly[b] + 0.7;
-    const arriving = s.free[b] >= 9 && s.landed[b] < 1;
-    const adrift = Math.abs(dx) > 0.2 || Math.abs(dy) > 0.24 || Math.abs(angle) > 0.42;
-    s.home[b] = adrift || hopping ? 0 : 1;
-    let astray = adrift || s.knot[b] > 0.3;
-    // A pile is rebuilt from the bottom up.
-    if (astray && p.y > 0.05 && s.free[b] < 3) for (let e = 0; e < B; e++) if (places[e].y < p.y - 0.3 && !s.home[e] && s.landed[e] >= 0) { astray = false; break; }
-    if (settled && astray && c.guide > 0.6 && s.foot[b] && level > 0.99 && Math.abs(vx) + Math.abs(vy) < 1.4) {
-      s.hop[b] = 0;
-      s.knot[b] = 0;
-      s.fly[b] = 9;
-    }
-    if (hopping && s.fly[b] === 9 && flight >= 0) {
-      const up = Math.max(0, dy);
-      // High enough to clear whoever stands in between.
-      const rise = up + 0.34 + 0.16 * Math.min(2, Math.abs(dx));
-      const v = Math.sqrt(2 * g * rise);
-      s.fly[b] = (v + Math.sqrt(Math.max(0, v * v - 2 * g * dy))) / g;
-      const w = -angle / s.fly[b];
-      for (let n = a0; n < a1; n++) {
-        s.vx[n] = s.vx[n] * 0.3 + dx / s.fly[b] - w * (s.y[n] - cy);
-        s.vy[n] = s.vy[n] * 0.3 + v + w * (s.x[n] - cx);
-      }
-      vx = dx / s.fly[b] + vx * 0.3;
-      vy = v + vy * 0.3;
-      spin = w + spin * 0.3;
-      ghost[b] = 1;
-      for (let d = discFrom[b]; d < discFrom[b + 1]; d++) s.stuck[d] = NaN;
-    }
-    const crouch = hopping && flight < 0 ? Math.sin((s.hop[b] / CROUCH) * Math.PI * 0.5) : 0;
-
-    /* the guide: a hand that is never strong, but never gives up */
-    const awake = s.landed[b] < 0 ? 0 : smooth(0.02, 0.5, s.landed[b]);
-    // Thrown far away it may lie where it fell for a while; it will hop home by itself.
-    const away = Math.abs(dx) > 0.35 && s.free[b] < 1.3;
-    const will = hopping || mine || away ? 0 : c.guide * awake * smooth(0.05, 0.6, s.free[b]);
-    const close = Math.abs(dx) < 0.3 ? 1 : 0.3;
-    let ax = will * clamp(dx * 190 * close - vx * 20, -60, 60) + gx;
-    home[b] = will;
-    let steer = 0;
-    let ay = gy;
-    const standing = s.foot[b] > 0;
-    if (s.foot[b]) ay += g * support * Math.max(will, mine ? 0 : 0.25) * level;
-    if (p.y > 0.05 && (standing || arriving)) {
-      // Upper rows: near its place a letter carries itself, or the whole pile would sag and slide apart.
-      // On the way in it is caught there even if whoever belongs underneath is still bouncing.
-      const near = c.guide * level * (mine ? 0 : 1) * smooth(0.4, 0.15, Math.abs(dx)) * (arriving ? +(dy > 0) : smooth(0.5, 0.3, Math.abs(dy)) * smooth(0, 0.12, s.landed[b]));
-      if (arriving && near > 0 && s.landed[b] < 0) s.landed[b] = 0;
-      ay += near * (g * Math.max(0, 0.96 - (standing ? support * will : 0)) + clamp(dy * 260 - vy * 22, -14, 140));
-    }
-    if (!level || c.tilt > 0.05) ax += rush * (1 + 9 * Math.max(0, s.slide - 0.3)) * (0.85 + 0.3 * hash(b, feel.seed, 8));
-    if (hopping && flight > 0) {
-      // Whatever it brushed against on the way, it comes down where it belongs.
-      const rem = Math.max(0.05, s.fly[b] - flight);
-      ax += clamp((dx / rem - vx) * 40, -90, 90);
-      ay += clamp((dy / rem + (g * rem) / 2 - vy) * 40, -90, 90);
-      steer = clamp((-angle / rem - spin) * 40, -260, 260);
-    }
-    const turn = steer + will * clamp(-angle * 900 - spin * 38, -260, 260) - (mine ? angle * 14 + spin * 3 : 0)
-      - (tipped ? (3 + 9 * hash(b, feel.seed, 9)) * (spin > -7 ? 1 : 0) : 0);
-
-    // Jelly: the slow, large wobble rings on, the fast, small one dies at once.
-    let l0 = 0, l1 = 0, l2 = 0, l3 = 0;
-    for (let n = a0; n < a1; n++) {
-      const m = mass[n], X0 = s.x[n] - cx, Y0 = s.y[n] - cy;
-      const u = s.vx[n] - vx + spin * Y0, w = s.vy[n] - vy - spin * X0;
-      l0 += m * u * X0; l1 += m * u * Y0; l2 += m * w * X0; l3 += m * w * Y0;
-    }
-    const det = 1 / (xx * yy - xy * xy + 1e-12);
-    const a = (l0 * yy - l1 * xy) * det, bb = (l1 * xx - l0 * xy) * det, cc = (l2 * yy - l3 * xy) * det, d = (l3 * xx - l2 * xy) * det;
-    // On the floor most of a landing goes into the dough and stays there.
-    const slow = calm * (mine ? 1.6 : (p.heavy > 2 ? (standing ? 3.2 : 1.8) : 1) * (standing ? 4.5 - 3 * feel.bounce : 1)) * (0.7 + 0.5 * will);
-    const keep = Math.exp(-slow * dt), quick = Math.exp(-(slow * 2 + 16) * dt);
-    const crushed = Math.max(0, 0.8 - Math.sqrt(cs * cs + sn * sn) / inertia[b]);
-    const memory = 190 * (1.25 - feel.softness) * (mine ? 0.35 : 1 + 9 * crushed + 3 * will + (hopping ? 2 : 0)) * dt;
-    const flat = 1 - 0.3 * crouch, broad = 1 + 0.2 * crouch;
-    const force = crouch ? memory * 6 : memory;
-    for (let n = a0; n < a1; n++) {
-      const X0 = s.x[n] - cx, Y0 = s.y[n] - cy;
-      const rx = vx - spin * Y0, ry = vy + spin * X0;
-      const fx = a * X0 + bb * Y0, fy = cc * X0 + d * Y0;
-      const ox = qx[n] * broad, oy = qy[n] * flat;
-      s.vx[n] = rx + fx * keep + (s.vx[n] - rx - fx) * quick + (ax - turn * Y0) * dt + (ox * cos - oy * sin - X0) * force;
-      s.vy[n] = ry + fy * keep + (s.vy[n] - ry - fy) * quick + (ay + turn * X0) * dt + (ox * sin + oy * cos - Y0) * force;
-    }
-    s.foot[b] = 0;
-  }
-
-  /** The dough itself: every cell towards its rest shape. */
-  function knead(s: MochiState, b: number, c: MochiCue, t: number) {
-    const { body, size } = places[b];
-    const swell = 1 + c.breath * 0.012 * Math.sin(t * 2.1 + b * 1.7);
-    const hx = (body.cellWidth * size) / 2, hy = (body.cellHeight * size) / 2;
-    const ex = 0.25 / hx, ey = 0.25 / hy;
-    const first = cellFrom[b], count = cellFrom[b + 1] - first;
-    const give = elastic * (s.grip === b ? 0.3 : 1); // worked by hand, dough gives
-    // A pull or a hard landing has to be felt at the far end at once.
-    const sweeps = s.grip === b || (s.landed[b] >= 0 && s.landed[b] < 0.25) ? 2 : 1;
-    for (let j = 0; j < count * sweeps; j++) {
-      // Up, then down, so neither end is always last.
-      const k = first + ((s.step + ((j / count) | 0)) & 1 ? j % count : count - 1 - (j % count));
-      const o = k * 4;
-      const n0 = cell[o], n1 = cell[o + 1], n2 = cell[o + 2], n3 = cell[o + 3];
-      const x0 = px[n0], x1 = px[n1], x2 = px[n2], x3 = px[n3], y0 = py[n0], y1 = py[n1], y2 = py[n2], y3 = py[n3];
-      // Deformation of the cell: F takes the rest rectangle to where it is now.
-      const f0 = (x1 + x2 - x0 - x3) * ex, f1 = (x2 + x3 - x0 - x1) * ey;
-      const f2 = (y1 + y2 - y0 - y3) * ex, f3 = (y2 + y3 - y0 - y1) * ey;
-      // Nearest rotation, always a proper one: a cell inside out is told to turn back, not to stay.
-      let co = f0 + f3, si = f2 - f1;
-      const r = Math.sqrt(co * co + si * si);
-      if (r > 0.12) { co /= r; si /= r; } else { co = cosB[b]; si = sinB[b]; }
-      // F = R S. S is the stretch, symmetric.
-      let sa = co * f0 + si * f2, sb = 0.5 * (co * f1 + si * f3 - si * f0 + co * f2), sd = co * f3 - si * f1;
-      const wa = sa, wb = sb, wd = sd;
-      const e = give * cellK[k];
-      sa += (swell - sa) * e; sb -= sb * e; sd += (swell - sd) * e;
-      const area = sa * sd - sb * sb;
-      if (area > 0.05) { const z = 1 + 0.4 * (swell / Math.sqrt(area) - 1); sa *= z; sb *= z; sd *= z; }
-      // Limits: dough thins and thickens only so far.
-      const mid = (sa + sd) / 2, dev = Math.sqrt(((sa - sd) / 2) ** 2 + sb * sb);
-      const hi = Math.min(STRETCH, mid + dev), lo = Math.max(SQUEEZE, mid - dev);
-      if (hi < mid + dev || lo > mid - dev) {
-        const m2 = (hi + Math.min(lo, hi)) / 2, z = dev > 1e-9 ? Math.max(0, hi - lo) / 2 / dev : 0;
-        sa = m2 + (sa - mid) * z; sd = m2 + (sd - mid) * z; sb *= z;
-      }
-      const ga = sa - wa, gb = sb - wb, gd = sd - wd;
-      const m0 = co * ga - si * gb, m1 = co * gb - si * gd, m2 = si * ga + co * gb, m3 = si * gb + co * gd;
-      // The pattern no stretch can describe (a trapezoid) is mostly noise.
-      const tx = (x0 - x1 + x2 - x3) * 0.25 * 0.3, ty = (y0 - y1 + y2 - y3) * 0.25 * 0.3;
-      const ux = -cellX[k], uy = -cellY[k];
-      const bx = m0 * ux + m1 * uy + tx * cellT[k], by = m2 * ux + m3 * uy + ty * cellT[k];
-      const ax = m0 * hx, ay = m2 * hx, vx = m1 * hy, vy = m3 * hy;
-      px[n0] = x0 + bx - ax - vx - tx; py[n0] = y0 + by - ay - vy - ty;
-      px[n1] = x1 + bx + ax - vx + tx; py[n1] = y1 + by + ay - vy + ty;
-      px[n2] = x2 + bx + ax + vx - tx; py[n2] = y2 + by + ay + vy - ty;
-      px[n3] = x3 + bx - ax + vx + tx; py[n3] = y3 + by - ay + vy + ty;
-    }
-  }
-
-  /** Two letters touch. */
-  function touch(s: MochiState, a: number, b: number, glue: number, level: number) {
-    // Somebody hopping home passes in front of the others.
-    if (ghost[a] || ghost[b]) return;
-    const x0 = Math.max(box[a * 4], box[b * 4]), x1 = Math.min(box[a * 4 + 2], box[b * 4 + 2]);
-    if (x0 >= x1) return;
-    const y0 = Math.max(box[a * 4 + 1], box[b * 4 + 1]), y1 = Math.min(box[a * 4 + 3], box[b * 4 + 3]);
-    if (y0 >= y1) return;
-    // Only discs inside the shared box can meet; usually a handful of each.
-    let na = 0, nb = 0;
-    for (let d = discFrom[a]; d < discFrom[a + 1] && na < 96; d++) { const r = dr[d] + glue; if (X[d] + r > x0 && X[d] - r < x1 && Y[d] + r > y0 && Y[d] - r < y1) listA[na++] = d; }
-    for (let d = discFrom[b]; d < discFrom[b + 1] && nb < 96; d++) { const r = dr[d] + glue; if (X[d] + r > x0 && X[d] - r < x1 && Y[d] + r > y0 && Y[d] - r < y1) listB[nb++] = d; }
-    // Just back from a hop, or tangled: ease apart instead of bursting.
-    const gentle = 0.75 * (0.12 + 0.88 * smooth(0, 0.35, Math.min(s.hop[a] - CROUCH - s.fly[a], s.hop[b] - CROUCH - s.fly[b])));
-    let met = false;
-    // Back in their places they let go of each other, or the gaps would never come out even.
-    const cling = tack * level * (1 - 0.92 * Math.min(home[a], home[b]));
-    // Tangled letters push apart along the line between them, not disc by disc, or they would lock.
-    let deep = 0;
-    for (let i = 0; i < na; i++) for (let j = 0; j < nb; j++) { const r = (dr[listA[i]] + dr[listB[j]]) * 0.55; if ((X[listB[j]] - X[listA[i]]) ** 2 + (Y[listB[j]] - Y[listA[i]]) ** 2 < r * r) deep++; }
-    const over = places[b].y > places[a].y + 0.05 || (places[b].y > places[a].y - 0.05 && places[b].rank > places[a].rank) ? b : a;
-    s.knot[over] = clamp(s.knot[over] + (deep > 3 ? dt : -dt * 0.5), 0, 1);
-    for (let i = 0; i < na; i++) {
-      const d = listA[i];
-      for (let j = 0; j < nb; j++) {
-        const e = listB[j];
-        const r = dr[d] + dr[e];
-        let dx = X[e] - X[d], dy = Y[e] - Y[d];
-        if (dx * dx + dy * dy >= (r + glue) * (r + glue)) continue;
-        locate(d);
-        locate(e);
-        dx = X[e] - X[d];
-        dy = Y[e] - Y[d];
-        const l2 = dx * dx + dy * dy;
-        if (l2 >= (r + glue) * (r + glue)) continue;
-        const l = Math.sqrt(l2) + 1e-9;
-        let nxv = dx / l, nyv = dy / l;
-        const gap = l - r;
-        if (deep > 1 || l < r * 0.45) {
-          const ox = midX[b] - midX[a], oy = midY[b] - midY[a], ol = Math.hypot(ox, oy) + 1e-9;
-          nxv = ox / ol;
-          nyv = oy / ol;
-        }
-        const share = di[d] / (di[d] + di[e]);
-        if (gap < 0) {
-          met = true;
-          const push = Math.min(0.05, -gap * gentle);
-          spread(d, -nxv * push * share, -nyv * push * share);
-          spread(e, nxv * push * (1 - share), nyv * push * (1 - share));
-          if (nyv > 0.5) s.foot[b] = 1;
-          else if (nyv < -0.5) s.foot[a] = 1;
-          // Sideways: skin drags skin.
-          let ux = 0, uy = 0;
-          for (let k = 0; k < 4; k++) {
-            const n = dn[d * 4 + k], m = dn[e * 4 + k];
-            ux += (px[m] - s.x[m]) * dw[e * 4 + k] - (px[n] - s.x[n]) * dw[d * 4 + k];
-            uy += (py[m] - s.y[m]) * dw[e * 4 + k] - (py[n] - s.y[n]) * dw[d * 4 + k];
-          }
-          const slip = ux * -nyv + uy * nxv;
-          const most = push * (0.25 * level + 0.8 * cling);
-          const f = clamp(slip, -most, most) * 0.6;
-          spread(d, -nyv * f * share, nxv * f * share);
-          spread(e, nyv * f * (1 - share), -nxv * f * (1 - share));
-        } else {
-          const pull = gap * 0.012 * cling * (s.grip === a || s.grip === b ? 5 : 1);
-          spread(d, nxv * pull * share, nyv * pull * share);
-          spread(e, -nxv * pull * (1 - share), -nyv * pull * (1 - share));
-        }
-      }
-    }
-    if (met) {
-      if (s.landed[a] < 0 && s.landed[b] >= 0) s.landed[a] = 0;
-      else if (s.landed[b] < 0 && s.landed[a] >= 0) s.landed[b] = 0;
-      // On top of a pile the heavy one never meets the floor, but the camera still feels it.
-      const c1 = last(places[a]) ? a : b;
-      if (s.thud < 0 && last(places[c1]) && places[c1].y > 0.05 && s.landed[c1] === 0) s.thud = 0;
-    }
-  }
-
-  /** The floor, and the sides of the frame for whatever was thrown. */
-  function ground(s: MochiState, b: number, c: MochiCue, level: number) {
-    const tipped = level <= 0;
-    const o = b * 4;
-    if (s.free[b] < 8.9 && s.grip !== b && level > 0) {
-      const l = -room.half - box[o], r = box[o + 2] - room.half, u = box[o + 3] - room.top - 0.9;
-      if (l > 0 || r > 0 || u > 0) {
-        for (let d = discFrom[b]; d < discFrom[b + 1]; d++) {
-          const p = -room.half + dr[d] - X[d], q = X[d] - room.half + dr[d], v = Y[d] + dr[d] - room.top - 0.9;
-          if (p > 0) spread(d, Math.min(0.025, p * 0.4), 0);
-          else if (q > 0) spread(d, -Math.min(0.025, q * 0.4), 0);
-          if (v > 0) spread(d, 0, -Math.min(0.008, v * 0.1));
-        }
-      }
-    }
-    if (box[o + 1] > 0.4 || (hopsUp(s, b))) { for (let d = discFrom[b]; d < discFrom[b + 1]; d++) s.stuck[d] = NaN; return; }
-    // Dough that has been sitting for a while does not want to leave when somebody pulls.
-    const rested = s.grip === b ? smooth(0.2, 1.2, s.landed[b]) : 0;
-    const tear = (0.0008 + 0.0045 * tack * (0.15 * (1 - home[b]) + 26 * rested)) * level;
-    let hit = 0;
-    for (let d = discFrom[b]; d < discFrom[b + 1]; d++) {
-      const free = s.stuck[d] !== s.stuck[d];
-      if (Y[d] - dr[d] > 0.25 && free) continue;
-      locate(d);
-      if (tipped && X[d] > room.edge) { s.stuck[d] = NaN; continue; } // a tipped floor has an edge
-      const gap = Y[d] - dr[d];
-      if (gap < -0.8) continue; // fell off that edge
-      if (gap <= 0) {
-        const speed = -gap / dt;
-        spread(d, 0, -gap);
-        s.foot[b] = 1;
-        if (free && level > 0) {
-          hit = Math.max(hit, speed);
-          if (speed > 2.2 && feel.flour > 0 && hash(s.step, d, 7) < 0.8) puff(s, X[d], 0, speed, d);
-          s.stuck[d] = X[d];
-        }
-      } else if (!free) {
-        // Peeling: the skin stays down until it is pulled hard enough.
-        if (gap > tear) { s.stuck[d] = NaN; continue; }
-        spread(d, 0, -gap * 0.96);
-        s.foot[b] = 1;
-      }
-      if (s.stuck[d] === s.stuck[d]) {
-        s.stuck[d] += ((X[d] - s.stuck[d]) * c.guide * 16 + clamp(discX[d] - s.stuck[d], -0.3, 0.3) * home[b] * 7) * dt; // feet shuffle home, slowly
-        const slide = X[d] - s.stuck[d];
-        const most = 0.002 + 0.02 * level * (0.4 + tack);
-        if (Math.abs(slide) > most) s.stuck[d] = X[d] - Math.sign(slide) * most;
-        spread(d, -slide * 0.55 * level * (0.4 + 0.6 * tack), 0);
-      }
-    }
-    if (s.landed[b] < 0 && s.foot[b]) s.landed[b] = 0;
-    if (last(places[b]) && s.thud < 0 && hit > 0) {
-      // The last one is the heavy one, and everybody finds out.
-      s.thud = 0;
-      shake(s, middle(s, b), 3.4 + 1.1 * feel.bounce, b);
-    } else if (hit > 5 && s.free[b] < 2) shake(s, middle(s, b), Math.min(3.2, hit * 0.3), b); // dropped from high up by hand
-  }
-
-  function advance(s: MochiState, t: number, input: InputTrack) {
-    const c = cue(t);
-    const gx = Math.sin(c.tilt) * g;
-    const gy = -Math.cos(c.tilt) * g;
-    const level = 1 - smooth(0.05, 0.25, Math.abs(c.tilt));
-    // On its way out nothing may stay behind: whatever gravity is, everybody is gone within a second.
-    const rush = Math.max(0, 2.9 * (room.edge + reachMax + 1.4) - gx) * (1 - level);
-    s.step++;
-    if (level <= 0) s.slide += dt;
-    if (s.thud >= 0) s.thud += dt;
-    const q = input.at(t);
-    if (q.down || s.down) hand(s, q, c, t);
-    for (let b = 0; b < B; b++) lead(s, b, c, gx, gy, level, rush);
-    for (let b = 0; b < B; b++) {
-      const go = active[b] ? dt : 0;
-      for (let n = from[b]; n < from[b + 1]; n++) { px[n] = s.x[n] + s.vx[n] * go; py[n] = s.y[n] + s.vy[n] * go; }
-    }
-    for (let b = 0; b < B; b++) if (active[b]) knead(s, b, c, t);
-    for (let k = 0; k < s.held; k++) {
-      const n = s.patch[k];
-      const w = s.patchW[k];
-      px[n] += (s.fx + s.patchX[k] - px[n]) * w;
-      py[n] += (s.fy + s.patchY[k] - py[n]) * w;
-    }
-
-    const glue = 0.045 * tack * level;
-    for (let b = 0; b < B; b++) {
-      const o = b * 4;
-      box[o] = box[o + 1] = 1e9;
-      box[o + 2] = box[o + 3] = -1e9;
-      if (!active[b]) continue;
-      for (let d = discFrom[b]; d < discFrom[b + 1]; d++) {
-        locate(d);
-        const x = X[d], y = Y[d];
-        const r = dr[d] + glue;
-        if (x - r < box[o]) box[o] = x - r;
-        if (y - r < box[o + 1]) box[o + 1] = y - r;
-        if (x + r > box[o + 2]) box[o + 2] = x + r;
-        if (y + r > box[o + 3]) box[o + 3] = y + r;
-      }
-    }
-    for (let a = 0; a < B; a++) for (let b = a + 1; b < B; b++) if (active[a] && active[b]) touch(s, a, b, glue, level);
-    for (let b = 0; b < B; b++) if (active[b]) ground(s, b, c, level);
-
-    const top = 17 * dt;
-    for (let b = 0; b < B; b++) {
-      if (!active[b]) continue;
-      for (let n = from[b]; n < from[b + 1]; n++) {
-        let dx = px[n] - s.x[n], dy = py[n] - s.y[n];
-        const l = Math.sqrt(dx * dx + dy * dy);
-        if (l > top) { dx *= top / l; dy *= top / l; }
-        s.vx[n] = dx / dt;
-        s.vy[n] = dy / dt;
-        s.x[n] += dx;
-        s.y[n] += dy;
-      }
-    }
-
-    const drag = Math.exp(-6.5 * dt);
-    for (let o = 0; o < s.dust.length; o += 8) {
-      if (s.dust[o + 6] > 1.6) continue;
-      s.dust[o + 6] += dt;
-      for (let e = 0; e < 3; e++) { s.dust[o + 3 + e] *= drag; s.dust[o + e] += s.dust[o + 3 + e] * dt; }
-      s.dust[o + 4] -= 0.35 * dt;
-      if (s.dust[o + 1] < 0.004) s.dust[o + 1] = 0.004;
-    }
-  }
-
-  const reach = (s: MochiState, x: number, y: number) => {
-    let best = 1e3;
-    for (let b = 0; b < B; b++) if (there(s, b)) best = Math.min(best, distance(s, b, x, y));
-    return best;
-  };
-  return { nodes: N, from, restX, restY, reach, init, clone, advance };
-}
-
-/** The first moment of a hop, when the feet must not catch the floor again. */
-const hopsUp = (s: MochiState, b: number) => { const f = s.hop[b] - CROUCH; return f >= 0 && f < Math.min(0.08, s.fly[b]); };
-/** How far beside the dough a finger may land and still take it. */
-const MOCHI_CATCH = 0.34;
-const STRETCH = 2.2;
-const SQUEEZE = 0.48;
+  /* a wide, dull highlight: thrown silicone, not varnish */
+  vec3 h = normalize(v + toLight);
+  float nh = clamp(dot(n, h), 0.0, 1.0);
+  c += vec3(1.0) * gloss * key * (0.10 * pow(nh, 14.0) + 0.05 * pow(nh, 46.0));
+  c *= 1.0 - 0.42 * pore;
+  o = vec4(shoulder(c), 1.0);
+}`;
 
 /* ==================================================================================== core/sdf */
 
@@ -3098,20 +2105,132 @@ function transform(grid: Float64Array, w: number, h: number) {
   for (let y = 0; y < h; y++) pass(y * w, 1, w);
 }
 
-/* =========================================================================== pieces/mochi/body */
+/* ================================================================================ core/contour */
+
+/** A closed outline as [x0, y0, x1, y1, …] in bitmap pixels. `hole` is true for counters. */
+interface Outline {
+  points: number[];
+  hole: boolean;
+  area: number;
+}
 
 /**
- * One glyph turned into dough. Everything here is measured in em, y up, origin at the middle of
+ * Trace a coverage bitmap into sub-pixel outlines (marching squares at 50%).
+ * This is how pieces get real vector shapes out of any font the browser can draw, no font parser needed.
+ */
+function trace(r: Pick<Raster, 'data' | 'width' | 'height'>, tolerance = 0.25): Outline[] {
+  const { data, width: w, height: h } = r;
+  const v = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : data[y * w + x]);
+  const iso = 127.5;
+  const cut = (a: number, b: number) => (iso - a) / (b - a);
+  // Each cell edge that crosses the iso level gets an id; segments link edge to edge, ink on the right.
+  const next = new Map<number, number>();
+  const pos = new Map<number, [number, number]>();
+  const W = w + 2;
+  const H = (x: number, y: number) => ((y + 1) * W + x + 1) * 2; // horizontal edge from (x,y) to (x+1,y)
+  const V = (x: number, y: number) => ((y + 1) * W + x + 1) * 2 + 1; // vertical edge from (x,y) to (x,y+1)
+  for (let y = -1; y < h; y++) {
+    for (let x = -1; x < w; x++) {
+      const a = v(x, y), b = v(x + 1, y), c = v(x + 1, y + 1), d = v(x, y + 1);
+      const code = (a > iso ? 8 : 0) | (b > iso ? 4 : 0) | (c > iso ? 2 : 0) | (d > iso ? 1 : 0);
+      if (code === 0 || code === 15) continue;
+      const T = () => { const e = H(x, y); pos.set(e, [x + cut(a, b), y]); return e; };
+      const B = () => { const e = H(x, y + 1); pos.set(e, [x + cut(d, c), y + 1]); return e; };
+      const L = () => { const e = V(x, y); pos.set(e, [x, y + cut(a, d)]); return e; };
+      const R = () => { const e = V(x + 1, y); pos.set(e, [x + 1, y + cut(b, c)]); return e; };
+      const link = (p: number, q: number) => next.set(p, q);
+      switch (code) {
+        case 1: link(L(), B()); break;
+        case 2: link(B(), R()); break;
+        case 3: link(L(), R()); break;
+        case 4: link(R(), T()); break;
+        case 6: link(B(), T()); break;
+        case 7: link(L(), T()); break;
+        case 8: link(T(), L()); break;
+        case 9: link(T(), B()); break;
+        case 11: link(T(), R()); break;
+        case 12: link(R(), L()); break;
+        case 13: link(R(), B()); break;
+        case 14: link(B(), L()); break;
+        case 5: if ((a + b + c + d) / 4 > iso) { link(L(), T()); link(R(), B()); } else { link(L(), B()); link(R(), T()); } break;
+        case 10: if ((a + b + c + d) / 4 > iso) { link(T(), R()); link(B(), L()); } else { link(T(), L()); link(B(), R()); } break;
+      }
+    }
+  }
+  const out: Outline[] = [];
+  while (next.size) {
+    const first = next.keys().next().value as number;
+    let e = first;
+    const pts: number[] = [];
+    while (next.has(e)) {
+      const [x, y] = pos.get(e)!;
+      pts.push(x + 0.5, y + 0.5); // pixel centres to bitmap coordinates
+      const to = next.get(e)!;
+      next.delete(e);
+      e = to;
+    }
+    const points = tolerance > 0 ? simplify(pts, tolerance) : pts;
+    const area = signedArea(points);
+    if (points.length >= 6 && Math.abs(area) > 0.5) out.push({ points, area: Math.abs(area), hole: area < 0 });
+  }
+  return out;
+}
+
+/** Shoelace area; positive when the outline runs clockwise on screen (y down). */
+function signedArea(p: readonly number[]): number {
+  let s = 0;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) s += p[j] * p[i + 1] - p[i] * p[j + 1];
+  return s / 2;
+}
+
+/** Douglas–Peucker on a closed outline. */
+function simplify(p: number[], tol: number): number[] {
+  const n = p.length / 2;
+  if (n < 4) return p;
+  // Split at the two points farthest apart from point 0, so the ring has stable anchors.
+  let far = 0;
+  let best = -1;
+  for (let i = 1; i < n; i++) {
+    const d = (p[i * 2] - p[0]) ** 2 + (p[i * 2 + 1] - p[1]) ** 2;
+    if (d > best) { best = d; far = i; }
+  }
+  const keep = new Uint8Array(n + 1);
+  keep[0] = keep[far] = keep[n] = 1;
+  const X = (i: number) => p[(i % n) * 2];
+  const Y = (i: number) => p[(i % n) * 2 + 1];
+  const stack = [0, far, far, n];
+  while (stack.length) {
+    const b = stack.pop()!;
+    const a = stack.pop()!;
+    const dx = X(b) - X(a);
+    const dy = Y(b) - Y(a);
+    const len = Math.hypot(dx, dy) || 1e-9;
+    let worst = tol;
+    let at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs((X(i) - X(a)) * dy - (Y(i) - Y(a)) * dx) / len;
+      if (d > worst) { worst = d; at = i; }
+    }
+    if (at > 0) { keep[at] = 1; stack.push(a, at, at, b); }
+  }
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(p[i * 2], p[i * 2 + 1]);
+  return out;
+}
+
+/* =========================================================================== pieces/press/body */
+
+/**
+ * One glyph cast in foam. Everything here is measured in em, y up, origin at the middle of
  * the ink's underside, and never changes afterwards: the simulation only moves the nodes.
  */
-interface MochiBody {
-  /** Ink box. */
+interface PressBody {
+  /** Ink box, and how much of it is ink. */
   width: number;
   height: number;
+  area: number;
   /** Ink bottom above the baseline (negative for descenders). */
   rise: number;
-  /** Ink centre relative to the glyph's own origin. */
-  shift: number;
   /** Lattice nodes, x y pairs, with their masses. */
   nodes: Float64Array;
   mass: Float64Array;
@@ -3120,28 +2239,37 @@ interface MochiBody {
   cellWidth: number;
   cellHeight: number;
   firm: Float64Array;
-  /** Outline seen from the sides and from above and below, one sample every MOCHI_BIN em. Empty = ±1e3. */
+  /** Outline seen from the sides and from above and below, one sample every PRESS_BIN em. Empty = ±1e3. */
   left: Float32Array;
   right: Float32Array;
   top: Float32Array;
   under: Float32Array;
-  /** Discs that stand for the outer skin when bodies touch: four nodes, four weights, a radius. */
-  discNode: Uint16Array;
-  discWeight: Float64Array;
-  discRadius: Float64Array;
-  /** Surface: x, y, swell, per vertex; atlas pixel; up to eight nodes and weights. */
+  /** Distance between two skin points. */
+  skinStep: number;
+  /** The skin: points on the outline, each hung between four nodes, with its neighbours along the outline (ink on the left). */
+  skinNode: Uint16Array;
+  skinWeight: Float64Array;
+  skinBefore: Uint16Array;
+  skinAfter: Uint16Array;
+  /** One row per skin point: which others it can ever run into, so that a counter can close and an edge can fold. */
+  facing: Uint8Array;
+  /** Surface: x, y, edge, dome per vertex (heights squared; edge -1 = the far end of the side wall); atlas pixel; up to eight nodes and weights. */
   surface: Float32Array;
   pixel: Float32Array;
   node8: Float32Array;
   weight8: Float32Array;
   index: Uint32Array;
-  /** swell, its gradient x and y, distance to the edge. `tileWidth` by `tileHeight` pixels. */
+  /** How many of those belong to the front; the side wall comes after them. */
+  face: number;
+  /** Two maps on top of each other: the rolled edge, then the dome. Each is height squared, its gradient x and y, distance to the edge. */
   tile: Float32Array;
   tileWidth: number;
   tileHeight: number;
 }
 
-const MOCHI_BIN = 0.02;
+const PRESS_BIN = 0.02;
+/** Radius of the rolled edge, em. */
+const PRESS_ROLL = 0.034;
 
 /** Solve ∇²u = -2 inside the ink, u = 0 on its outline. √u is then a round, crease-free puff. */
 function swellField(sd: Float32Array, w: number, h: number): Float32Array {
@@ -3240,19 +2368,19 @@ function plump(sd: Float32Array, w: number, h: number, grow: number, keep: numbe
   return out;
 }
 
-/** `px`: pixels per em of the height field. `cell`: lattice spacing in em. `fine`: surface grid step in pixels. */
-function mochiBody(ch: string, font: string, px: number, cell: number, fine: number): MochiBody | null {
-  const pad = 13;
+/** `px`: pixels per em of the height maps. `cell`: lattice spacing in em. `skin`: spacing of the contact points in em. `fine`: surface grid step in pixels. */
+function pressBody(ch: string, font: string, px: number, cell: number, skin: number, fine: number): PressBody | null {
+  const pad = 9;
   const r = rasterize(ch, font, px, pad);
   const w = r.width;
   const h = r.height;
-  // Dough has no sharp corners, whatever the typeface says.
-  let sd = soften(distanceField(r), w, h, 2);
-  // Thin typefaces are fattened, heavy ones hardly at all.
+  // A blade never cuts a perfectly sharp corner.
+  let sd = soften(distanceField(r), w, h, 4);
+  // Thin typefaces are fattened, or they would buckle like string; heavy ones are left alone.
   const depths = sd.filter((v) => v < 0).sort();
   const heavy = depths.length ? -depths[(depths.length * 0.12) | 0] / px : 0;
-  sd = plump(sd, w, h, Math.min(0.032, Math.max(0.004, 0.078 - heavy)) * px, 0.026 * px);
-  sd = soften(sd, w, h, 3);
+  const grow = Math.min(0.03, 0.055 - heavy);
+  if (grow > 0) sd = soften(plump(sd, w, h, grow * px, 0.02 * px), w, h, 3);
   let x0 = w, x1 = -1, y0 = h, y1 = -1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (sd[y * w + x] < 0) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   if (x1 < x0) return null;
@@ -3268,72 +2396,131 @@ function mochiBody(ch: string, font: string, px: number, cell: number, fine: num
   const ny = Math.max(1, Math.round(H / cell));
   const sx = W / nx;
   const sy = H / ny;
-  const ink = new Float64Array(nx * ny);
-  for (let y = y0; y <= y1; y++) {
-    for (let x = x0; x <= x1; x++) {
-      if (sd[y * w + x] >= 0) continue;
-      const i = Math.min(nx - 1, (((x + 0.5 - x0) / px / sx) | 0));
-      const j = Math.min(ny - 1, (((base - y - 0.5) / px / sy) | 0));
-      ink[j * nx + i]++;
-    }
-  }
-  const full = sx * sy * px * px;
-  for (let i = 0; i < ink.length; i++) ink[i] = Math.min(1, ink[i] / full);
-  const live = Float64Array.from(ink, (v) => (v > 0 ? 1 : 0));
-  // 心, 三, i: parts that do not touch are joined by cells you never see, or they would drift apart.
-  for (;;) {
-    const group = new Int32Array(live.length).fill(-1);
-    const from = new Int32Array(live.length).fill(-1);
-    const first = live.findIndex((v) => v > 0);
-    let queue = [first];
-    group[first] = 0;
+  const boxOf = (x: number, y: number) => Math.min(ny - 1, ((base - y - 0.5) / px / sy) | 0) * nx + Math.min(nx - 1, ((x + 0.5 - x0) / px / sx) | 0);
+  // A lattice cell with ink on both sides of a counter becomes two cells, one for each side: an opening has to be open.
+  interface Copy { i: number; j: number; ink: number; x: number; y: number; live: number }
+  const copies: Copy[] = [];
+  const label = new Int32Array(w * h).fill(-1);
+  const flow = (from: number, to: number, own: boolean) => {
+    const queue = [from];
+    const home = boxOf(from % w, (from / w) | 0);
+    label[from] = to;
     for (let q = 0; q < queue.length; q++) {
-      const c = queue[q];
-      for (const d of around(c, nx, ny)) if (group[d] < 0 && live[d]) { group[d] = 0; queue.push(d); }
+      const k = queue[q], x = k % w, y = (k / w) | 0;
+      if (own) { const c = copies[to]; c.ink++; c.x += (x + 0.5 - cx) / px; c.y += (base - y - 0.5) / px; }
+      for (const e of [k - 1, k + 1, k - w, k + w]) if (label[e] < 0 && sd[e] < 0 && (!own || boxOf(e % w, (e / w) | 0) === home)) { label[e] = to; queue.push(e); }
     }
-    if (live.every((v, i) => !v || group[i] === 0)) break;
-    let hit = -1;
-    for (let q = 0; q < queue.length && hit < 0; q++) {
-      for (const d of around(queue[q], nx, ny)) {
-        if (group[d] >= 0) continue;
-        group[d] = 1;
-        from[d] = queue[q];
-        if (live[d]) { hit = d; break; }
-        queue.push(d);
+    return queue.length;
+  };
+  let area = 0;
+  let pieces = 0;
+  for (let k = 0; k < sd.length; k++) if (sd[k] < 0 && label[k] < 0) { const n = flow(k, 1, false); area += n; if (n > 12) pieces++; }
+  label.fill(-1);
+  const full = sx * sy * px * px;
+  if (pieces === 1) {
+    for (let k = 0; k < sd.length; k++) {
+      if (sd[k] >= 0 || label[k] >= 0) continue;
+      const c = boxOf(k % w, (k / w) | 0);
+      copies.push({ i: c % nx, j: (c / nx) | 0, ink: 0, x: 0, y: 0, live: 1 });
+      flow(k, copies.length - 1, true);
+    }
+    for (const c of copies) { c.x /= c.ink; c.y /= c.ink; c.ink = Math.min(1, c.ink / full); }
+  } else {
+    const live = new Float64Array(nx * ny);
+    const ink = new Float64Array(nx * ny);
+    for (let k = 0; k < sd.length; k++) if (sd[k] < 0) { const c = boxOf(k % w, (k / w) | 0); ink[c]++; live[c] = 1; }
+    // 心, 三, i: parts that do not touch are joined by cells you never see, or they would drift apart.
+    for (;;) {
+      const group = new Int32Array(live.length).fill(-1);
+      const from = new Int32Array(live.length).fill(-1);
+      const first = live.findIndex((v) => v > 0);
+      let queue = [first];
+      group[first] = 0;
+      for (let q = 0; q < queue.length; q++) {
+        const c = queue[q];
+        for (const d of around(c, nx, ny)) if (group[d] < 0 && live[d]) { group[d] = 0; queue.push(d); }
       }
+      if (live.every((v, i) => !v || group[i] === 0)) break;
+      let hit = -1;
+      for (let q = 0; q < queue.length && hit < 0; q++) {
+        for (const d of around(queue[q], nx, ny)) {
+          if (group[d] >= 0) continue;
+          group[d] = 1;
+          from[d] = queue[q];
+          if (live[d]) { hit = d; break; }
+          queue.push(d);
+        }
+      }
+      for (let c = from[hit]; c >= 0 && !live[c]; c = from[c]) live[c] = 0.4;
     }
-    for (let c = from[hit]; c >= 0 && !live[c]; c = from[c]) live[c] = 0.4;
+    const at = new Int32Array(nx * ny).fill(-1);
+    for (let c = 0; c < live.length; c++) {
+      if (!live[c]) continue;
+      at[c] = copies.length;
+      const i = c % nx, j = (c / nx) | 0;
+      copies.push({ i, j, ink: Math.min(1, ink[c] / full), x: (i + 0.5) * sx - W / 2, y: (j + 0.5) * sy, live: live[c] });
+    }
+    for (let k = 0; k < sd.length; k++) if (sd[k] < 0) label[k] = at[boxOf(k % w, (k / w) | 0)];
   }
-  const id = new Int32Array((nx + 1) * (ny + 1)).fill(-1);
+  // Corners become one node wherever ink runs across the edge between two cells.
+  const root = Int32Array.from({ length: copies.length * 4 }, (_, i) => i);
+  const find = (i: number) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
+  const join = (a: number, b: number) => { root[find(a)] = find(b); };
+  const meet = (a: number, b: number) => {
+    const p = copies[a], q = copies[b];
+    if (p.i === q.i - 1) { join(a * 4 + 1, b * 4); join(a * 4 + 2, b * 4 + 3); }
+    else if (p.i === q.i + 1) { join(a * 4, b * 4 + 1); join(a * 4 + 3, b * 4 + 2); }
+    else if (p.j === q.j - 1) { join(a * 4 + 3, b * 4); join(a * 4 + 2, b * 4 + 1); }
+    else { join(a * 4, b * 4 + 3); join(a * 4 + 1, b * 4 + 2); }
+  };
+  if (pieces === 1) {
+    for (let k = 0; k < label.length - w; k++) for (const e of [k + 1, k + w]) if (label[k] >= 0 && label[e] >= 0 && label[k] !== label[e]) meet(label[k], label[e]);
+  } else copies.forEach((p, a) => copies.forEach((q, b) => { if (a < b && Math.abs(p.i - q.i) + Math.abs(p.j - q.j) === 1) meet(a, b); }));
+  const name = new Map<number, number>();
   const nodes: number[] = [];
   const mass: number[] = [];
   const cells: number[] = [];
   const firm: number[] = [];
-  for (let j = 0; j < ny; j++) {
-    for (let i = 0; i < nx; i++) {
-      const k = live[j * nx + i];
-      if (!k) continue;
-      const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([a, b]) => {
-        const s = b * (nx + 1) + a;
-        if (id[s] < 0) { id[s] = mass.length; nodes.push(a * sx - W / 2, b * sy); mass.push(0); }
-        mass[id[s]] += 0.12 + 0.5 * ink[j * nx + i];
-        return id[s];
-      });
-      cells.push(...q);
-      firm.push(k * (0.55 + 0.45 * Math.min(1, ink[j * nx + i] * 1.6)));
+  copies.forEach((c, k) => {
+    for (let e = 0; e < 4; e++) {
+      const r = find(k * 4 + e);
+      let n = name.get(r);
+      if (n === undefined) {
+        name.set(r, (n = mass.length));
+        nodes.push((c.i + (e === 1 || e === 2 ? 1 : 0)) * sx - W / 2, (c.j + (e > 1 ? 1 : 0)) * sy);
+        mass.push(0);
+      }
+      mass[n] += 0.1 + 0.5 * c.ink;
+      cells.push(n);
     }
-  }
+    // A cell that holds little ink gives way first.
+    firm.push(c.live * (0.35 + 0.65 * Math.min(1, c.ink * 1.3)));
+  });
+  /** The cell that owns the ink nearest to a point. */
+  const ownerOf = (x: number, y: number) => {
+    const X = Math.round(x * px + cx - 0.5), Y = Math.round(base - y * px - 0.5);
+    for (let r = 0; r < 12; r++) {
+      let best = 1e9, who = -1;
+      for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== r || X + i < 0 || Y + j < 0 || X + i >= w || Y + j >= h) continue;
+        const k = label[(Y + j) * w + X + i];
+        if (k >= 0 && i * i + j * j < best) { best = i * i + j * j; who = k; }
+      }
+      if (who >= 0) return who;
+    }
+    return 0;
+  };
 
   /* ---- silhouettes, for even gaps and for standing on each other ---- */
-  const left = new Float32Array(Math.ceil(H / MOCHI_BIN)).fill(1e3);
+  const left = new Float32Array(Math.ceil(H / PRESS_BIN)).fill(1e3);
   const right = new Float32Array(left.length).fill(-1e3);
-  const under = new Float32Array(Math.ceil(W / MOCHI_BIN)).fill(1e3);
+  const under = new Float32Array(Math.ceil(W / PRESS_BIN)).fill(1e3);
   const top = new Float32Array(under.length).fill(-1e3);
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
       if (sd[y * w + x] >= 0) continue;
       const X = (x + 0.5 - cx) / px, Y = (base - y - 0.5) / px;
-      const j = Math.min(left.length - 1, (Y / MOCHI_BIN) | 0), i = Math.min(top.length - 1, ((X + W / 2) / MOCHI_BIN) | 0);
+      const j = Math.min(left.length - 1, (Y / PRESS_BIN) | 0), i = Math.min(top.length - 1, ((X + W / 2) / PRESS_BIN) | 0);
       left[j] = Math.min(left[j], X);
       right[j] = Math.max(right[j], X);
       under[i] = Math.min(under[i], Y);
@@ -3341,60 +2528,79 @@ function mochiBody(ch: string, font: string, px: number, cell: number, fine: num
     }
   }
 
-  /* ---- skin discs: big ones first, then whatever they leave uncovered ---- */
-  const seen = new Uint8Array(w * h);
-  const open = 0.03 * px;
-  const flood = [0];
-  seen[0] = 1;
-  while (flood.length) {
-    const i = flood.pop()!;
-    const x = i % w;
-    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && !seen[j] && sd[j] > open) { seen[j] = 1; flood.push(j); }
-  }
-  const spots: [number, number, number][] = [];
-  for (let y = y0; y <= y1; y += 3) for (let x = x0; x <= x1; x += 3) { const d = -sd[y * w + x] / px; if (d > 0.012) spots.push([Math.min(0.16, d), (x + 0.5 - cx) / px, (base - y - 0.5) / px]); }
-  spots.sort((a, b) => Math.round(b[0] * 200) - Math.round(a[0] * 200));
-  const taken: [number, number, number][] = [];
-  for (const [d, x, y] of spots) {
-    let ok = true;
-    for (const [e, X, Y] of taken) { const g = 0.62 * Math.max(0.05, Math.min(d, e) * 0.5 + e * 0.5); if ((X - x) ** 2 + (Y - y) ** 2 < g * g) { ok = false; break; } }
-    if (ok) taken.push([d, x, y]);
-  }
-  const reach = (d: number, x: number, y: number) => {
-    for (let a = 0; a < 20; a++) {
-      const X = Math.round((x + Math.cos((a * Math.PI) / 10) * (d + 0.045)) * px + cx - 0.5);
-      const Y = Math.round(base - (y + Math.sin((a * Math.PI) / 10) * (d + 0.045)) * px - 0.5);
-      if (X < 0 || Y < 0 || X >= w || Y >= h || seen[Y * w + X]) return true;
+  /* ---- the skin ---- */
+  const cover = new Uint8ClampedArray(w * h);
+  for (let i = 0; i < cover.length; i++) cover[i] = 127.5 - sd[i] * 90;
+  const loops = trace({ data: cover, width: w, height: h }, 0.12).filter((l) => l.area > 12);
+  /** Even steps along a closed outline, in em. */
+  const walk = (loop: number[], step: number) => {
+    const n = loop.length / 2;
+    let long = 0;
+    const run = [0];
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; long += Math.hypot(loop[j * 2] - loop[i * 2], loop[j * 2 + 1] - loop[i * 2 + 1]) / px; run.push(long); }
+    const m = Math.max(6, Math.round(long / step));
+    const out: [number, number][] = [];
+    for (let k = 0, i = 0; k < m; k++) {
+      const at = (k / m) * long;
+      while (run[i + 1] < at) i++;
+      const p = (at - run[i]) / Math.max(1e-9, run[i + 1] - run[i]), j = (i + 1) % n;
+      out.push([(loop[i * 2] + (loop[j * 2] - loop[i * 2]) * p - cx) / px, (base - loop[i * 2 + 1] - (loop[j * 2 + 1] - loop[i * 2 + 1]) * p) / px]);
     }
-    return false;
+    return out;
   };
-  const discs = taken.filter(([d, x, y]) => reach(d, x, y));
-  const discNode: number[] = [];
-  const discWeight: number[] = [];
-  const discRadius: number[] = [];
-  for (const [d, x, y] of discs) {
-    const i = Math.min(nx - 1, Math.max(0, ((x + W / 2) / sx) | 0));
-    const j = Math.min(ny - 1, Math.max(0, (y / sy) | 0));
-    const a = (x + W / 2) / sx - i;
-    const b = y / sy - j;
-    discNode.push(id[j * (nx + 1) + i], id[j * (nx + 1) + i + 1], id[(j + 1) * (nx + 1) + i + 1], id[(j + 1) * (nx + 1) + i]);
-    discWeight.push((1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b);
-    discRadius.push(d);
+  const skinNode: number[] = [];
+  const skinWeight: number[] = [];
+  const skinBefore: number[] = [];
+  const skinAfter: number[] = [];
+  const spots: number[][] = []; // x, y, normal
+  for (const { points } of loops) {
+    const ring = walk(points, skin);
+    const first = spots.length, m = ring.length;
+    // Ink on the left of the direction of travel, whichever way the tracer went.
+    const [ax, ay] = ring[0], [bx, by] = ring[1];
+    const tx = bx - ax, ty = by - ay, tl = Math.hypot(tx, ty) || 1;
+    if (dist((ax + bx) / 2 - (ty / tl) * 0.012, (ay + by) / 2 + (tx / tl) * 0.012) > dist((ax + bx) / 2 + (ty / tl) * 0.012, (ay + by) / 2 - (tx / tl) * 0.012)) ring.reverse();
+    ring.forEach(([x, y], k) => {
+      const [px0, py0] = ring[(k + m - 1) % m], [px1, py1] = ring[(k + 1) % m];
+      const l = Math.hypot(px1 - px0, py1 - py0) || 1;
+      spots.push([x, y, (py1 - py0) / l, -(px1 - px0) / l]);
+      skinBefore.push(first + ((k + m - 1) % m));
+      skinAfter.push(first + ((k + 1) % m));
+      const o = ownerOf(x - ((py1 - py0) / l) * 0.006, y + ((px1 - px0) / l) * 0.006), c = copies[o];
+      const a = (x + W / 2) / sx - c.i, b = y / sy - c.j;
+      skinNode.push(cells[o * 4], cells[o * 4 + 1], cells[o * 4 + 2], cells[o * 4 + 3]);
+      skinWeight.push((1 - a) * (1 - b), a * (1 - b), a * b, (1 - a) * b);
+    });
+  }
+  const S = spots.length;
+  const facing = new Uint8Array(S * S);
+  for (let i = 0; i < S; i++) {
+    for (let j = i + 1; j < S; j++) {
+      const [ax, ay, anx, any] = spots[i], [bx, by, bnx, bny] = spots[j];
+      const dx = bx - ax, dy = by - ay;
+      const far = Math.hypot(dx, dy);
+      // Two sides of one stroke never meet, whatever happens; two ends of one edge do when it folds.
+      if (far > skin * 2.5 && dx * anx + dy * any > -0.35 * far && dx * bnx + dy * bny < 0.35 * far) facing[i * S + j] = facing[j * S + i] = 1;
+    }
   }
 
   /* ---- surface: a clipped grid, exact on the outline ---- */
   const u = swellField(sd, w, h);
-  const tile = new Float32Array(w * h * 4);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      const l = Math.max(0, x - 1), q = Math.min(w - 1, x + 1), t = Math.max(0, y - 1), b = Math.min(h - 1, y + 1);
-      tile[i * 4] = u[i] / px / px;
-      tile[i * 4 + 1] = (u[y * w + q] - u[y * w + l]) / (q - l) / px;
-      tile[i * 4 + 2] = -(u[b * w + x] - u[t * w + x]) / (b - t) / px;
-      tile[i * 4 + 3] = sd[i] / px;
+  const roll = new Float32Array(w * h);
+  for (let i = 0; i < roll.length; i++) { const d = Math.min(PRESS_ROLL * px, -sd[i]); roll[i] = 2 * PRESS_ROLL * px * d - (d > 0 ? d * d : 0); }
+  const tile = new Float32Array(w * h * 8);
+  [roll, u].forEach((f, layer) => {
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x, o = (i + layer * w * h) * 4;
+        const l = Math.max(0, x - 1), q = Math.min(w - 1, x + 1), t = Math.max(0, y - 1), b = Math.min(h - 1, y + 1);
+        tile[o] = f[i] / px / px;
+        tile[o + 1] = (f[y * w + q] - f[y * w + l]) / (q - l) / px;
+        tile[o + 2] = -(f[b * w + x] - f[t * w + x]) / (b - t) / px;
+        tile[o + 3] = sd[i] / px;
+      }
     }
-  }
+  });
   const surface: number[] = [];
   const pixel: number[] = [];
   const index: number[] = [];
@@ -3409,25 +2615,39 @@ function mochiBody(ch: string, font: string, px: number, cell: number, fine: num
   const vertex = (key: number, x: number, y: number, edge: boolean) => {
     let v = made.get(key);
     if (v === undefined) {
-      v = surface.length / 3;
+      v = surface.length / 4;
       made.set(key, v);
       const X = x * px + cx, Y = base - y * px;
-      surface.push(x, y, edge ? 0 : Math.max(0, sampleField(u, w, h, X - 0.5, Y - 0.5)) / px / px);
+      surface.push(x, y, edge ? 0 : Math.max(0, sampleField(roll, w, h, X - 0.5, Y - 0.5)) / px / px, edge ? 0 : Math.max(0, sampleField(u, w, h, X - 0.5, Y - 0.5)) / px / px);
       pixel.push(X, Y);
     }
     return v;
   };
-  // The puff rises steeply at the rim, so the surface gets two extra rings there. Every grid cell is cut
+  // The edge rolls over steeply at the rim, so the surface gets extra rings there. Every grid cell is cut
   // into bands by distance to the outline; new vertices always sit on grid edges, shared by both sides.
-  const rings = [0, -0.0022, -0.0085];
+  const rings = [0, -0.002, -0.009, -0.024];
   interface Spot { sd: number; v: number; side: number }
   const spotAt = (key: number, x: number, y: number, sdHere: number, side: number): Spot => ({ sd: sdHere, side, v: vertex(key, x, y, sdHere === 0) });
   const cross = (c: number[][], e: number, value: number[], level: number): Spot => {
     const [i, j] = c[e], [k, l] = c[(e + 1) % 4];
     const p = (level - value[e]) / (value[(e + 1) % 4] - value[e]);
-    const key = (Math.min(j, l) * (gx + 1) + Math.min(i, k)) * 8 + (j === l ? 1 : 4) + rings.indexOf(level);
+    const key = (Math.min(j, l) * (gx + 1) + Math.min(i, k)) * 16 + (j === l ? 1 : 6) + rings.indexOf(level);
     return spotAt(key, ox + (i + (k - i) * p) * step, oy + (j + (l - j) * p) * step, level, e);
   };
+  // The side wall hangs from the very same points as the front, or light would shine through the seam.
+  const behind = (v: number) => {
+    let q = backs.get(v);
+    if (q === undefined) {
+      q = surface.length / 4;
+      backs.set(v, q);
+      surface.push(surface[v * 4], surface[v * 4 + 1], -1, 0);
+      pixel.push(pixel[v * 2], pixel[v * 2 + 1]);
+    }
+    return q;
+  };
+  const backs = new Map<number, number>();
+  const wall: number[] = [];
+  const side = (a: Spot, b: Spot) => { const c = behind(a.v), d = behind(b.v); wall.push(a.v, b.v, c, b.v, d, c); };
   const fan = (ring: Spot[]) => { for (let k = 2; k < ring.length; k++) index.push(ring[0].v, ring[k - 1].v, ring[k].v); };
   for (let j = 0; j < gy; j++) {
     for (let i = 0; i < gx; i++) {
@@ -3435,10 +2655,15 @@ function mochiBody(ch: string, font: string, px: number, cell: number, fine: num
       if (grid[o] >= 0 && grid[o + 1] >= 0 && grid[o + gx + 1] >= 0 && grid[o + gx + 2] >= 0) continue;
       const c = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
       const value = c.map(([a, b]) => grid[b * (gx + 1) + a]);
-      const corner = (e: number) => spotAt((c[e][1] * (gx + 1) + c[e][0]) * 8, ox + c[e][0] * step, oy + c[e][1] * step, value[e], e);
+      const corner = (e: number) => spotAt((c[e][1] * (gx + 1) + c[e][0]) * 16, ox + c[e][0] * step, oy + c[e][1] * step, value[e], e);
       // Two opposite corners: cut into two separate tips, so thin gaps stay gaps.
       if (value[0] < 0 === value[2] < 0 && value[1] < 0 === value[3] < 0 && value[0] < 0 !== value[1] < 0) {
-        for (let e = 0; e < 4; e++) if (value[e] < 0) fan([corner(e), cross(c, e, value, 0), cross(c, (e + 3) % 4, value, 0)]);
+        for (let e = 0; e < 4; e++) {
+          if (value[e] >= 0) continue;
+          const a = cross(c, e, value, 0), b = cross(c, (e + 3) % 4, value, 0);
+          fan([corner(e), a, b]);
+          side(a, b);
+        }
         continue;
       }
       let ring: Spot[] = [];
@@ -3446,6 +2671,8 @@ function mochiBody(ch: string, font: string, px: number, cell: number, fine: num
         if (value[e] < 0) ring.push(corner(e));
         if (value[e] < 0 !== value[(e + 1) % 4] < 0) ring.push(cross(c, e, value, 0));
       }
+      const cuts = ring.filter((q) => q.sd === 0);
+      if (cuts.length === 2) side(cuts[0], cuts[1]);
       for (let q = 1; q < rings.length && ring.length > 2; q++) {
         const level = rings[q];
         const outer: Spot[] = [];
@@ -3464,37 +2691,49 @@ function mochiBody(ch: string, font: string, px: number, cell: number, fine: num
   }
 
   /* ---- skinning: smooth weights, so shading never shows the lattice ---- */
-  const count = surface.length / 3;
+  const count = surface.length / 4;
   const node8 = new Float32Array(count * 8);
   const weight8 = new Float32Array(count * 8);
   const reachable = 1.41; // never more than eight nodes
+  // Every cell and the ones it shares a corner with. Across a counter there is nothing to share.
+  const users: number[][] = mass.map(() => []);
+  copies.forEach((_, c) => { for (let e = 0; e < 4; e++) users[cells[c * 4 + e]].push(c); });
+  const ring = copies.map((_, c) => [...new Set([c, ...[0, 1, 2, 3].flatMap((e) => users[cells[c * 4 + e]])])]);
   for (let v = 0; v < count; v++) {
-    const X = (surface[v * 3] + W / 2) / sx;
-    const Y = surface[v * 3 + 1] / sy;
+    const x = surface[v * 4], y = surface[v * 4 + 1];
+    const X = (x + W / 2) / sx, Y = y / sy;
+    const own = ownerOf(x, y);
+    // Beyond the tip of an opening two nodes lie on the same spot: take the one from this side.
+    const pick = new Map<number, [number, number]>();
+    for (const c of ring[own]) {
+      const far = c === own ? -1 : (copies[c].x - x) ** 2 + (copies[c].y - y) ** 2;
+      for (let e = 0; e < 4; e++) {
+        const i = copies[c].i + (e === 1 || e === 2 ? 1 : 0), j = copies[c].j + (e > 1 ? 1 : 0);
+        const seen = pick.get(j * (nx + 1) + i);
+        if (!seen || far < seen[1]) pick.set(j * (nx + 1) + i, [cells[c * 4 + e], far]);
+      }
+    }
     let n = 0;
     let sum = 0;
-    for (let j = Math.max(0, Math.ceil(Y - reachable)); j <= Math.min(ny, Y + reachable) && n < 8; j++) {
-      for (let i = Math.max(0, Math.ceil(X - reachable)); i <= Math.min(nx, X + reachable) && n < 8; i++) {
-        const k = id[j * (nx + 1) + i];
-        const d = ((X - i) ** 2 + (Y - j) ** 2) / (reachable * reachable);
-        if (k < 0 || d >= 1) continue;
-        const q = (1 - d) ** 3 + 1e-9;
-        node8[v * 8 + n] = k;
-        weight8[v * 8 + n++] = q;
-        sum += q;
-      }
+    for (const [spot, [k]] of pick) {
+      const d = ((X - (spot % (nx + 1))) ** 2 + (Y - ((spot / (nx + 1)) | 0)) ** 2) / (reachable * reachable);
+      if (d >= 1 || n > 7) continue;
+      const q = (1 - d) ** 3 + 1e-9;
+      node8[v * 8 + n] = k;
+      weight8[v * 8 + n++] = q;
+      sum += q;
     }
     for (let e = 0; e < n; e++) weight8[v * 8 + e] /= sum;
   }
 
   return {
-    width: W, height: H, rise: (r.oy - base) / px, shift: (cx - r.ox) / px,
+    width: W, height: H, area: area / px / px, rise: (r.oy - base) / px,
     nodes: Float64Array.from(nodes), mass: Float64Array.from(mass),
     cells: Uint16Array.from(cells), cellWidth: sx, cellHeight: sy, firm: Float64Array.from(firm),
     left, right, top, under,
-    discNode: Uint16Array.from(discNode), discWeight: Float64Array.from(discWeight), discRadius: Float64Array.from(discRadius),
-    surface: Float32Array.from(surface), pixel: Float32Array.from(pixel), node8, weight8, index: Uint32Array.from(index),
-    tile, tileWidth: w, tileHeight: h,
+    skinStep: skin, skinNode: Uint16Array.from(skinNode), skinWeight: Float64Array.from(skinWeight), skinBefore: Uint16Array.from(skinBefore), skinAfter: Uint16Array.from(skinAfter), facing,
+    surface: Float32Array.from(surface), pixel: Float32Array.from(pixel), node8, weight8, index: Uint32Array.from([...index, ...wall]), face: index.length,
+    tile, tileWidth: w, tileHeight: h * 2,
   };
 }
 
@@ -3509,25 +2748,11 @@ function around(c: number, nx: number, ny: number): number[] {
   return out;
 }
 
-/** Order in which letters fall: shuffled, but the heaviest always comes last. */
-function mochiOrder(weight: readonly number[], row: readonly number[], seed: number): number[] {
-  const who = weight.map((_, i) => i);
-  // Lower rows first, or there would be nothing to land on.
-  who.sort((a, b) => row[b] - row[a] || hash(a, seed, 3) - hash(b, seed, 3));
-  const top = who.filter((i) => row[i] === 0);
-  const heavy = top.reduce((a, b) => (weight[b] > weight[a] ? b : a), top[0]);
-  const order = who.filter((i) => i !== heavy);
-  if (heavy !== undefined) order.push(heavy);
-  const rank = new Array<number>(who.length);
-  order.forEach((i, k) => { rank[i] = k; });
-  return rank;
-}
-
 /**
  * How far apart the middles of two neighbours have to be for their outlines to just touch, `a` on the left.
  * Shapes may lean into each other (A after V), but only a little: a word is read by its rhythm.
  */
-function mochiNest(a: MochiBody, ka: number, b: MochiBody, kb: number): number {
+function pressNest(a: PressBody, ka: number, b: PressBody, kb: number): number {
   let need = -1e3;
   const slack = 3; // bins above and below that count as the same height
   for (let i = 0; i < a.right.length; i++) {
@@ -3538,15 +2763,560 @@ function mochiNest(a: MochiBody, ka: number, b: MochiBody, kb: number): number {
 }
 
 /** Height at which `b` comes to stand on `a`, `dx` to the right of it. Below zero when it misses. */
-function mochiStand(a: MochiBody, ka: number, b: MochiBody, kb: number, dx: number): number {
+function pressStand(a: PressBody, ka: number, b: PressBody, kb: number, dx: number): number {
   let high = -1e3;
   for (let i = 0; i < b.under.length; i++) {
-    const x = (((i + 0.5) * MOCHI_BIN - b.width / 2) * kb + dx) / ka;
-    const j = Math.floor((x + a.width / 2) / MOCHI_BIN);
+    const x = (((i + 0.5) * PRESS_BIN - b.width / 2) * kb + dx) / ka;
+    const j = Math.floor((x + a.width / 2) / PRESS_BIN);
     if (j >= 0 && j < a.top.length) high = Math.max(high, a.top[j] * ka - b.under[i] * kb);
   }
   return high;
 }
+
+/* =================================================================================== core/rand */
+
+/** Deterministic randomness. Nothing in Overshoot calls Math.random: same seed, same film. */
+
+/** Hash up to three numbers to 0..1. Stateless, so any frame can ask in any order. */
+function hash(a: number, b = 0, c = 0): number {
+  let h = Math.imul((a * 1000) | 0, 0x9e3779b1) ^ Math.imul((b * 1000) | 0, 0x85ebca6b) ^ Math.imul((c * 1000) | 0, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+
+const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+const smooth = (a: number, b: number, x: number) => {
+  const p = clamp((x - a) / (b - a));
+  return p * p * (3 - 2 * p);
+};
+
+/* ========================================================================== pieces/press/world */
+
+/**
+ * Foam letters in a slot, and the slab that comes down on them. Every lattice cell is pulled towards the
+ * nearest rotation of its rest shape and towards its rest area; the outlines press flat against each other,
+ * against the slab, the floor and the walls. Counters close because an outline also meets itself.
+ *
+ * Units: em and seconds. The slab is moved by the score or by a hand, never by the letters: that is the point.
+ * Nothing here knows how large the canvas is. No ** anywhere: its last digit may change once the browser has
+ * compiled the code, and a squeeze amplifies every last digit.
+ */
+const PRESS_DT = 1 / 240;
+const PATCH = 40;
+const GRAVITY = 16;
+/** How far apart outlines may be to be considered neighbours, em. */
+const NEAR = 0.13;
+/** Deeper than this nobody can be behind an outline: it is another one, seen from the back. */
+const DEEP = 0.08;
+/** How far beside a letter a finger may land and still take it. */
+const PRESS_CATCH = 0.1;
+
+interface PressPlace {
+  body: PressBody;
+  size: number;
+  /** Where the middle of its underside belongs. */
+  x: number;
+  y: number;
+}
+interface PressFeel { softness: number; bounce: number; seed: number }
+/** What the score says at one moment. */
+interface PressCue {
+  /** -1 = the slab hovers, 0 = it touches the tallest letter, 1 = full stroke. */
+  slab: number;
+  /** Radians, positive = the right side is lower. */
+  tilt: number;
+  /** How firmly each letter is led back to its place. */
+  guide: number;
+}
+/** The machine: half the width of the slot, and the heights the slab stops at. */
+interface PressRoom { half: number; hover: number; top: number; low: number }
+
+interface PressState {
+  /** Set apart so a renderer can extrapolate inside a step. */
+  x: Float64Array;
+  y: Float64Array;
+  vx: Float64Array;
+  vy: Float64Array;
+  /** Underside of the slab at the middle of the slot, its speed, its slope. */
+  slab: number;
+  slabV: number;
+  slope: number;
+  /** Set once a hand has taken the slab: from then on the score no longer moves it. */
+  taken: boolean;
+  /** Seconds since the load was let go, 9 = long ago; and how much there was. */
+  since: number;
+  load: number;
+  /** Per letter: seconds since a finger let go, 9 = never touched; and whether it is passing in front of the others. */
+  free: Float64Array;
+  ghost: Uint8Array;
+  /** Finger: down, what it holds (-1 nothing, -2 the slab), position, grip offset, then the nodes it holds. */
+  down: boolean;
+  grip: number;
+  fx: number;
+  fy: number;
+  offset: number;
+  held: number;
+  patch: Int32Array;
+  patchW: Float64Array;
+  patchX: Float64Array;
+  patchY: Float64Array;
+  step: number;
+}
+
+interface PressWorld {
+  nodes: number;
+  /** First node of every body, plus the end. */
+  from: Int32Array;
+  restX: Float64Array;
+  restY: Float64Array;
+  /** Distance from a point to the nearest letter. */
+  reach(s: PressState, x: number, y: number): number;
+  init(): PressState;
+  clone(s: PressState): PressState;
+  advance(s: PressState, t: number, input: InputTrack): void;
+}
+
+function pressWorld(
+  places: readonly PressPlace[],
+  feel: PressFeel,
+  room: PressRoom,
+  cue: (t: number) => PressCue,
+  pick: (x: number, y: number, t: number) => [number, number],
+): PressWorld {
+  const dt = PRESS_DT;
+  const B = places.length;
+  const from = new Int32Array(B + 1);
+  const skinFrom = new Int32Array(B + 1);
+  const cellFrom = new Int32Array(B + 1);
+  places.forEach(({ body }, b) => {
+    from[b + 1] = from[b] + body.mass.length;
+    skinFrom[b + 1] = skinFrom[b] + body.skinBefore.length;
+    cellFrom[b + 1] = cellFrom[b] + body.firm.length;
+  });
+  const N = from[B];
+  const D = skinFrom[B];
+  const C = cellFrom[B];
+  const mass = new Float64Array(N);
+  const restX = new Float64Array(N);
+  const restY = new Float64Array(N);
+  const goalX = new Float64Array(N); // where every node is when the word can be read
+  const goalY = new Float64Array(N);
+  const heft = new Float64Array(B);
+  const cell = new Int32Array(C * 4);
+  const cellK = new Float64Array(C);
+  const cellB = new Int32Array(C);
+  const halfX = new Float64Array(B);
+  const halfY = new Float64Array(B);
+  const dn = new Int32Array(D * 4);
+  const dw = new Float64Array(D * 4);
+  const di = new Float64Array(D); // how easily the point moves: Σ w² / m
+  const owner = new Int32Array(D);
+  const beside = new Float64Array(D); // half the reach of a skin point along the outline
+  const before = new Int32Array(D);
+  const after = new Int32Array(D);
+  // Share of the strain taken back per sweep. No two castings are quite the same, so they do not fail together.
+  const elastic = 0.36 * Math.exp(-2.12 * feel.softness);
+  places.forEach(({ body, size, x, y }, b) => {
+    const o = from[b];
+    for (let i = 0; i < body.mass.length; i++) {
+      const n = o + i;
+      mass[n] = body.mass[i];
+      heft[b] += mass[n];
+      restX[n] = body.nodes[i * 2] * size;
+      restY[n] = body.nodes[i * 2 + 1] * size;
+      goalX[n] = x + restX[n];
+      goalY[n] = y + restY[n];
+    }
+    halfX[b] = (body.cellWidth * size) / 2;
+    halfY[b] = (body.cellHeight * size) / 2;
+    const batch = 0.6 + 0.8 * hash(b, feel.seed, 11);
+    for (let i = 0; i < body.firm.length; i++) {
+      const k = cellFrom[b] + i;
+      for (let e = 0; e < 4; e++) cell[k * 4 + e] = o + body.cells[i * 4 + e];
+      cellK[k] = Math.min(0.9, elastic * body.firm[i] * batch * (0.85 + 0.3 * hash(k, feel.seed, 12)));
+      cellB[k] = b;
+    }
+    const first = skinFrom[b];
+    for (let i = 0; i < body.skinBefore.length; i++) {
+      const k = first + i;
+      owner[k] = b;
+      beside[k] = body.skinStep * size;
+      before[k] = first + body.skinBefore[i];
+      after[k] = first + body.skinAfter[i];
+      for (let e = 0; e < 4; e++) {
+        const w = body.skinWeight[i * 4 + e];
+        dn[k * 4 + e] = o + body.skinNode[i * 4 + e];
+        dw[k * 4 + e] = w;
+        di[k] += (w * w) / mass[dn[k * 4 + e]];
+      }
+    }
+  });
+  const exact = new Float64Array(B); // how firmly every point is put where the type designer had it
+  const tall = new Float64Array(B); // how much taller than its rest shape a letter wants to be: the ring after the release
+  const friction = 3 + 24 * (1 - feel.bounce) * Math.sqrt(1 - feel.bounce);
+  const px = new Float64Array(N);
+  const py = new Float64Array(N);
+  const X = new Float64Array(D);
+  const Y = new Float64Array(D);
+  const X0 = new Float64Array(D); // where the skin was when the step began, for friction
+  const Y0 = new Float64Array(D);
+  const nX = new Float64Array(D);
+  const nY = new Float64Array(D);
+  const cosB = new Float64Array(B).fill(1);
+  const sinB = new Float64Array(B);
+  const pairA = new Int32Array(D * 2);
+  const pairB = new Int32Array(D * 2);
+  let pairs = 0;
+  let pairsAt = -1; // step they were found at
+
+  /** Where a skin point is right now. Points share nodes, so moving one moves others: always look again. */
+  const locate = (d: number) => {
+    const e = d * 4;
+    X[d] = px[dn[e]] * dw[e] + px[dn[e + 1]] * dw[e + 1] + px[dn[e + 2]] * dw[e + 2] + px[dn[e + 3]] * dw[e + 3];
+    Y[d] = py[dn[e]] * dw[e] + py[dn[e + 1]] * dw[e + 1] + py[dn[e + 2]] * dw[e + 2] + py[dn[e + 3]] * dw[e + 3];
+  };
+  const shift = (d: number, dx: number, dy: number) => {
+    const o = d * 4;
+    const k = 1 / di[d];
+    for (let e = 0; e < 4; e++) {
+      const n = dn[o + e];
+      const s = (dw[o + e] / mass[n]) * k;
+      px[n] += dx * s;
+      py[n] += dy * s;
+    }
+    X[d] += dx;
+    Y[d] += dy;
+  };
+
+  function init(): PressState {
+    return {
+      x: goalX.slice(), y: goalY.slice(), vx: new Float64Array(N), vy: new Float64Array(N),
+      slab: room.hover, slabV: 0, slope: 0, taken: false, since: 9, load: 0,
+      free: new Float64Array(B).fill(9), ghost: new Uint8Array(B),
+      down: false, grip: -1, fx: 0, fy: 0, offset: 0, held: 0,
+      patch: new Int32Array(PATCH), patchW: new Float64Array(PATCH), patchX: new Float64Array(PATCH), patchY: new Float64Array(PATCH), step: 0,
+    };
+  }
+  const clone = (s: PressState): PressState => {
+    const c = { ...s } as unknown as Record<string, unknown>;
+    for (const k in c) { const v = c[k]; if (ArrayBuffer.isView(v)) c[k] = (v as Float64Array).slice(); }
+    return c as unknown as PressState;
+  };
+
+  /** Distance from a point to one letter: to its skin, or nothing when it is on the ink. */
+  const distance = (s: PressState, b: number, x: number, y: number) => {
+    let best = 1e3;
+    for (let k = cellFrom[b]; k < cellFrom[b + 1]; k++) {
+      const a = cell[k * 4], c = cell[k * 4 + 2];
+      best = Math.min(best, Math.hypot((s.x[a] + s.x[c]) / 2 - x, (s.y[a] + s.y[c]) / 2 - y) - Math.max(halfX[b], halfY[b]) * 1.2);
+    }
+    return Math.max(0, best);
+  };
+
+  /** Take hold of the foam nearest to the finger. */
+  function grab(s: PressState) {
+    let best = PRESS_CATCH, who = -1;
+    for (let b = 0; b < B; b++) { const q = distance(s, b, s.fx, s.fy); if (q < best) { best = q; who = b; } }
+    s.grip = who;
+    s.held = 0;
+    if (who < 0) return;
+    const near: [number, number][] = [];
+    for (let n = from[who]; n < from[who + 1]; n++) near.push([Math.hypot(s.x[n] - s.fx, s.y[n] - s.fy), n]);
+    near.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    // A handful, not a point: that is what keeps a pull from drawing a spike.
+    const reach = Math.max(0.26 * places[who].size, near[Math.min(5, near.length - 1)][0] * 1.35);
+    for (const [r, n] of near) {
+      if (r >= reach || s.held >= PATCH) break;
+      s.patch[s.held] = n;
+      const firm = 1 - (r * r) / (reach * reach);
+      s.patchW[s.held] = 0.3 * firm * firm * firm;
+      s.patchX[s.held] = s.x[n] - s.fx;
+      s.patchY[s.held] = s.y[n] - s.fy;
+      s.held++;
+    }
+  }
+
+  /** The finger: where it is, and what happens when it closes and opens. */
+  function hand(s: PressState, x: number, y: number, down: boolean, t: number) {
+    const [tx, ty] = pick(x, y, t);
+    if (down && !s.down) {
+      s.fx = tx;
+      s.fy = ty;
+      if (ty > s.slab + s.slope * tx - 0.05) { s.grip = -2; s.held = 0; s.offset = s.slab - ty; s.taken = true; }
+      else grab(s);
+    }
+    s.down = down;
+    if (down) {
+      // Pointer events come 60 times a second at best; glide between them.
+      const k = 1 - Math.exp(-dt * 60);
+      s.fx += (tx - s.fx) * k;
+      s.fy += (ty - s.fy) * k;
+    } else {
+      if (s.grip >= 0) s.free[s.grip] = 0;
+      s.grip = -1;
+      s.held = 0;
+    }
+  }
+
+  /** The slab: led by the score until somebody takes it. Down with all the weight in the world, up in an instant. */
+  function drive(s: PressState, c: PressCue) {
+    const was = s.slab;
+    if (!s.taken) {
+      s.slab = c.slab < 0 ? room.top + (room.hover - room.top) * -c.slab : room.top + (room.low - room.top) * c.slab;
+      s.slope = -Math.tan(c.tilt);
+      s.slabV = (s.slab - was) / dt;
+    } else {
+      const mine = s.grip === -2;
+      const goal = mine ? clamp(s.fy + s.offset, room.low - 0.02, room.hover + 0.3) : room.hover;
+      const deep = clamp((room.top - s.slab) / (room.top - room.low));
+      const want = clamp((goal - s.slab) * (mine ? 26 : 14), -5 / (1 + 7 * deep), mine ? 14 : 26);
+      s.slabV += (want - s.slabV) * (1 - Math.exp(-dt * (mine ? 60 : 45)));
+      s.slab = Math.max(room.low - 0.02, s.slab + s.slabV * dt);
+      s.slope += ((mine ? clamp((s.fx / room.half) * -0.02 * (1 - deep), -0.02, 0.02) : 0) - s.slope) * (1 - Math.exp(-dt * 8));
+    }
+    const load = clamp((room.top - s.slab) / (room.top - room.low));
+    // What the foam remembers of the load fades within a moment: opened slowly it does not jump.
+    if (load > 0) { s.since = 0; s.load = Math.max(load, s.load * Math.exp(-dt * 6)); } else s.since = Math.min(9, s.since + dt);
+  }
+
+  /** One letter as a whole: gravity, the way home, inner friction. */
+  function lead(s: PressState, b: number, c: PressCue, pressed: number) {
+    const a0 = from[b], a1 = from[b + 1];
+    const mine = s.grip === b;
+    if (!mine && s.free[b] < 9) s.free[b] = Math.min(8.9, s.free[b] + dt);
+    let cx = 0, cy = 0, vx = 0, vy = 0, gx = 0, gy = 0;
+    for (let n = a0; n < a1; n++) { const m = mass[n]; cx += s.x[n] * m; cy += s.y[n] * m; vx += s.vx[n] * m; vy += s.vy[n] * m; gx += goalX[n] * m; gy += goalY[n] * m; }
+    const im0 = 1 / heft[b];
+    cx *= im0; cy *= im0; vx *= im0; vy *= im0; gx *= im0; gy *= im0;
+    let cs = 0, sn = 0, spin = 0, inertia = 0;
+    for (let n = a0; n < a1; n++) {
+      const m = mass[n], u = s.x[n] - cx, w = s.y[n] - cy, qx = goalX[n] - gx, qy = goalY[n] - gy;
+      cs += m * (qx * u + qy * w);
+      sn += m * (qx * w - qy * u);
+      spin += m * (u * s.vy[n] - w * s.vx[n]);
+      inertia += m * (u * u + w * w);
+    }
+    const angle = Math.atan2(sn, cs);
+    spin /= inertia || 1;
+    cosB[b] = Math.cos(angle);
+    sinB[b] = Math.sin(angle);
+    const dx = gx - cx, dy = gy - cy;
+    // Pulled out of the row, it finds its way back in front of the others.
+    const far = Math.hypot(dx, dy) > 0.34 || Math.abs(angle) > 0.9;
+    if (!mine && s.free[b] < 8.9 && far && pressed < 0.2) s.ghost[b] = 1;
+    if (mine || Math.hypot(dx, dy) < 0.05 || pressed >= 0.2) s.ghost[b] = 0;
+    const ghost = s.ghost[b] > 0;
+    // Under load nobody is led anywhere; afterwards the way home gets firmer by and by.
+    const after = Math.min(s.since, s.free[b]);
+    const will = mine || pressed > 0 ? 0 : (ghost ? 1 : s.taken || s.free[b] < 8.9 ? 1 : c.guide) * smooth(0.02, 0.75, after);
+    const lift = will * GRAVITY;
+    const turn = will * clamp(-angle * 500 - spin * 30, -400, 400);
+    const kx = will * clamp(dx * 230 - vx * 20, -60, 60);
+    const ky = will * clamp(dy * 230 - vy * 20, -60, 60) - GRAVITY + lift;
+    // Foam eats its own waves: the squeeze is damped hard, the release much less.
+    const slow = Math.exp(-dt * (friction + will * 7));
+    // Oil, not springs: while the slab leads, everything creeps.
+    if (pressed > 0) { const calm = Math.exp(-dt * 110); for (let n = a0; n < a1; n++) { s.vx[n] *= calm; s.vy[n] *= calm; } vx *= calm; vy *= calm; spin *= calm; }
+    exact[b] = will * smooth(0.55, 1.5, after) * 0.06;
+    for (let n = a0; n < a1; n++) {
+      const u = s.x[n] - cx, w = s.y[n] - cy;
+      const rx = vx - spin * w, ry = vy + spin * u;
+      s.vx[n] = rx + (s.vx[n] - rx) * slow + (kx - turn * w) * dt;
+      s.vy[n] = ry + (s.vy[n] - ry) * slow + (ky + turn * u) * dt;
+    }
+  }
+
+  /** The foam itself: every cell towards its rest shape and its rest area. */
+  function knead(up: boolean) {
+    for (let j = 0; j < C; j++) {
+      const k = up ? j : C - 1 - j;
+      const o = k * 4, b = cellB[k];
+      const hx = halfX[b], hy = halfY[b];
+      const ex = 0.25 / hx, ey = 0.25 / hy;
+      const n0 = cell[o], n1 = cell[o + 1], n2 = cell[o + 2], n3 = cell[o + 3];
+      const x0 = px[n0], x1 = px[n1], x2 = px[n2], x3 = px[n3], y0 = py[n0], y1 = py[n1], y2 = py[n2], y3 = py[n3];
+      // Deformation of the cell: F takes the rest rectangle to where it is now.
+      const f0 = (x1 + x2 - x0 - x3) * ex, f1 = (x2 + x3 - x0 - x1) * ey;
+      const f2 = (y1 + y2 - y0 - y3) * ex, f3 = (y2 + y3 - y0 - y1) * ey;
+      // Nearest rotation, always a proper one: a cell inside out is told to turn back, not to stay.
+      let co = f0 + f3, si = f2 - f1;
+      const r = Math.sqrt(co * co + si * si);
+      if (r > 0.12) { co /= r; si /= r; } else { co = cosB[b]; si = sinB[b]; }
+      // F = R S. S is the stretch, symmetric.
+      let sa = co * f0 + si * f2, sb = 0.5 * (co * f1 + si * f3 - si * f0 + co * f2), sd = co * f3 - si * f1;
+      const wa = sa, wb = sb, wd = sd;
+      // The further it is bent the harder it gets, so the squeeze spreads instead of folding one place flat.
+      const strain = (1 - sa) * (1 - sa) + 2 * sb * sb + (1 - sd) * (1 - sd);
+      const e = Math.min(0.8, cellK[k] * (1 + 5 * strain));
+      sa += (1 - 0.45 * tall[b] - sa) * e; sb -= sb * e; sd += (1 + tall[b] - sd) * e;
+      // Little of it can escape: what is lost in height comes out at the sides, the rest towards the camera.
+      const area = sa * sd - sb * sb;
+      if (area > 0.05) { const z = 1 + (area < 1 ? 0.16 + 0.5 * (1 - area) : 0.12) * (1 / Math.sqrt(area) - 1); sa *= z; sb *= z; sd *= z; }
+      const mid = (sa + sd) / 2, off = (sa - sd) / 2, dev = Math.sqrt(off * off + sb * sb);
+      const hi = Math.min(STRETCH, mid + dev), lo = Math.max(SQUEEZE, mid - dev);
+      if (hi < mid + dev || lo > mid - dev) {
+        const m2 = (hi + Math.min(lo, hi)) / 2, z = dev > 1e-9 ? Math.max(0, hi - lo) / 2 / dev : 0;
+        sa = m2 + (sa - mid) * z; sd = m2 + (sd - mid) * z; sb *= z;
+      }
+      const ga = sa - wa, gb = sb - wb, gd = sd - wd;
+      // The pattern no stretch can describe (a trapezoid): bending. A little of it is taken back too.
+      const tx = (x0 - x1 + x2 - x3) * 0.25 * e * 0.8, ty = (y0 - y1 + y2 - y3) * 0.25 * e * 0.8;
+      const ax = (co * ga - si * gb) * hx, ay = (si * ga + co * gb) * hx, vx = (co * gb - si * gd) * hy, vy = (si * gb + co * gd) * hy;
+      px[n0] = x0 - ax - vx - tx; py[n0] = y0 - ay - vy - ty;
+      px[n1] = x1 + ax - vx + tx; py[n1] = y1 + ay - vy + ty;
+      px[n2] = x2 + ax + vx - tx; py[n2] = y2 + ay + vy - ty;
+      px[n3] = x3 - ax + vx + tx; py[n3] = y3 - ay + vy + ty;
+    }
+  }
+
+  /* ---- who is next to whom: looked up every fourth step ---- */
+  const cellsAcross = Math.max(1, Math.ceil((room.half * 2) / NEAR));
+  const bins = new Map<number, number[]>();
+  function neighbours(s: PressState) {
+    pairs = 0;
+    for (const list of bins.values()) list.length = 0;
+    const slot = (x: number, y: number) => (Math.floor(y / NEAR) + 64) * (cellsAcross + 256) + Math.floor((x + room.half) / NEAR) + 128;
+    for (let d = 0; d < D; d++) {
+      if (s.ghost[owner[d]]) continue;
+      const k = slot(X[d], Y[d]);
+      const list = bins.get(k);
+      if (list) list.push(d); else bins.set(k, [d]);
+    }
+    for (let d = 0; d < D; d++) {
+      const b = owner[d];
+      if (s.ghost[b]) continue;
+      const { facing, skinBefore } = places[b].body, first = skinFrom[b], S = skinBefore.length;
+      let best = NEAR * NEAR, who = -1;
+      for (let j = -1; j <= 1; j++) {
+        for (let i = -1; i <= 1; i++) {
+          const list = bins.get(slot(X[d] + i * NEAR, Y[d] + j * NEAR));
+          if (!list) continue;
+          for (let q = 0; q < list.length; q++) {
+            const e = list[q];
+            if (owner[e] === b && !facing[(d - first) * S + e - first]) continue;
+            if (nX[d] * nX[e] + nY[d] * nY[e] > -0.15) continue;
+            const u = X[d] - X[e], v = Y[d] - Y[e], l = u * u + v * v;
+            // Behind somebody's outline, but not right behind it: that is the far side of something else.
+            if (l < best && (u * nX[e] + v * nY[e] >= 0 || Math.abs(v * nX[e] - u * nY[e]) < beside[d])) { best = l; who = e; }
+          }
+        }
+      }
+      if (who >= 0) { pairA[pairs] = d; pairB[pairs++] = who; }
+    }
+  }
+
+  /** Skin against skin: a point may not go behind the outline it faces. */
+  function touch() {
+    for (let k = 0; k < pairs; k++) {
+      const d = pairA[k], e = pairB[k];
+      const nx = nX[e], ny = nY[e];
+      locate(d);
+      locate(e);
+      const dx = X[d] - X[e], dy = Y[d] - Y[e];
+      const gap = dx * nx + dy * ny;
+      if (gap >= 0 || gap < -DEEP) continue;
+      const slide = Math.abs(dy * nx - dx * ny);
+      if (slide > beside[d]) continue;
+      const push = Math.min(0.015, -gap);
+      const share = di[d] / (di[d] + di[e]);
+      shift(d, nx * push * share, ny * push * share);
+      shift(e, -nx * push * (1 - share), -ny * push * (1 - share));
+      // Foam on foam hardly slides.
+      const slip = (X[d] - X0[d] - X[e] + X0[e]) * -ny + (Y[d] - Y0[d] - Y[e] + Y0[e]) * nx;
+      const f = clamp(slip, -push * 0.7, push * 0.7) * 0.5;
+      shift(d, ny * f * share, -nx * f * share);
+      shift(e, -ny * f * (1 - share), nx * f * (1 - share));
+    }
+  }
+
+  /** Floor, walls and slab: these never give. */
+  function walls(s: PressState, grip: number) {
+    for (let d = 0; d < D; d++) {
+      locate(d);
+      const x = X[d];
+      const roof = s.slab + s.slope * x;
+      const deep = Math.max(-Y[d], Y[d] - roof);
+      if (deep > 0) {
+        const low = Y[d] < 0 && !(Y[d] > roof);
+        // Steel on foam: it sticks until it is dragged.
+        const drag = clamp(X0[d] - x, -deep * 1.2 - grip, deep * 1.2 + grip) * 0.8;
+        shift(d, drag, low ? -Y[d] : roof - Y[d]);
+      }
+      if (s.ghost[owner[d]]) continue;
+      if (X[d] < -room.half) shift(d, -room.half - X[d], 0);
+      else if (X[d] > room.half) shift(d, room.half - X[d], 0);
+    }
+  }
+
+  function advance(s: PressState, t: number, input: InputTrack) {
+    const c = cue(t);
+    const q = input.at(t);
+    if ((q.down && q.over) || s.down) hand(s, q.x, q.y, q.down, t);
+    drive(s, c);
+    s.step++;
+    const pressed = clamp((room.top + 0.02 - s.slab) / (room.top - room.low));
+    // Nothing touches it and nothing moves: a word at rest costs nothing.
+    if (s.since >= 1.9 && !pressed && !s.down && s.slab > room.top + 0.03) {
+      let calm = true;
+      for (let b = 0; b < B; b++) if (s.free[b] < 1.9 || s.ghost[b]) calm = false;
+      if (calm) { if (s.vx.some((v) => v !== 0)) { s.x.set(goalX); s.y.set(goalY); s.vx.fill(0); s.vy.fill(0); } pairsAt = -1; return; }
+    }
+    for (let b = 0; b < B; b++) lead(s, b, c, pressed);
+    px.set(s.x);
+    py.set(s.y);
+    for (let d = 0; d < D; d++) { locate(d); X0[d] = X[d]; Y0[d] = Y[d]; }
+    for (let d = 0; d < D; d++) {
+      const a = before[d], e = after[d];
+      const u = X[e] - X[a], v = Y[e] - Y[a], l = 1 / (Math.sqrt(u * u + v * v) + 1e-9);
+      nX[d] = v * l;
+      nY[d] = -u * l;
+    }
+    for (let b = 0; b < B; b++) {
+      const beat = 19 * (0.88 + 0.24 * hash(b, feel.seed, 13));
+      tall[b] = pressed > 0 || s.since > 1.5 ? 0 : s.load * 0.36 * feel.bounce * Math.exp(-s.since * 5.5) * Math.sin(s.since * beat);
+    }
+    if ((s.step - 1) % 4 === 0 || pairsAt < 0) { neighbours(s); pairsAt = s.step; }
+    for (let n = 0; n < N; n++) { px[n] += s.vx[n] * dt; py[n] += s.vy[n] * dt; }
+    if (pressed > 0) {
+      // The back of the slot holds on to the foam a little: it is squeezed flat rather than sent snaking.
+      const flat = Math.min(1, s.slab / room.top), hold = 0.08;
+      for (let n = 0; n < N; n++) { px[n] += (goalX[n] - px[n]) * hold; py[n] += (goalY[n] * flat - py[n]) * hold; }
+    }
+    const rounds = pressed > 0 ? 6 : 2;
+    for (let i = 0; i < rounds; i++) {
+      knead(((s.step + i) & 1) > 0);
+      for (let k = 0; k < s.held; k++) {
+        const n = s.patch[k], w = s.patchW[k];
+        px[n] += (s.fx + s.patchX[k] - px[n]) * w;
+        py[n] += (s.fy + s.patchY[k] - py[n]) * w;
+      }
+      touch();
+      walls(s, pressed > 0 ? 0.0004 : 0);
+    }
+    for (let b = 0; b < B; b++) if (exact[b] > 0) for (let n = from[b]; n < from[b + 1]; n++) { px[n] += (goalX[n] - px[n]) * exact[b]; py[n] += (goalY[n] - py[n]) * exact[b]; }
+    const top = (pressed > 0 ? 3 + Math.abs(s.slabV) : 22) * dt;
+    for (let n = 0; n < N; n++) {
+      let dx = px[n] - s.x[n], dy = py[n] - s.y[n];
+      const l = Math.sqrt(dx * dx + dy * dy);
+      if (l > top) { dx *= top / l; dy *= top / l; }
+      s.vx[n] = dx / dt;
+      s.vy[n] = dy / dt;
+      s.x[n] += dx;
+      s.y[n] += dy;
+    }
+  }
+
+  const reach = (s: PressState, x: number, y: number) => {
+    let best = 1e3;
+    for (let b = 0; b < B; b++) best = Math.min(best, distance(s, b, x, y));
+    return best;
+  };
+  return { nodes: N, from, restX, restY, reach, init, clone, advance };
+}
+
+const STRETCH = 2.6;
+const SQUEEZE = 0.3;
 
 /* ==================================================================================== core/sim */
 
@@ -3634,97 +3404,94 @@ function linear(css: string): [number, number, number, number] {
   return [f(r), f(g), f(b), a];
 }
 
-/* ================================================================================ pieces/mochi */
+/* ================================================================================ pieces/press */
 
 /**
- * Mochi: letters made of dough. Each glyph becomes a soft body (elastic cells, sticky skin)
- * that really falls, squashes, bumps into its neighbours and can be pinched, stretched and thrown.
- * The simulation is two-dimensional; the puff, the light and the shadows are three-dimensional.
+ * Press: foam letters packed into a slot, and a slab that comes down on them until the word is one block.
+ * Then it lets go. Every letter is a soft body that keeps its volume; the slab never negotiates.
+ * The simulation is two-dimensional; the bulge, the light and the machine are three-dimensional.
  */
 const params = {
-  text: text('もちもち', '文字', { max: MOCHI_MAX, multiline: true, hint: '可換行；太長會自動分行疊起來' }),
-  font: font('900 "Yuanti TC", "Hiragino Maru Gothic ProN", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
-  palette: colors(['#ee6f3c', '#f9cf63', '#f4a3b4', '#fbf3e2', '#9dbb68'], '麻糬顏色', { hint: '依序分給每個字' }),
-  ground: color('#9ccbe6', '背景', { clear: true, hint: '選透明時只留字和影子' }),
-  size: num(1, '大小', { min: 0.5, max: 1.25, unit: '×' }),
-  inflate: num(1, '蓬度', { min: 0.35, max: 1.6, hint: '字鼓起來的厚度' }),
-  softness: num(0.5, '柔軟', { min: 0, max: 1, hint: '落地壓扁和拉長的程度' }),
-  bounce: num(0.5, '彈性', { min: 0, max: 1, hint: '低：悶，一下就停；高：晃比較久' }),
-  gravity: num(20, '重力', { min: 6, max: 40, step: 1 }),
-  stickiness: num(0.5, '黏性', { min: 0, max: 1, hint: '黏住地板和旁邊的字，要用力才拔得開' }),
-  flour: num(0.6, '手粉', { min: 0, max: 1, hint: '字上、地上和落地揚起的粉' }),
-  sheen: num(0.6, '光澤', { min: 0, max: 1.5, hint: '柔光箱映在表面的亮度' }),
+  text: text('HOLD', '文字', { max: PRESS_MAX, multiline: true, hint: '可換行，每行都會撐滿模槽；直幅會自動疊成幾行' }),
+  font: font('900 "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'),
+  letter: color('#f4f4f2', '字的顏色'),
+  slab: color('#f0240a', '壓板顏色', { hint: '也會映在靠近它的字上' }),
+  ground: color('#b8b8b8', '模槽顏色', { clear: true, hint: '選透明時只留字和壓板' }),
+  pressure: num(0.8, '壓力', { min: 0.2, max: 1, hint: '壓板走到底時剩下多少空隙；1 = 幾乎全部填滿' }),
+  softness: num(0.5, '柔軟', { min: 0, max: 1, hint: '低：硬，鬆開時彈得猛；高：軟，回得慢' }),
+  bounce: num(0.6, '回彈', { min: 0, max: 1, hint: '鬆開後餘震的長短' }),
+  plump: num(0.6, '鼓起', { min: 0, max: 1.5, hint: '受壓時正面往鏡頭凸出的程度' }),
+  thickness: num(0.34, '厚度', { min: 0.08, max: 0.7, unit: 'em' }),
+  grain: num(0.5, '孔隙', { min: 0, max: 1, hint: '0 = 緻密矽膠，1 = 粗孔泡棉' }),
+  light: num(-35, '主燈方向', { min: -70, max: 70, step: 1, unit: '°', hint: '負值從左邊來' }),
   shadow: num(1, '陰影', { min: 0, max: 1 }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0 = 關閉' }),
 };
-type Options = Values<typeof params> & CommonOptions;
 
-function score(_: Options, n: number): Score {
-  const each = n > 8 ? 0.7 / n : 0.11;
-  const last = 0.1 + each * (n - 1) + (n > 1 ? 0.56 : 0); // the heavy one keeps everybody waiting
-  const down = last + 0.32;
-  const pinch = down + 1.55;
-  const free = pinch + 1.2;
-  const hold = free + 1.95;
+function score(): Score {
+  const down = 0.85, touch = 1.62, full = 4.02, free = 5.0, hold = 7.1;
+  const strike = hold + 0.62, end = hold + 1.45;
   return {
     tracks: {
-      drop: { label: '放手', unit: '字', each, keys: [{ t: 0, v: 1, e: 'hold' }, { t: 0.1, v: 0 }] },
-      heavy: { label: '最重的字', keys: [{ t: 0, v: 1, e: 'hold' }, { t: last, v: 0 }], count: 1 },
-      guide: { label: '引導歸位', keys: [{ t: 0, v: 0.4, e: curves.swing }, { t: down + 0.6, v: 1, e: 'linear' }, { t: hold, v: 1, e: [0.4, 0, 0.6, 1] }, { t: hold + 0.2, v: 0 }] },
-      breath: { label: '呼吸', keys: [{ t: down + 0.4, v: 0, e: curves.swing }, { t: down + 1.4, v: 1 }] },
-      pull: { label: '手指拉扯', keys: [{ t: pinch, v: 0, e: 'hold' }, { t: pinch + 0.16, v: 0, e: [0.5, 0, 0.3, 1] }, { t: pinch + 0.92, v: 1, e: 'linear' }, { t: free, v: 1.06 }], count: 1 },
-      tilt: { label: '地板傾斜', unit: '°', keys: [{ t: hold, v: 0, e: [0.4, 0, 0.5, 1] }, { t: hold + 0.24, v: -4, e: [0.6, 0, 0.35, 1] }, { t: hold + 0.66, v: 27, e: 'linear' }, { t: hold + 1.15, v: 31, e: [0.6, 0, 0.2, 1] }, { t: hold + 1.65, v: 0 }] },
-      camera: { label: '鏡頭距離', keys: [{ t: 0, v: 1.05, e: curves.settle }, { t: down + 0.9, v: 1, e: 'linear' }, { t: hold, v: 0.97, e: curves.swing }, { t: hold + 1.65, v: 1.05 }] },
-      light: { label: '柔光箱移動', keys: [{ t: 0, v: -0.5, e: 'linear' }, { t: hold, v: 0.5, e: curves.swing }, { t: hold + 1.65, v: -0.5 }] },
+      // The foam resists, gives, resists again: three times, a little less room each time.
+      slab: { label: '壓板行程', count: 1, keys: [
+        { t: 0, v: -1, e: 'linear' }, { t: down, v: -1, e: [0.5, 0, 0.8, 0.75] }, { t: touch, v: 0, e: [0.2, 0.7, 0.5, 1] },
+        { t: touch + 0.5, v: 0.09, e: [0.7, 0, 0.3, 1] }, { t: touch + 0.86, v: 0.42, e: [0.2, 0.5, 0.6, 1] },
+        { t: touch + 1.42, v: 0.5, e: [0.75, 0, 0.3, 1] }, { t: touch + 1.68, v: 0.8, e: [0.2, 0.5, 0.6, 1] },
+        { t: full, v: 0.97, e: [0.2, 0.6, 0.5, 1] }, { t: free, v: 1, e: [0.5, 0, 0.7, 0.4] },
+        { t: free + 0.16, v: -1.25, e: [0.2, 0.7, 0.3, 1] }, { t: free + 1.1, v: -1, e: 'linear' },
+        { t: hold, v: -1, e: [0.6, 0.1, 0.9, 0.6] }, { t: strike, v: 0, e: [0.3, 0.6, 0.5, 1] }, { t: strike + 0.3, v: 0.85 },
+      ] },
+      tilt: { label: '壓板傾斜', unit: '°', count: 1, keys: [
+        { t: touch, v: 0, e: curves.swing }, { t: touch + 0.7, v: 1.1, e: curves.swing }, { t: touch + 1.5, v: -0.7, e: curves.swing }, { t: full, v: 0 },
+      ] },
+      crane: { label: '開合模', count: 1, keys: [
+        { t: 0, v: 1, e: [0.3, 0, 0.12, 1] }, { t: 0.95, v: 0, e: 'linear' }, { t: strike, v: 0, e: [0.6, 0, 0.25, 1] }, { t: end, v: 1 },
+      ] },
+      guide: { label: '引導歸位', keys: [{ t: touch - 0.1, v: 1, e: 'linear' }, { t: touch, v: 0, e: 'hold' }, { t: free + 0.25, v: 0, e: curves.swing }, { t: free + 0.95, v: 1 }], count: 1 },
+      camera: { label: '鏡頭距離', count: 1, keys: [
+        { t: 0, v: 1.03, e: curves.settle }, { t: touch, v: 1, e: 'linear' }, { t: free, v: 0.955, e: curves.snap }, { t: free + 0.5, v: 1, e: 'linear' }, { t: hold, v: 0.985, e: curves.swing }, { t: end, v: 1.03 },
+      ] },
+      orbit: { label: '鏡頭側移', count: 1, keys: [{ t: 0, v: -1, e: 'linear' }, { t: hold, v: 1, e: curves.swing }, { t: end, v: -1 }] },
     },
-    marks: [{ t: last + 0.32, label: '最後落地' }, { t: pinch, label: '捏住' }, { t: free, label: '放開' }, { t: hold + 0.5, label: '傾倒' }],
+    marks: [{ t: touch, label: '接觸' }, { t: full, label: '壓到底' }, { t: free, label: '鬆開' }, { t: strike, label: '撞擊' }],
     hold,
-    end: hold + 1.7,
+    end,
   };
 }
 
-/**
- * When the demo finger is down. Where it is comes from the `pull` track and the letter it holds, not from a
- * place on the stage, or a different frame would make a different pull. `over: false` marks it as nobody's.
- */
-function demo(_: Options, s: Score): Touch[] {
-  const { keys } = s.tracks.pull;
-  return [{ t: keys[0].t, x: 0.5, y: 0.5, down: true, over: false }, { t: keys[keys.length - 1].t, x: 0.5, y: 0.5, down: false, over: false }];
-}
-
-const surfaceSlots = ['rest', 'pixel', 'n0', 'n1', 'w0', 'w1', 'side'] as const;
-const PITCH = 0.24;
-const TAN = Math.tan((11 * Math.PI) / 180);
-const GAP = 0.06; // em between two letters at their closest
+const surfaceSlots = ['rest', 'pixel', 'n0', 'n1', 'w0', 'w1'] as const;
+const PITCH = 0.045;
+const TAN = Math.tan((12.5 * Math.PI) / 180);
+const GAP = 0.012;    // em between two letters at their closest: shoulder to shoulder
 const NOISE = 1024;
-const RIM = 0.0034; // swell below this is close enough to the outline for its back to show
+const PROUD = 0.075;   // how far the machine's front stands in front of the letters' edge
+const SILL = 0.048;   // share of the frame below the floor
 
-interface Camera { eye: number[]; r: number[]; u: number[]; f: number[] }
+interface Camera { eye: number[]; r: number[]; u: number[]; f: number[]; low: number }
 
 function mount(host: Host<Values<typeof params>>): Renderer {
   const g = new GL(host.canvas());
   const { gl } = g;
   const film = new Shutter(g);
-  const front = g.program(mochiFrontVert, mochiFrontFrag);
-  const blur = g.program(quadVert, mochiBlurFrag);
-  const floor = g.program(quadVert, mochiGroundFrag);
-  const dough = g.program(mochiVert, mochiFrag);
-  const powder = g.program(mochiDustVert, mochiDustFrag);
-  const copy = g.program(quadVert, mochiCopyFrag);
-  const drifting = g.program(mochiDriftVert, mochiDriftFrag);
-  const smear = g.program(quadVert, mochiSmearFrag);
-  const drift = [0, 1].map(() => g.target(8, 8, { float: true }));
-  /* Straight-on maps of the letters, ever softer: neighbours, contact and the shadow on the floor all come from them. */
+  const front = g.program(pressFrontVert, pressFrontFrag);
+  const blur = g.program(quadVert, pressBlurFrag);
+  const slot = g.program(quadVert, pressSlotFrag);
+  const foam = g.program(pressVert, pressFrag);
+  const plate = g.program(quadVert, pressSlabFrag);
+  const copy = g.program(quadVert, pressCopyFrag);
+  const smear = g.program(quadVert, pressSmearFrag);
+  /* Straight-on maps of the letters, ever softer: creases, contact and shadows all come from them. */
   const near = [0, 1, 2, 3].map(() => g.target(8, 8, { float: true }));
   const spare = [0, 1, 2, 3].map(() => g.target(8, 8, { float: true }));
-  /* The dough alone, without the floor, and the sum of its moments while the shutter is open. */
+  /* The letters alone, and the sum of their moments while the shutter is open. */
   const layer = g.target(8, 8, { float: true });
   const sum = g.target(8, 8, { float: true });
 
-  /* Powder, dents and tooth are baked once into a tile that repeats every two em. */
+  /* Pores, dents and tooth are baked once into a tile that repeats every em. */
   const noise = g.target(NOISE, NOISE);
   g.begin(noise);
-  g.program(quadVert, mochiNoiseFrag).use();
+  g.program(quadVert, pressNoiseFrag).use();
   g.draw();
   gl.bindTexture(gl.TEXTURE_2D, noise.tex);
   gl.generateMipmap(gl.TEXTURE_2D);
@@ -3755,32 +3522,22 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, stageDepth);
   };
 
-  const GRAINS = MOCHI_DUST + 1; // and one for the demo finger
-  const grains = new Float32Array(GRAINS * 4);
-  const veils = new Float32Array(GRAINS);
-  const dustMesh = g.mesh({
-    corner: { size: 2, data: new Float32Array([-1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1]) },
-    grain: { size: 4, data: grains, instanced: true },
-    veil: { size: 1, data: veils, instanced: true },
-  }, ['corner', 'grain', 'veil']);
-
-  const bodies = new Map<string, MochiBody | null>();
+  const bodies = new Map<string, PressBody | null>();
   let bodiesFor = '';
-  let places: MochiPlace[] = [];
-  let pinch: MochiPinch | null = null;
+  let em = 160;                       // pixels per em of the height maps
+  let places: PressPlace[] = [];
   let mesh: Mesh | null = null;
   let tiles: Tex | null = null;
-  let rim = 0;                        // indices of the triangles that also have a visible back
+  let faces = 0;                      // indices of the front faces; the side walls come after them
   let wide = 1, tall = 1;             // stage in em
-  let lookY = 1;
-  let deepest = 1;                    // widest reach of the text from the middle, for the pool of light
+  let room: PressRoom = { half: 1, hover: 2, top: 1, low: 0.5 };
   let placed = '';                    // what the simulation depends on
 
-  let world: MochiWorld | null = null;
-  let sim: Sim<MochiState> | null = null;
+  let world: PressWorld | null = null;
+  let sim: Sim<PressState> | null = null;
   let simKey = '';
   let leaving = true;                 // the exit is being played, not a visitor's take
-  let shown: MochiState | null = null; // what is on screen, for grab()
+  let shown: PressState | null = null; // what is on screen, for grab()
   let shownAt = 0;
 
   const nodeTex: Tex = { tex: gl.createTexture()!, width: 512, height: 1 };
@@ -3790,108 +3547,122 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   /* ---- camera: also turns the pointer into a place in the world, so it must depend on time only ---- */
   const camera = (t: number): Camera => {
     const s = host.score;
-    const far = (tall / 2 / TAN) * at(s, 'camera', t);
-    const yaw = 0.06 * at(s, 'light', t);
-    const roll = (at(s, 'tilt', t) * Math.PI) / 180;
+    const far = (tall / 2 / TAN) * at(s, 'camera', t) + PROUD;
+    const yaw = 0.05 * at(s, 'orbit', t);
+    // Opened and closed like a press: the whole word travels up into view, and is driven out of it.
+    const low = tall * (0.5 - SILL) + at(s, 'crane', t) * (room.hover + tall * (SILL + 0.12));
     const cp = Math.cos(PITCH), sp = Math.sin(PITCH), cy = Math.cos(yaw), sy = Math.sin(yaw);
     const f = [-sy * cp, -sp, -cy * cp];
-    const r0 = [cy, 0, -sy];
-    const u0 = [-sy * sp, cp, -cy * sp];
-    const c = Math.cos(roll), q = Math.sin(roll);
-    return {
-      eye: [-f[0] * far, lookY - f[1] * far, -f[2] * far],
-      f, r: r0.map((v, i) => v * c + u0[i] * q), u: u0.map((v, i) => v * c - r0[i] * q),
-    };
+    return { eye: [-f[0] * far, low - f[1] * far, PROUD - f[2] * far], f, r: [cy, 0, -sy], u: [-sy * sp, cp, -cy * sp], low };
   };
   const pick = (x: number, y: number, t: number): [number, number] => {
     const cam = camera(t);
     const a = (x * 2 - 1) * TAN * (wide / tall);
     const b = (1 - y * 2) * TAN;
     const d = [0, 1, 2].map((i) => cam.f[i] + cam.r[i] * a + cam.u[i] * b);
-    const k = (0.08 - cam.eye[2]) / d[2];
+    const k = (PRESS_ROLL - cam.eye[2]) / d[2];
     return [cam.eye[0] + d[0] * k, cam.eye[1] + d[1] * k];
   };
 
-  const held = (rank: number, t: number) => (rank === places.length - 1 && rank > 0 ? at(host.score, 'heavy', t) : at(host.score, 'drop', t, rank));
+  /** Every way of breaking the text that respects words and punctuation, one to six lines. On a tall stage a single word may be stacked too. */
+  function breaks(said: string): string[][][] {
+    const lines = said.split('\n').map((l) => graphemes(l.trim())).filter((l) => l.length);
+    if (lines.length !== 1) return [lines.slice(0, 8)];
+    const all = lines[0];
+    const wide = all.some((c) => /[\u2e80-\uffef]/.test(c));
+    const loose = wide || (!all.includes(' ') && host.height > host.width && all.length > 3);
+    const units: string[][] = [[]];
+    for (const c of all) {
+      const last = units[units.length - 1];
+      if (c === ' ') units.push([]);
+      else if (last.length && loose && !/[\p{P}]/u.test(c) && !(wide && /[a-z0-9]/i.test(c) && /[a-z0-9]/i.test(last[last.length - 1]))) units.push([c]);
+      else last.push(c);
+    }
+    const parts = units.filter((q) => q.length);
+    const spaced = !wide && all.includes(' ');
+    const out: string[][][] = [];
+    for (let rows = 1; rows <= Math.min(6, parts.length); rows++) {
+      const rowsOut: string[][] = [];
+      let left = parts.reduce((a, q) => a + q.length, 0), i = 0;
+      for (let row = 0; row < rows; row++) {
+        const want = left / (rows - row);
+        const line: string[] = [];
+        while (i < parts.length && (!line.length || (line.length + parts[i].length / 2 <= want && parts.length - i > rows - row - 1))) { if (line.length && spaced) line.push(' '); line.push(...parts[i++]); }
+        left -= line.filter((c) => c !== ' ').length;
+        rowsOut.push(line);
+      }
+      if (i < parts.length) rowsOut[rows - 1].push(...parts.slice(i).flat());
+      out.push(rowsOut);
+    }
+    return out.length ? out : [[]];
+  }
 
-  /* ---- text to bodies ---- */
+  /* ---- text to bodies: rows set to the full width of the slot, standing on each other ---- */
   function arrange() {
     const o = host.opts;
-    const portrait = host.height > host.width;
-    const boxW = host.width * 0.92;
-    const boxH = host.height * (portrait ? 0.62 : 0.64);
-    const most = Math.min(host.width, host.height) * 0.66;
-    // Only the line breaks are taken from the type: letters stand as close as their shapes allow.
-    // A short word in capitals is stacked in two on a tall stage, instead of running across it as a thin strip.
-    const said = o.text.trim();
-    const words = portrait && /^[A-Z0-9]{4,6}$/.test(said) ? `${said.slice(0, said.length >> 1)}\n${said.slice(said.length >> 1)}` : said;
-    const block = fitText(words, { font: o.font, tracking: 0, leading: 1 }, { width: boxW, height: boxH, max: most });
-    const glyphs = block.glyphs.slice(0, MOCHI_MAX);
-    const px = glyphs.length > 14 ? 96 : glyphs.length > 7 ? 128 : 160;
-    const cell = glyphs.length > 14 ? 0.21 : glyphs.length > 7 ? 0.17 : 0.145;
+    let budget = PRESS_MAX;
+    const ways = breaks(o.text).map((way) => { budget = PRESS_MAX; return way.map((l) => l.filter((c) => c === ' ' || budget-- > 0)); });
+    const n = ways[0].flat().filter((c) => c !== ' ').length;
+    const px = n > 14 ? 88 : n > 7 ? 128 : 200;
+    const cell = n > 14 ? 0.2 : n > 7 ? 0.15 : 0.1;
     const key = `${o.font}|${px}`;
-    if (key !== bodiesFor) { bodies.clear(); bodiesFor = key; }
+    if (key !== bodiesFor) { bodies.clear(); bodiesFor = key; em = px; }
     const body = (ch: string) => {
-      if (!bodies.has(ch)) bodies.set(ch, mochiBody(ch, o.font, px, cell, px * 0.025));
+      if (!bodies.has(ch)) bodies.set(ch, pressBody(ch, o.font, px, cell, n > 14 ? 0.09 : n > 7 ? 0.06 : 0.04, px * (n > 7 ? 0.03 : 0.022)));
       return bodies.get(ch)!;
     };
-    interface Item { body: MochiBody; row: number; x: number; y: number; k: number }
-    const items: Item[] = [];
-    const rows = block.lines.length;
-    for (let line = 0; line < rows; line++) {
-      const mine: Item[] = [];
-      let x = 0;
-      let before: (typeof glyphs)[number] | null = null;
-      for (const q of glyphs) {
-        if (q.line !== line) continue;
-        const b = body(q.ch);
-        if (!b) continue;
-        const k = 1 + (hash(q.i, o.seed, 9) - 0.5) * 0.08;
-        const prev = mine[mine.length - 1];
-        if (prev) {
-          // A space in the text shows as advance width nobody drew.
-          const blank = before ? Math.max(0, (q.x - before.x - before.w) / block.size) : 0;
-          x = prev.x + mochiNest(prev.body, prev.k, b, k) + GAP + (blank > 0.1 ? blank * 0.9 : 0);
+    interface Item { body: PressBody; x: number; y: number; k: number }
+    const boxW = host.width * (host.width > host.height ? 0.962 : 0.95), boxH = host.height * (host.width > host.height ? 0.8 : 0.84);
+    let best = 0;
+    let items: Item[] = [];
+    let half = 0.5, high = 0.5;
+    for (const way of ways) {
+      const rows = way.map((line) => {
+        const row: Item[] = [];
+        let x = 0, blank = 0;
+        for (const ch of line) {
+          const b = ch.trim() ? body(ch) : null;
+          if (!b) { blank = 0.2; continue; }
+          const prev = row[row.length - 1];
+          if (prev) x = prev.x + pressNest(prev.body, 1, b, 1) + GAP + blank;
+          blank = 0;
+          row.push({ body: b, x, y: 0, k: 1 });
         }
-        mine.push({ body: b, row: line, x, y: 0, k });
-        before = q;
+        const a = Math.min(...row.map((q) => q.x - q.body.width / 2)), z = Math.max(...row.map((q) => q.x + q.body.width / 2));
+        for (const q of row) q.x -= (a + z) / 2;
+        return { row, width: z - a };
+      }).filter((r) => r.row.length);
+      if (!rows.length) continue;
+      // Short lines are set larger, within reason, so that every line pushes against both walls.
+      const mean = Math.exp(rows.reduce((a, r) => a + Math.log(r.width), 0) / rows.length);
+      const width = Math.max(...rows.map((r) => r.width * clamp(mean / r.width, 0.6, 1.7)));
+      const all: Item[] = [];
+      for (const r of rows.reverse()) {
+        const k = Math.min(clamp(width / r.width, 0.6, 1.9), width / r.width);
+        const below = all.slice();
+        for (const q of r.row) { q.k = k; q.x *= k; }
+        // From the bottom row up, every line keeps its baseline and stands on whatever is underneath.
+        const sunk = Math.min(...r.row.map((q) => q.body.rise));
+        for (const q of r.row) q.y = q.body.rise - sunk < 0.03 ? 0 : (q.body.rise - sunk) * k;
+        const y = Math.max(0, ...r.row.flatMap((q) => below.map((b) => b.y + pressStand(b.body, b.k, q.body, q.k, q.x - b.x) + 0.006 - q.y)));
+        for (const q of r.row) q.y += y;
+        all.push(...r.row);
       }
-      if (!mine.length) continue;
-      const a = Math.min(...mine.map((q) => q.x - (q.body.width * q.k) / 2));
-      const z = Math.max(...mine.map((q) => q.x + (q.body.width * q.k) / 2));
-      for (const q of mine) q.x -= (a + z) / 2;
-      items.push(...mine);
+      const h = Math.max(...all.map((q) => q.y + q.body.height * q.k));
+      const size = Math.min(boxW / width, boxH / h);
+      if (size > best * 1.04) { best = size; items = all; half = width / 2; high = h; }
     }
-    // From the bottom row up, everybody stands on whatever is underneath.
-    for (let line = rows - 1; line >= 0; line--) {
-      const below = items.filter((q) => q.row > line);
-      for (const q of items) if (q.row === line) q.y = Math.max(0, ...below.map((b) => b.y + mochiStand(b.body, b.k, q.body, q.k, q.x - b.x) + 0.012));
-    }
-    const high = Math.max(0.3, ...items.map((q) => q.y + q.body.height * q.k));
-    const weight = items.map((q) => q.body.width * q.body.height * q.k * q.k * (1 + 0.25 * hash(q.x, o.seed, 6)));
-    const rank = mochiOrder(weight, items.map((q) => q.row), o.seed);
-    places = items.map((q, i) => ({
-      body: q.body, size: q.k, x: q.x, y: q.y, rank: rank[i],
-      heavy: rank[i] === items.length - 1 && items.length > 1 ? 2.4 : 0.85 + 0.4 * hash(i, o.seed, 8),
-    }));
-    /* the demo takes the top of the letter right of the middle, in the top row, and pulls it up and aside */
-    const row = Math.min(rows, ...items.map((q) => q.row));
-    const top = places.filter((_, i) => items[i].row === row);
-    const who = top.length ? places.indexOf(top[Math.min(top.length - 1, top.length >> 1)]) : -1;
-    if (who >= 0) {
-      const p = places[who];
-      const tallest = p.body.height * p.size;
-      pinch = { who, x: p.x + 0.04, y: p.y + tallest * 0.86, dx: 0.08, dy: tallest * (items.length > 2 ? 0.56 : 0.36) };
-    } else pinch = null;
-
-    const reach = Math.max(0.3, ...places.map((p) => Math.abs(p.x) + (p.body.width * p.size) / 2));
-    deepest = reach;
-    const em = Math.min(boxW / (reach * 2), boxH / Math.max(0.7, high), most) * o.size;
-    wide = host.width / em;
-    tall = host.height / em;
-    // Leave more air above than below: that is where things happen.
-    lookY = high / 2 + tall * (portrait ? 0.02 : 0.05);
-    placed = JSON.stringify(places.map((p, i) => [items[i].body.width, p.body.mass.length, p.size, p.x, p.y, p.rank]));
+    places = items.map((q) => ({ body: q.body, size: q.k, x: q.x, y: q.y }));
+    const scale = best || Math.min(host.width, host.height) * 0.6;
+    wide = host.width / scale;
+    tall = host.height / scale;
+    // Solid is where every opening is closed; the last bit goes towards the camera.
+    const solid = Math.min(high * 0.95, items.reduce((a, q) => a + q.body.area * q.k * q.k, 0) / (half * 2 + 0.02));
+    room = {
+      half: half + 0.01, top: high, hover: Math.max(high + 0.12, tall * (1 - SILL) - tall * 0.045),
+      low: solid,
+    };
+    placed = JSON.stringify([places.map((p, i) => [items[i].body.width, p.body.mass.length, p.size, p.x, p.y]), room]);
     return Math.max(1, places.length);
   }
 
@@ -3904,33 +3675,39 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     if (!places.length) return;
     const unique = [...new Set(places.map((p) => p.body))];
     const width = Math.max(1024, ...unique.map((b) => b.tileWidth));
-    const spot = new Map<MochiBody, [number, number]>();
+    const spot = new Map<PressBody, [number, number]>();
     let x = 0, y = 0, row = 0;
     for (const b of unique) {
+      const h = b.tileHeight / 2;
       if (x + b.tileWidth > width) { x = 0; y += row; row = 0; }
       spot.set(b, [x, y]);
       x += b.tileWidth;
-      row = Math.max(row, b.tileHeight);
+      row = Math.max(row, h);
     }
-    const data = new Float32Array(width * (y + row) * 4);
+    // Edges in the upper half of the sheet, domes in the lower.
+    const height = (y + row) * 2;
+    const data = new Float32Array(width * height * 4);
     for (const b of unique) {
-      const [X, Y] = spot.get(b)!;
-      for (let j = 0; j < b.tileHeight; j++) data.set(b.tile.subarray(j * b.tileWidth * 4, (j + 1) * b.tileWidth * 4), ((Y + j) * width + X) * 4);
+      const [X, Y] = spot.get(b)!, h = b.tileHeight / 2;
+      for (let j = 0; j < h * 2; j++) {
+        const to = j < h ? Y + j : height / 2 + Y + j - h;
+        data.set(b.tile.subarray(j * b.tileWidth * 4, (j + 1) * b.tileWidth * 4), (to * width + X) * 4);
+      }
     }
-    tiles = g.texture({ data, width, height: y + row, channels: 4 });
-    const total = places.reduce((a, p) => a + p.body.surface.length / 3, 0);
+    tiles = g.texture({ data, width, height, channels: 4 });
+    const total = places.reduce((a, p) => a + p.body.surface.length / 4, 0);
     const rest = new Float32Array(total * 4);
     const pixel = new Float32Array(total * 2);
     const slots = [0, 1, 2, 3].map(() => new Float32Array(total * 4));
     const index = new Uint32Array(places.reduce((a, p) => a + p.body.index.length, 0));
-    let v = 0, n = 0, inner = index.length;
-    rim = 0;
-    places.forEach((p, b) => {
-      const { body } = p;
+    let v = 0, n = 0, i0 = 0, i1 = places.reduce((a, p) => a + p.body.face, 0);
+    faces = i1;
+    for (const { body, size } of places) {
       const [X, Y] = spot.get(body)!;
-      const m = body.surface.length / 3;
+      const m = body.surface.length / 4;
       for (let i = 0; i < m; i++) {
-        rest.set([body.surface[i * 3] * p.size, body.surface[i * 3 + 1] * p.size, body.surface[i * 3 + 2] * p.size * p.size, b], (v + i) * 4);
+        const e0 = body.surface[i * 4 + 2];
+        rest.set([body.surface[i * 4] * size, body.surface[i * 4 + 1] * size, e0 < 0 ? e0 : e0 * size * size, body.surface[i * 4 + 3] * size * size], (v + i) * 4);
         pixel.set([body.pixel[i * 2] + X, body.pixel[i * 2 + 1] + Y], (v + i) * 2);
         for (let e = 0; e < 4; e++) {
           slots[0][(v + i) * 4 + e] = body.node8[i * 8 + e] + n;
@@ -3939,20 +3716,13 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           slots[3][(v + i) * 4 + e] = body.weight8[i * 8 + 4 + e];
         }
       }
-      // Of the back only a rim ever shows, over the shoulder of the front: those triangles come first.
-      for (let i = 0; i < body.index.length; i += 3) {
-        const [a, c, e] = [body.index[i], body.index[i + 1], body.index[i + 2]];
-        const thin = Math.min(body.surface[a * 3 + 2], body.surface[c * 3 + 2], body.surface[e * 3 + 2]) < RIM;
-        const at = thin ? (rim += 3) - 3 : (inner -= 3);
-        index[at] = a + v; index[at + 1] = c + v; index[at + 2] = e + v;
-      }
+      body.index.forEach((k, i) => { index[i < body.face ? i0++ : i1++] = k + v; });
       v += m;
       n += body.mass.length;
-    });
+    }
     mesh = g.mesh({
       rest: { size: 4, data: rest }, pixel: { size: 2, data: pixel },
       n0: { size: 4, data: slots[0] }, n1: { size: 4, data: slots[1] }, w0: { size: 4, data: slots[2] }, w1: { size: 4, data: slots[3] },
-      side: { size: 1, data: new Float32Array([1, -1]), instanced: true },
     }, surfaceSlots, index);
   }
 
@@ -3960,19 +3730,18 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   function wakeWorld() {
     const o = host.opts;
     const s = host.score;
-    const key = JSON.stringify([placed, wide, tall, lookY, o.softness, o.bounce, o.gravity, o.stickiness, o.flour, o.seed, s.hold, s.tracks]);
+    const key = JSON.stringify([placed, wide, tall, o.softness, o.bounce, o.pressure, o.seed, s.hold, s.tracks]);
     if (key === simKey && sim) return;
     simKey = key;
+    const clip = (t: number) => (leaving ? t : Math.min(t, s.hold));
     const cue = (t: number) => {
-      const q = leaving ? t : Math.min(t, s.hold);
-      return {
-        held: (rank: number) => held(rank, q),
-        guide: at(s, 'guide', q), breath: at(s, 'breath', q), tilt: (at(s, 'tilt', q) * Math.PI) / 180, pull: at(s, 'pull', q),
-      };
+      const q = clip(t);
+      return { slab: at(s, 'slab', q), tilt: (at(s, 'tilt', q) * Math.PI) / 180, guide: at(s, 'guide', q) };
     };
-    const room = { half: wide / 2 - 0.02, top: lookY + tall * 0.54, edge: wide * 0.45 + tall * 0.25 + 0.2 };
-    world = mochiWorld(places, o, room, pinch, cue, (x, y, t) => pick(x, y, leaving ? t : Math.min(t, s.hold)));
-    sim = new Sim<MochiState>({ dt: MOCHI_DT, every: 60, init: world.init, clone: world.clone, advance: world.advance }, host.input);
+    // Full stroke at full pressure is a little below solid: foam has some air in it.
+    const low = room.top + (room.low * 0.6 - room.top) * (0.25 + 0.75 * o.pressure);
+    world = pressWorld(places, o, { ...room, low }, cue, (x, y, t) => pick(x, y, clip(t)));
+    sim = new Sim<PressState>({ dt: PRESS_DT, every: 60, init: world.init, clone: world.clone, advance: world.advance }, host.input);
     shown = null;
     const W = world;
     share = new Float32Array(W.nodes);
@@ -3987,15 +3756,13 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
   /** Positions, speeds and local deformation of every node, ready for the vertex shader. Fills `extent`; returns the top speed. */
   const extent = [0, 0, 0, 0];
-  function pose(s: MochiState, W: MochiWorld): number {
+  function pose(s: PressState, W: PressWorld): number {
     const d = nodeData;
     d.fill(0);
     extent[0] = extent[1] = 1e9;
     extent[2] = extent[3] = -1e9;
     let fast = 0;
     places.forEach((p, b) => {
-      // Letters still waiting above the frame are not there yet: no shadow may give them away.
-      if (s.gone[b] || (s.landed[b] < 0 && s.air[b] === 0)) return;
       const o = W.from[b];
       const { cells, cellWidth, cellHeight } = p.body;
       const ex = 0.5 / (cellWidth * p.size), ey = 0.5 / (cellHeight * p.size);
@@ -4016,7 +3783,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         d[i + 3] = s.vy[n];
         extent[0] = Math.min(extent[0], s.x[n]); extent[1] = Math.min(extent[1], s.y[n]);
         extent[2] = Math.max(extent[2], s.x[n]); extent[3] = Math.max(extent[3], s.y[n]);
-        if (s.y[n] < lookY + tall * 0.6 && Math.abs(s.x[n]) < wide) fast = Math.max(fast, s.vx[n] * s.vx[n] + s.vy[n] * s.vy[n]);
+        fast = Math.max(fast, s.vx[n] * s.vx[n] + s.vy[n] * s.vy[n]);
       }
     });
     gl.bindTexture(gl.TEXTURE_2D, nodeTex.tex);
@@ -4039,8 +3806,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     grab(x, y) {
       if (!world || !shown) return false;
       const [X, Y] = pick(x, y, shownAt);
-      if (world.reach(shown, X, Y) < MOCHI_CATCH) return true;
-      return Math.abs(Y + 0.12) < 0.3 && Math.abs(X) < deepest + 0.2; // the strip of floor they stand on is a drum
+      return Y > shown.slab + shown.slope * X - 0.05 || world.reach(shown, X, Y) < PRESS_CATCH;
     },
     draw({ t, clock, still, quality }) {
       const { opts: o, score: s } = host;
@@ -4050,85 +3816,57 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const state = sim!.at(clock);
       shown = state;
       shownAt = t;
-      const lead = clock - Math.floor(clock / MOCHI_DT + 1e-6) * MOCHI_DT;
+      const lead = clock - Math.floor(clock / PRESS_DT + 1e-6) * PRESS_DT;
       const speed = pose(state, world!);
 
       const cam = camera(t);
-      // The heavy landing is felt by whoever holds the camera.
-      if (state.thud >= 0) cam.eye[1] += 0.045 * Math.exp(-state.thud * 11) * Math.sin(state.thud * 44);
-      const roll = (at(s, 'tilt', t) * Math.PI) / 180;
-      const sway = at(s, 'light', t) * 0.35;
-      let L = [-0.74 + sway * 0.6, 0.9, 0.6];
-      L = [L[0] * Math.cos(roll) - L[1] * Math.sin(roll), L[0] * Math.sin(roll) + L[1] * Math.cos(roll), L[2]]; // the lamp does not tip with the floor
+      // The moment the load goes, whoever holds the camera feels it.
+      if (state.load > 0 && state.since < 1) cam.eye[1] += 0.02 * state.load * Math.exp(-state.since * 9) * Math.sin(state.since * 46);
+      const lamp = (o.light * Math.PI) / 180;
+      let L = [Math.sin(lamp) * 1.1, 0.84, 0.6 * Math.cos(lamp) + 0.12];
       const size = Math.hypot(...L);
       L = L.map((v) => v / size);
 
-      const puff = 1.18 * o.inflate;
       const clear = rgba(o.ground)[3] < 0.5;
-      const sea = clear ? [0.62, 0.7, 0.78] : linear(o.ground).slice(0, 3);
-      const tint = new Float32Array(MOCHI_MAX * 3);
-      const list = o.palette.length ? o.palette : ['#ffffff'];
-      places.forEach((_, i) => tint.set(linear(list[i % list.length]).slice(0, 3), i * 3));
+      const open = o.shutter / 360 / 24;
+      const W = g.canvas.width, H = g.canvas.height;
+      const slabAt = state.slab + state.slabV * lead;
 
       /* near-by maps */
       gl.disable(gl.DEPTH_TEST);
       g.blend('off');
-      const frame = [-wide / 2 - 0.5, -0.4, wide + 1, tall + 0.8];
-      const fine = Math.min(48, 900 / Math.max(frame[2], frame[3]));
+      const frame = [-room.half - 0.3, -0.3, room.half * 2 + 0.6, Math.max(room.top, extent[3]) + 0.6];
+      const fine = Math.min(110, (still ? 420 : 300) / Math.max(frame[2], frame[3]));
       near.forEach((m, i) => {
-        const w = Math.max(4, Math.round((frame[2] * fine) / 2 ** i)), h = Math.max(4, Math.round((frame[3] * fine) / 2 ** i));
+        const w = Math.max(4, Math.round((frame[2] * fine) / (i > 1 ? 2 ** (i - 1) : 1))), h = Math.max(4, Math.round((frame[3] * fine) / (i > 1 ? 2 ** (i - 1) : 1)));
         g.resize(m, w, h);
         if (i) g.resize(spare[i], w, h);
       });
       g.begin(near[0]);
-      if (mesh) { front.use({ nodes: nodeTex, lag: lead, puff, frame, tint }); g.draw(mesh, undefined, 1); }
-      [0.055, 0.17, 0.42].forEach((sigma, i) => {
-        const k = sigma / 2.4;
+      if (mesh) {
+        front.use({ nodes: nodeTex, lag: lead, thick: o.thickness, plump: o.plump, frame });
+        gl.bindVertexArray(mesh.vao);
+        gl.drawElements(gl.TRIANGLES, faces, gl.UNSIGNED_INT, 0);
+        gl.bindVertexArray(null);
+      }
+      [0.022, 0.07, 0.2].forEach((sigma, i) => {
+        const k = sigma / 1.9;
         g.begin(spare[i + 1]); blur.use({ src: near[i], dir: [k / frame[2], 0] }); g.draw();
         g.begin(near[i + 1]); blur.use({ src: spare[i + 1], dir: [0, k / frame[3]] }); g.draw();
       });
 
-      /* flour, and the fingertip that does the demo */
-      let live = 0;
-      const late = o.exit ? 1 - smooth(s.end - 0.3, s.end - 0.05, t) : 1;
-      for (let i = 0; i < state.dust.length; i += 8) {
-        const age = state.dust[i + 6];
-        if (age > 1.3) continue;
-        const X = state.dust[i], Y = state.dust[i + 1];
-        const r = (0.02 + 0.085 * Math.sqrt(age)) * state.dust[i + 7];
-        grains.set([X, Y, state.dust[i + 2], r], live * 4);
-        veils[live++] = 0.42 * (1 - age / 1.3) ** 2 * Math.min(1, age * 40) * late;
-        extent[0] = Math.min(extent[0], X - r); extent[1] = Math.min(extent[1], Y - r);
-        extent[2] = Math.max(extent[2], X + r); extent[3] = Math.max(extent[3], Y + r);
-      }
-      const tip = pinch && fingertip(t, clock);
-      if (tip) {
-        grains.set([tip[0], tip[1], 0.42, 0.135 * tip[2]], live * 4);
-        veils[live++] = 1 + tip[3];
-        extent[3] = Math.max(extent[3], tip[1] + 0.3);
-      }
-      if (live) { dustMesh.update('grain', grains); dustMesh.update('veil', veils); }
-
-      const W = g.canvas.width, H = g.canvas.height;
-      const blurEm = speed * (o.shutter / 360 / 24);
+      const blurEm = speed * open;
       const blurPx = blurEm * (H / tall);
-      const moving = o.shutter >= 1 && blurPx >= 2;
-      const samples = moving && still ? (quality > 0.8 ? Math.round(Math.min(14, Math.max(6, blurPx / 2))) : 4) : 1;
+      const moving = o.shutter >= 1 && blurPx >= 1.5;
+      const samples = moving && still ? (quality > 0.8 ? Math.round(clamp(blurPx / 2, 6, 14)) : 4) : 1;
       const smeared = moving && !still && g.half;
-      if (smeared && mesh) {
-        const dw = Math.max(4, near[2].width), dh = Math.max(4, near[2].height), spill = 0.075;
-        for (const m of drift) g.resize(m, dw, dh);
-        g.begin(drift[0]); drifting.use({ nodes: nodeTex, lag: lead, puff, frame }); g.draw(mesh, undefined, 1);
-        g.begin(drift[1]); blur.use({ src: drift[0], dir: [spill / frame[2], 0] }); g.draw();
-        g.begin(drift[0]); blur.use({ src: drift[1], dir: [0, spill / frame[3]] }); g.draw();
-      }
-      const lens = [tall / wide / TAN, 1 / TAN, 0];
+      const lens = [tall / wide / TAN, 1 / TAN, tall / H];
 
-      /* where on screen there is any dough at all */
-      const pad = 0.22 + blurEm * 0.6;
+      /* where on screen there is any foam at all */
+      const pad = 0.12 + blurEm * 0.6;
       let x0 = 1, y0 = 1, x1 = -1, y1 = -1;
       if (extent[2] > extent[0]) {
-        for (const X of [extent[0] - pad, extent[2] + pad]) for (const Y of [extent[1] - pad, extent[3] + pad]) for (const Z of [-0.35, 0.45]) {
+        for (const X of [extent[0] - pad, extent[2] + pad]) for (const Y of [extent[1] - pad, extent[3] + pad]) for (const Z of [-o.thickness, 0.25]) {
           const q = [X - cam.eye[0], Y - cam.eye[1], Z - cam.eye[2]];
           const dot = (a: number[]) => a[0] * q[0] + a[1] * q[1] + a[2] * q[2];
           const w = dot(cam.f), u = (dot(cam.r) * lens[0]) / w, v = (dot(cam.u) * lens[1]) / w;
@@ -4140,90 +3878,87 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
       film.expose(t, 0, 1, (_, target) => {
         const shared = {
-          near1: near[1], near2: near[2], near3: near[3], noise, frame, toLight: L, eye: cam.eye, eye0: cam.eye,
-          camR: cam.r, camU: cam.u, camF: cam.f, lens, ground: sea, shade: o.shadow, flour: o.flour, span: deepest,
+          near1: near[1], near2: near[2], near3: near[3], noise, frame, steel: [room.half, PROUD, slabAt, state.slope], toLight: L, eye: cam.eye,
+          camR: cam.r, camU: cam.u, camF: cam.f, lens, ground: clear ? [0.45, 0.45, 0.45] : linear(o.ground).slice(0, 3), slab: linear(o.slab).slice(0, 3), white: linear(o.letter).slice(0, 3),
+          span: Math.max(room.half, room.top * 0.62), shade: o.shadow, back: o.thickness + 0.03,
         };
-        floor.use({ ...shared, solid: clear ? 0 : 1 });
-        g.draw();
-        if (!mesh || !tiles || bw <= 0 || bh <= 0) return;
-
-        g.resize(layer, W, H);
-        if (samples > 1) { g.resize(sum, W, H); g.begin(sum); }
-        if (finest) sizeStage(W, H, still || quality > 0.8 ? finest : Math.min(2, finest));
+        // Behind the slab nobody sees the slot, and below it there is no slab: each is drawn only where it shows.
+        const onGlass = (x: number, y: number) => {
+          const q = [x - cam.eye[0], y - cam.eye[1], PROUD - cam.eye[2]];
+          const dot = (a: number[]) => a[0] * q[0] + a[1] * q[1] + a[2] * q[2];
+          const w = dot(cam.f);
+          return [((dot(cam.r) * lens[0]) / w * 0.5 + 0.5) * W, ((dot(cam.u) * lens[1]) / w * 0.5 + 0.5) * H];
+        };
+        const spill = Math.abs(state.slabV) * open;
+        const edges = [-room.half, room.half].map((x) => onGlass(x, slabAt + state.slope * x)), lifted = [-room.half, room.half].map((x) => onGlass(x, slabAt + spill + 4));
+        const slabLow = clamp(Math.floor(Math.min(edges[0][1], edges[1][1]) - 2 - (spill * H) / tall), 0, H);
+        const slabHigh = clamp(Math.ceil(Math.max(edges[0][1], edges[1][1]) + 2 + (spill * H) / tall), 0, H);
+        const slabLeft = clamp(Math.ceil(Math.max(edges[0][0], lifted[0][0]) + (0.03 * H) / tall), 0, W), slabRight = clamp(Math.floor(Math.min(edges[1][0], lifted[1][0]) - (0.03 * H) / tall), 0, W);
         gl.enable(gl.SCISSOR_TEST);
-        gl.scissor(bx, by, bw, bh);
-        for (let i = 0; i < samples; i++) {
-          const moment = samples > 1 ? ((i + 0.5) / samples - 0.5) * (o.shutter / 360 / 24) : 0;
-          gl.bindFramebuffer(gl.FRAMEBUFFER, finest ? stage : layer.fbo);
-          gl.viewport(0, 0, W, H);
-          gl.clearColor(0, 0, 0, 0);
-          gl.clearDepth(1);
-          gl.depthMask(true);
-          gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-          if (finest) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); }
-          dough.use({ ...shared, nodes: nodeTex, lag: lead + moment, puff, tint, tiles, tilesSize: [tiles.width, tiles.height], sheen: o.sheen });
-          gl.bindVertexArray(mesh.vao);
-          gl.drawElementsInstanced(gl.TRIANGLES, rim, gl.UNSIGNED_INT, 0, 2);
-          gl.drawElementsInstanced(gl.TRIANGLES, mesh.count - rim, gl.UNSIGNED_INT, rim * 4, 1);
-          gl.bindVertexArray(null);
-          if (live && !smeared) {
-            gl.depthMask(false);
-            g.blend('over');
-            powder.use(shared);
-            g.draw(dustMesh, undefined, live);
-            g.blend('off');
+        slot.use({ ...shared, solid: clear ? 0 : 1 });
+        for (const [x, y, w, h] of [[0, 0, W, slabHigh], [0, slabHigh, slabLeft, H - slabHigh], [slabRight, slabHigh, W - slabRight, H - slabHigh]]) if (w > 0 && h > 0) { gl.scissor(x, y, w, h); g.draw(); }
+        gl.disable(gl.SCISSOR_TEST);
+        if (mesh && tiles && bw > 0 && bh > 0) {
+          g.resize(layer, W, H);
+          if (samples > 1) { g.resize(sum, W, H); g.begin(sum); }
+          if (finest) sizeStage(W, H, still || quality > 0.8 ? finest : Math.min(2, finest));
+          gl.enable(gl.SCISSOR_TEST);
+          gl.scissor(bx, by, bw, bh);
+          for (let i = 0; i < samples; i++) {
+            const moment = samples > 1 ? ((i + 0.5) / samples - 0.5) * open : 0;
+            gl.bindFramebuffer(gl.FRAMEBUFFER, finest ? stage : layer.fbo);
+            gl.viewport(0, 0, W, H);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clearDepth(1);
             gl.depthMask(true);
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+            if (finest) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); }
+            foam.use({
+              ...shared, nodes: nodeTex, lag: lead + moment, thick: o.thickness, plump: o.plump, grain: o.grain, gloss: 0.9 - o.grain * 0.5, tiles, tilesSize: [tiles.width, tiles.height, 1 / em],
+            });
+            g.draw(mesh);
+            gl.disable(gl.DEPTH_TEST);
+            if (finest) {
+              gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
+              gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, layer.fbo);
+              gl.blitFramebuffer(bx, by, bx + bw, by + bh, bx, by, bx + bw, by + bh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+            }
+            if (samples > 1) {
+              g.begin(sum, null);
+              g.blend('add');
+              copy.use({ src: layer, weight: 1 / samples });
+              g.draw();
+              g.blend('off');
+            }
           }
-          gl.disable(gl.DEPTH_TEST);
-          if (finest) {
-            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
-            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, layer.fbo);
-            gl.blitFramebuffer(bx, by, bx + bw, by + bh, bx, by, bx + bw, by + bh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-          }
-          if (samples > 1) {
-            g.begin(sum, null);
-            g.blend('add');
-            copy.use({ src: layer, weight: 1 / samples });
-            g.draw();
-            g.blend('off');
-          }
+          // The slot does not move, so it is drawn once and the blurred letters are laid over it.
+          g.begin(target as Target, null);
+          g.blend('over');
+          if (smeared) smear.use({ ...shared, src: layer, open, taps: quality > 0.8 ? 12 : quality > 0.4 ? 8 : 5 });
+          else copy.use({ src: samples > 1 ? sum : layer, weight: 1 });
+          g.draw();
+          gl.disable(gl.SCISSOR_TEST);
         }
-        // The floor does not move, so it is drawn once and the blurred letters are laid over it.
         g.begin(target as Target, null);
         g.blend('over');
-        if (smeared) smear.use({ ...shared, src: layer, drift: drift[0], open: o.shutter / 360 / 24, taps: quality > 0.8 ? 12 : quality > 0.4 ? 8 : 5 });
-        else copy.use({ src: samples > 1 ? sum : layer, weight: 1 });
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(0, slabLow, W, H - slabLow);
+        plate.use({ ...shared, travel: spill });
         g.draw();
-        // Flour and fingertip have speeds of their own.
-        if (smeared && live) { powder.use(shared); g.draw(dustMesh, undefined, live); }
-        g.blend('off');
         gl.disable(gl.SCISSOR_TEST);
+        g.blend('off');
       });
     },
     dispose: () => g.dispose(),
   };
-
-  /** Demo finger: x, y, scale, opacity. Null when it is not there, or when somebody else plays. */
-  function fingertip(t: number, clock: number): number[] | null {
-    const { touches } = host.input;
-    if (!pinch || !touches.length || touches.some((q) => q.over && q.t <= clock)) return null;
-    const { keys } = host.score.tracks.pull;
-    const a = keys[0].t, z = keys[keys.length - 1].t;
-    const seen = smooth(a - 0.28, a - 0.08, t) * (1 - smooth(z + 0.05, z + 0.25, t));
-    if (seen <= 0) return null;
-    const p = at(host.score, 'pull', t);
-    const down = smooth(a - 0.06, a + 0.06, t) * (1 - smooth(z - 0.02, z + 0.06, t));
-    return [pinch.x + pinch.dx * p, pinch.y + pinch.dy * p, 1.35 - 0.35 * down, seen * (0.35 + 0.45 * down)];
-  }
 }
 
-const mochi = define({
-  id: 'mochi',
+const press = define({
+  id: 'press',
   params,
   score,
   mount,
-  demo,
-  poster: 0.97,
+  poster: 0.48,
   ratio: 0.5625,
   interactive: 'press',
   touch: 'pan-y',
@@ -4231,6 +3966,6 @@ const mochi = define({
   say: (o) => o.text,
 });
 
-export type MochiOptions = NonNullable<Parameters<typeof mochi>[1]>;
+export type PressOptions = NonNullable<Parameters<typeof press>[1]>;
 export type { Piece, ScoreEdit, Key, Ease };
-export { mochi };
+export { press };

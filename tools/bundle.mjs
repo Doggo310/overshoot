@@ -317,13 +317,13 @@ function prevEnd(file, s) {
  */
 const EXAMPLES = {
   ambiform: { options: { front: 'LESS', side: 'MORE', font: '400 "Anton", sans-serif' }, fonts: ['Anton:400'] },
-  bokeh: { options: { text: '深夜' }, fonts: ['Noto Sans TC:700'] },
+  bokeh: { options: { near: 'NEAR', far: 'FAR', font: '900 "Inter Tight", sans-serif' }, fonts: ['Inter Tight:900'] },
   carry: { options: { from: 0, to: 2680000, decimals: 0, unit: '$', font: '700 "Inter Tight", sans-serif' }, fonts: ['Inter Tight:700'] },
-  mochi: { options: { text: 'もちもち', font: '900 "Chiron GoRound TC", sans-serif' }, fonts: ['Chiron GoRound TC:900'] },
-  redline: { options: { before: '先交稿，再改稿。', after: '先改稿，再交稿。', note: '每次都這樣' }, fonts: ['Noto Serif TC:900', 'Iansui'] },
-  slitscan: { options: { front: '過去', back: '現在' }, fonts: ['Noto Sans TC:900'] },
-  stitch: { options: { text: '慢慢來', font: '800 "Chiron GoRound TC", sans-serif' }, fonts: ['Chiron GoRound TC:800'] },
-  stretch: { options: { text: '寸土\nINCH●\n必爭', font: '400 "WDXL Lubrifont TC", sans-serif' }, fonts: ['WDXL Lubrifont TC'] },
+  press: { options: { text: 'HOLD', font: '400 "Anton", sans-serif' }, fonts: ['Anton:400'] },
+  redline: { options: { before: 'The final\nfinal darft.', after: 'Not the\nfinal draft.', font: '800 "Noto Serif", serif', hand: '"Caveat", cursive' }, fonts: ['Noto Serif:800', 'Caveat'] },
+  slitscan: { options: { front: 'LATER', back: 'NOW', font: '900 "Bodoni Moda", serif' }, fonts: ['Bodoni Moda:900'] },
+  stitch: { options: { text: 'UN\nDONE', font: '700 "Barlow Condensed", sans-serif' }, fonts: ['Barlow Condensed:700'] },
+  stretch: { options: { text: 'MAKE\nROOM', font: '900 "Inter Tight", sans-serif' }, fonts: ['Inter Tight:900'] },
 };
 const fontLink = (fonts) => `https://fonts.googleapis.com/css2?${fonts.map((f) => { const [family, weight] = f.split(':'); return `family=${family.replaceAll(' ', '+')}${weight ? `:wght@${weight}` : ''}`; }).join('&')}&display=swap`;
 

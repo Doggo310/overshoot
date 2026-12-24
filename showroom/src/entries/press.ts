@@ -35,4 +35,5 @@ export const entry: Entry = {
   ],
   hand: '拖壓板往下壓，或直接拉一個字',
   kind: 'video',
+  gpu: { film: [700, 800], load: 5 },
 };

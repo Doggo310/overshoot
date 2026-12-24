@@ -4,13 +4,11 @@
  *
  * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案，沒有相依套件。
  *
- *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=WDXL+Lubrifont+TC&display=swap">
+ *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@900&display=swap">
  *   <div id="stage" style="height: 480px"></div>
  *
  *   import { stretch } from './stretch.js';   // 寫在 type="module" 的 script 裡
- *   const piece = stretch('#stage', {
- *     text: '寸土\nINCH●\n必爭', font: '400 "WDXL Lubrifont TC", sans-serif',
- *   });
+ *   const piece = stretch('#stage', { text: 'MAKE\nROOM', font: '900 "Inter Tight", sans-serif' });
  *
  * 網頁　要經過 http 伺服器（例如 npx serve）；直接點兩下 HTML 檔，瀏覽器會擋下 import。
  * React　用同一批檔案裡的 react.tsx：<Overshoot of={stretch} style={{ height: 480 }} />，選項寫成屬性。

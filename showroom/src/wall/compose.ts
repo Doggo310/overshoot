@@ -17,22 +17,21 @@ const isLeaf = (n: Node): n is Leaf => Array.isArray(n);
 
 /** Hung by eye: one picture opens across the window, the rest change size and side so that no two rows rhyme. */
 const wide = col(1,
-  ['ambiform', 26],
-  row(25, ['stretch', 40], ['carry', 60]),
-  row(27, ['bokeh', 63], [VOID, 9], col(28, [VOID, 30], ['mochi', 70])),
-  row(20, ['redline', 46], ['slitscan', 54]),
-  row(15, [VOID, 66], ['stitch', 34]));
+  ['ambiform', 24],
+  row(24, ['stretch', 40], ['carry', 60]),
+  row(27, ['bokeh', 66], ['slitscan', 34]),
+  row(38, col(40, ['press', 48], ['redline', 52]), ['stitch', 60]));
 
 const tall = col(1,
-  ['ambiform', 27],
-  row(25, ['stretch', 42], ['carry', 58]),
-  ['slitscan', 18],
-  row(22, ['bokeh', 62], ['mochi', 38]),
-  row(16, ['redline', 50], ['stitch', 50]));
+  ['ambiform', 24],
+  row(22, ['stretch', 42], ['carry', 58]),
+  ['bokeh', 20],
+  row(22, ['slitscan', 38], ['press', 62]),
+  row(22, ['stitch', 58], ['redline', 42]));
 
 /** Height over width on a phone, where the wall is one column. */
 const phone: Record<string, number> = {
-  ambiform: 1.1, bokeh: 0.62, stitch: 0.56, stretch: 1.14, slitscan: 0.62, mochi: 0.86, carry: 0.68, redline: 0.62,
+  ambiform: 1.1, bokeh: 0.72, stitch: 0.8, stretch: 1.14, slitscan: 0.72, press: 1, carry: 0.72, redline: 0.72,
 };
 
 const prune = (n: Node, has: (id: string) => boolean): Node | null => {

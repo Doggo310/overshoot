@@ -23,4 +23,5 @@ export const entry: Entry = {
     '拖曳會轉動手下那一塊，旁邊的跟著轉；放開後停在讀得懂的一面。',
   ],
   kind: 'video',
+  gpu: { film: [1200, 520], load: 9 },
 };

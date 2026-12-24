@@ -2,8 +2,6 @@ import type { Piece } from '../../../src/core';
 import type { Entry } from '../entry';
 import { h } from './dom';
 
-/** Pieces that were filmed beforehand, for machines whose graphics card cannot show them live. */
-const filmed = new Set(['ambiform', 'bokeh', 'carry', 'mochi', 'slitscan', 'stitch']);
 const loads = new Map<string, Promise<string | null>>();
 /** Read whole and played from memory, so any moment can be reached at once. */
 const load = (id: string) => {
@@ -13,7 +11,7 @@ const load = (id: string) => {
   return loads.get(id)!;
 };
 
-/** A film of the piece that obeys the same clock as the piece would. */
+/** A film of the piece, made beforehand for machines whose graphics card cannot show it live. It obeys the same clock as the piece would. */
 export class Reel {
   readonly video = h('video', { muted: true, playsinline: true, 'aria-hidden': 'true', disablepictureinpicture: true });
   readonly el: HTMLElement;
@@ -24,9 +22,9 @@ export class Reel {
     this.el.style.background = entry.ground;
     this.video.muted = true;
     this.video.addEventListener('loadeddata', () => { this.ready = true; this.el.classList.add('on'); this.fit(); }, { once: true });
-    if (filmed.has(entry.id)) void load(entry.id).then((url) => { if (url) this.video.src = url; });
+    if (entry.gpu) void load(entry.id).then((url) => { if (url) this.video.src = url; });
   }
-  static has(entry: Entry) { return filmed.has(entry.id); }
+  static has(entry: Entry) { return !!entry.gpu; }
   get showing() { return this.ready && this.el.isConnected && !this.el.hidden; }
   /** Fill the frame while that costs only a little of the picture; otherwise show all of it on its own ground. */
   fit() {

@@ -5,16 +5,15 @@
    node tools/film.mjs <id> [...]     writes showroom/public/film/<id>.mp4
 */
 import { spawn } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { ROOT, serve, browser } from './lib.mjs';
 
-/** The shape each one has on a wide wall. */
-const sizes = { ambiform: [640, 840], bokeh: [1120, 686], carry: [880, 548], mochi: [760, 770], slitscan: [640, 824], stitch: [960, 514] };
 const FPS = 24;
 await mkdir(`${ROOT}/showroom/public/film`, { recursive: true });
 for (const id of process.argv.slice(2)) {
-  const [w, h] = sizes[id];
+  // The shape it is filmed in is close to the one it has on a wide wall; its showroom entry says which.
+  const [w, h] = JSON.parse(`[${/gpu: \{ film: \[([^\]]+)\]/.exec(await readFile(`${ROOT}/showroom/src/entries/${id}.ts`, 'utf8'))[1]}]`);
   const js = (await build({ stdin: { contents: `import { entry } from './showroom/src/entries/${id}'; window.make = (el, o) => entry.create(el, { ...entry.options, ...o });`, resolveDir: ROOT, loader: 'ts' }, bundle: true, format: 'iife', write: false, target: 'es2022' })).outputFiles[0].text;
   const site = await serve(`${ROOT}/showroom`, { '/': ['text/html', `<!doctype html><meta charset=utf8><html lang="zh-Hant-TW"><link rel=stylesheet href=/fonts/fonts.css><style>body{margin:0}</style><div id=s style="width:${w}px;height:${h}px"></div><script src=/p.js></script>`], '/p.js': ['text/javascript', js] });
   const b = await browser();

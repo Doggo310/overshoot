@@ -161,7 +161,7 @@ export function createWall(category: Category) {
     slow += (Math.min(gap, 500) - slow) * Math.min(1, gap / 800);
     if (slow < 42) { calmFor = now; return; }
     if (now - calmFor < 3500) return;
-    const next = ['ambiform', 'carry', 'stitch', 'mochi', 'slitscan', 'bokeh'].map((id) => prints.find((p) => p.entry.id === id)).find((p) => p && p !== lit && p.seen && p.piece && !p.piece.failed && !p.away && !p.touched);
+    const next = prints.filter((p) => p.entry.gpu && p !== lit && p.seen && p.piece && !p.piece.failed && !p.away && !p.touched).sort((a, b) => b.entry.gpu!.load - a.entry.gpu!.load)[0];
     if (!next) return;
     easing = true;
     void next.rest4good().finally(() => { easing = false; slow = 0; calmFor = performance.now(); });

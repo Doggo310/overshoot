@@ -25,4 +25,5 @@ export const entry: Entry = {
     '數字顏色依字輪明暗自動取黑或白。背景越亮，攝影棚跟著越亮；設為 transparent 時字輪以外都是透明的。',
   ],
   kind: 'video',
+  gpu: { film: [880, 620], load: 8 },
 };
