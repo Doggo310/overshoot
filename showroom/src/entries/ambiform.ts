@@ -10,7 +10,7 @@ export const entry: Entry = {
   options: { font: '590 "OS Tall", "OS Sans TC", sans-serif' },
   presets: [
     { name: 'LESS / MORE', options: {} },
-    { name: 'NO / GO', options: { front: 'NO', side: 'GO', metal: '#f0240a', cut: '#f0240a', ground: '#f0240a', zoom: 1.35, finish: 0.6 } },
+    { name: 'NO / GO', options: { front: 'NO', side: 'GO', metal: '#f0240a', cut: '#f0240a', ground: '#f0240a', zoom: 1, finish: 0.6 } },
     { name: 'GONE / HERE', options: { front: 'GONE', side: 'HERE', font: '800 "OS Wide", "OS Sans TC", sans-serif', metal: '#f1f1ef', cut: '#0a0a0a', key: 0.6, shade: 1.1, height: 2.4, zoom: 0.82 } },
   ],
   ground: '#f1f1ef',

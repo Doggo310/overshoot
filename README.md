@@ -205,8 +205,8 @@ npx vite preview showroom      # 在本機看建置結果
 
 ## 瀏覽器支援與限制
 
-- 自動測試跑在 Linux 的無頭 Chromium，WebGL 由 CPU 模擬。Windows 的繪圖路徑（Direct3D 11 與微軟的著色器編譯器）用 Wine 裡的 Windows 版 Chromium 130 逐格比對過六件。**Safari、Firefox 與實體手機都還沒測過**，實際影格率也還沒在真的顯示卡上量過。
-- 六件作品需要 WebGL2。沒有、編譯失敗或顯示卡中途斷線時，同樣的字會改用 Canvas 2D 在同一個時鐘上繼續動，`piece.failed` 為 `true`，`piece.why` 寫原因；斷線的會自己接回來，也可以呼叫 `piece.retry()`。
+- 自動測試跑在 Linux 的無頭 Chromium，WebGL 由 CPU 模擬。Windows 的繪圖路徑（Direct3D 11 與微軟的著色器編譯器）用 Wine 裡的 Windows 版 Chromium 130 逐格比對過七件用到顯示卡的作品。**Safari、Firefox 與實體手機都還沒測過**，實際影格率也還沒在真的顯示卡上量過。
+- 七件作品需要 WebGL2（只有「伸縮」不用）。沒有、編譯失敗或顯示卡中途斷線時，同樣的字會改用 Canvas 2D 在同一個時鐘上繼續動，`piece.failed` 為 `true`，`piece.why` 寫原因；斷線的會自己接回來，也可以呼叫 `piece.retry()`。
 - `gpuReport()` 會列出瀏覽器、顯示卡型號和每件作品遇過的問題，回報錯誤時貼這一份。
 - 瀏覽器限制同時存在的 WebGL 畫布數量，超過時最舊的會先斷線，再改用 2D 版本。一頁最好不超過八件；看不到的可以先 `destroy()`。
 - 裝置跟不上時會自動降低解析度與取樣數，不改變節奏。`quality: 1` 可以固定最高畫質。

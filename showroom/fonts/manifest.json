@@ -1290,61 +1290,6 @@
    "source": "Geist Mono"
   },
   {
-   "family": "OS B612",
-   "file": "os-b612-400.woff2",
-   "bytes": 28876,
-   "chars": 356,
-   "weight": "400",
-   "style": "normal",
-   "stretch": null,
-   "role": "latin",
-   "source": "B612"
-  },
-  {
-   "family": "OS B612",
-   "file": "os-b612-400-italic.woff2",
-   "bytes": 21184,
-   "chars": 356,
-   "weight": "400",
-   "style": "italic",
-   "stretch": null,
-   "role": "latin",
-   "source": "B612"
-  },
-  {
-   "family": "OS B612",
-   "file": "os-b612-700.woff2",
-   "bytes": 19496,
-   "chars": 356,
-   "weight": "700",
-   "style": "normal",
-   "stretch": null,
-   "role": "latin",
-   "source": "B612"
-  },
-  {
-   "family": "OS B612 Mono",
-   "file": "os-b612-mono-400.woff2",
-   "bytes": 25988,
-   "chars": 356,
-   "weight": "400",
-   "style": "normal",
-   "stretch": null,
-   "role": "latin",
-   "source": "B612 Mono"
-  },
-  {
-   "family": "OS B612 Mono",
-   "file": "os-b612-mono-700.woff2",
-   "bytes": 26084,
-   "chars": 356,
-   "weight": "700",
-   "style": "normal",
-   "stretch": null,
-   "role": "latin",
-   "source": "B612 Mono"
-  },
-  {
    "family": "OS Barlow Cond",
    "file": "os-barlow-cond-500.woff2",
    "bytes": 28912,

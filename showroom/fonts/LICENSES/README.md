@@ -16,8 +16,6 @@ Every file in this folder's parent is a modified version of an open font, under 
 | OS Didone | [Bodoni Moda](https://github.com/google/fonts/tree/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/bodonimoda) | 2.005 | [OFL 1.1](bodonimoda-OFL.txt) | none declared |
 | OS Tall | [Anton](https://github.com/google/fonts/tree/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/anton) | 2.116 | [OFL 1.1](anton-OFL.txt) | none declared |
 | OS Mono | [Geist Mono](https://github.com/google/fonts/tree/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/geistmono) | 1.701 | [OFL 1.1](geistmono-OFL.txt) | none declared |
-| OS B612 | [B612](https://github.com/google/fonts/tree/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/b612) | 1.008 | [OFL 1.1](b612-OFL.txt) | none declared |
-| OS B612 Mono | [B612 Mono](https://github.com/google/fonts/tree/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/b612mono) | 1.008 | [OFL 1.1](b612mono-OFL.txt) | none declared |
 | OS Barlow Cond | [Barlow Condensed](https://github.com/google/fonts/tree/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/barlowcondensed) | 1.408 | [OFL 1.1](barlowcondensed-OFL.txt) | none declared |
 | OS Archivo | [Archivo](https://github.com/google/fonts/tree/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/archivo) | 2.001 | [OFL 1.1](archivo-OFL.txt) | none declared |
 
