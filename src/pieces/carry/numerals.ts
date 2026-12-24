@@ -1,7 +1,11 @@
-import { fontAt, graphemes, isCjk } from '../../core';
+import { fontAt, isCjk } from '../../core';
 
 /** Ten digits down a strip, as a summed-area table: table[y][x] = ink above and left of it. */
-export interface NumeralTable { data: Float32Array; width: number; height: number; mean: number }
+export interface NumeralTable {
+  data: Float32Array; width: number; height: number; mean: number;
+  /** Font size and half the height of a digit, in drum radii: small type on the still discs follows it. */
+  size: number; half: number;
+}
 
 const canvas2d = (w: number, h: number) => {
   const c = document.createElement('canvas');
@@ -10,10 +14,15 @@ const canvas2d = (w: number, h: number) => {
   return c.getContext('2d', { willReadFrequently: true })!;
 };
 
-/** Print 0–9 for a drum of a given width (in drum radii). All digits share one size and one baseline. */
-export function printNumerals(font: string, drumWidth: number): NumeralTable {
-  const W = 288;
-  const cell = Math.round(((2 * Math.PI) / 10 / drumWidth) * W);
+/**
+ * Engrave 0–9 for a drum of a given width (in drum radii). All digits share one size and one baseline.
+ * On an upright axle the digits lie on their side in the strip, so that they stand up in the picture.
+ */
+export function printNumerals(font: string, drumWidth: number, upright: boolean): NumeralTable {
+  const turn = (2 * Math.PI) / 10;
+  // As fine as fits a 4096 px texture, which every WebGL2 device has.
+  const W = Math.min(400, Math.floor((4080 / 10 / turn) * drumWidth));
+  const cell = Math.round((turn / drumWidth) * W);
   const H = cell * 10;
   const ctx = canvas2d(W, H);
   const probe = 200;
@@ -22,13 +31,14 @@ export function printNumerals(font: string, drumWidth: number): NumeralTable {
   const rise = Math.max(...boxes.map((m) => m.actualBoundingBoxAscent));
   const drop = Math.max(...boxes.map((m) => m.actualBoundingBoxDescent));
   const wide = Math.max(1, ...boxes.map((m) => m.actualBoundingBoxRight + m.actualBoundingBoxLeft));
-  const px = probe * Math.min((cell * 0.8) / Math.max(1, rise + drop), (W * 0.8) / wide);
-  ctx.font = fontAt(font, px);
+  const [across, down] = upright ? [cell * 0.8, W * 0.86] : [W * 0.86, cell * 0.87];
+  const k = Math.min(down / Math.max(1, rise + drop), across / wide);
+  ctx.font = fontAt(font, probe * k);
   ctx.fillStyle = '#fff';
   boxes.forEach((m, d) => {
-    const k = px / probe;
-    const x = W / 2 - ((m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2) * k;
-    ctx.fillText(String(d), x, cell * (d + 0.5) + ((rise - drop) / 2) * k);
+    ctx.setTransform(1, 0, 0, 1, W / 2, cell * (d + 0.5));
+    if (upright) ctx.rotate(-Math.PI / 2);
+    ctx.fillText(String(d), -((m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2) * k, ((rise - drop) / 2) * k);
   });
   const ink = ctx.getImageData(0, 0, W, H).data;
   let sum = 0;
@@ -46,64 +56,43 @@ export function printNumerals(font: string, drumWidth: number): NumeralTable {
       data[(y + 1) * w + x + 1] = above[x + 1];
     }
   }
-  return { data, width: W, height: H, mean };
+  const unit = drumWidth / W;
+  return { data, width: W, height: H, mean, size: probe * k * unit, half: ((rise + drop) / 2) * k * unit };
 }
 
-export interface Plate { x: number; y: number; w: number; h: number; text: string; stacked: boolean }
-
-/** Short Chinese units are set upright, one character over the other, as on a real instrument. */
-export const setsUpright = (s: string) => { const g = graphemes(s); return g.length > 1 && g.length <= 4 && g.every(isCjk); };
-
-/** Width / height of a unit when set on one line. */
-export function plateAspect(s: string, font: string): number {
+/** Ink width of a string in font sizes. */
+export function inkWidth(s: string, font: string): number {
   const ctx = canvas2d(1, 1);
   ctx.font = fontAt(font, 100);
-  return ctx.measureText(s).width / 100;
+  const m = ctx.measureText(s);
+  return Math.max(0.05, (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) / 100);
 }
 
-/** Everything printed on the front plate: red = plate lettering, green = painted separators. */
-export function printFace(o: {
-  body: readonly number[];
-  plates: readonly Plate[];
-  marks: readonly { x: number; y: number; comma: boolean }[];
-  font: string;
-}): HTMLCanvasElement {
-  const [cx, cy, hx, hy] = o.body;
-  const k = Math.min(2048 / (hx * 2), 1024 / (hy * 2), 420);
-  const ctx = canvas2d(Math.ceil(hx * 2 * k), Math.ceil(hy * 2 * k));
+/** Something engraved on a disc that never turns. x along the axle, y round it (up is positive), in drum radii. */
+export interface Engraving { text: string; x: number; y: number; size: number; /** The y given is a baseline; otherwise the ink is centred on it. */ baseline: boolean }
+
+/** All of them on one sheet: `x0` and `span` along the axle, `half` the height to either side of the reading line. */
+export interface Sheet { canvas: HTMLCanvasElement; x0: number; span: number; half: number }
+export function engrave(list: readonly Engraving[], font: string, x0: number, x1: number, upright: boolean): Sheet {
+  const half = 0.7;
+  const span = Math.max(0.1, x1 - x0);
+  const k = Math.min(3072 / span, 640);
+  const ctx = canvas2d(Math.ceil(span * k), Math.ceil(half * 2 * k));
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  ctx.setTransform(k, 0, 0, k, (hx - cx) * k, (hy + cy) * k); // y down from here on
-  ctx.fillStyle = '#f00';
-  for (const p of o.plates) {
-    const rows = p.stacked ? graphemes(p.text) : [p.text];
+  ctx.fillStyle = '#fff';
+  for (const e of list) {
     // Canvas fonts below 10 px are unreliable: measure and draw at 100, scale the context instead.
-    ctx.font = fontAt(o.font, 100);
-    const boxes = rows.map((r) => ctx.measureText(r));
-    const w = Math.max(1, ...boxes.map((m) => m.actualBoundingBoxLeft + m.actualBoundingBoxRight));
-    const h = Math.max(1, ...boxes.map((m) => m.actualBoundingBoxAscent + m.actualBoundingBoxDescent));
-    const lead = 116;
-    const size = Math.min((p.w * 0.68) / w, (p.h * 0.7) / (h + (rows.length - 1) * lead));
-    rows.forEach((r, i) => {
-      const m = boxes[i];
-      ctx.save();
-      ctx.translate(p.x, -p.y + (i - (rows.length - 1) / 2) * lead * size);
-      ctx.scale(size, size);
-      ctx.fillText(r, -(m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
-      ctx.restore();
-    });
+    ctx.font = fontAt(font, 100);
+    const m = ctx.measureText(e.text);
+    const s = (e.size * k) / 100;
+    ctx.setTransform(1, 0, 0, 1, (e.x - x0) * k, (half - e.y) * k);
+    if (upright) ctx.rotate(-Math.PI / 2);
+    ctx.scale(s, s);
+    ctx.fillText(e.text, -(m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, e.baseline ? 0 : (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
   }
-  ctx.fillStyle = '#0f0';
-  for (const m of o.marks) {
-    const r = 0.052;
-    ctx.beginPath();
-    ctx.arc(m.x, -m.y, r, 0, Math.PI * 2);
-    if (m.comma) {
-      ctx.moveTo(m.x + r, -m.y);
-      ctx.bezierCurveTo(m.x + r, -m.y + 0.08, m.x + r * 0.4, -m.y + 0.13, m.x - r * 0.75, -m.y + 0.17);
-      ctx.bezierCurveTo(m.x - r * 0.1, -m.y + 0.11, m.x, -m.y + 0.08, m.x, -m.y + r * 0.9);
-    }
-    ctx.fill();
-  }
-  return ctx.canvas;
+  return { canvas: ctx.canvas, x0, span, half };
 }
+
+/** Currency signs, plus and the like stand in front of a number; words and units come after it. */
+export const leads = (s: string) => /^[\p{Sc}+\-−±~≈#№<>≤≥]/u.test(s) && !isCjk(s[0]);

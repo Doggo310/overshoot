@@ -1,31 +1,34 @@
 import {
-  Sim, at, clamp, color, define, font, num, text,
+  Sim, at, clamp, color, define, font, num, pick, text,
   type CommonOptions, type Host, type Renderer, type Values,
 } from '../../core';
+import { StretchQuill, drawStretch, stretchDrawn, stretchThin } from './face';
 import { STRETCH_BIG, StretchPen, readStretchGlyph, type StretchGlyph } from './glyph';
 import { STRETCH_LAGS, planStretch, scoreStretch, type StretchPlan, type StretchState } from './plan';
 
 /**
- * Stretch: a type poster whose seams move on the beat while every stroke keeps its weight.
+ * Stretch: letters that make room for each other. Whoever pushes gets the colour and nearly all of the space;
+ * the others are squeezed to slivers, and stay letters.
  *
- * outline.ts reads a character of any font as points and curves, glyph.ts re-proportions it, plan.ts
- * writes the choreography. Here the plan is fitted to the stage: every character has its own range of
- * proportions, and no hit ever asks for more.
+ * face.ts is a typeface without fixed proportions: A to Z and the figures, drawn for whatever box they get.
+ * Everything else (Chinese, small print, a font of your own) is read from a font: outline.ts takes a character
+ * apart into points and curves, glyph.ts re-proportions it. plan.ts writes the choreography.
  */
 const params = {
-  text: text('開門\n見山', '文字', { max: 30, multiline: true, hint: '每行一列；●、■ 會變成填滿格子的色塊' }),
-  font: font('700 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
-  perRow: num(0, '每列字數', { min: 0, max: 8, step: 1, unit: '字', hint: '0 = 依換行，只有一行時自動排成方塊' }),
-  lock: num(1, '筆畫鎖定', { min: 0, max: 1, hint: '1 = 只拉開筆畫之間的空間，0 = 一般的縮放變形' }),
-  weight: num(1.15, '筆畫粗細', { min: 0.4, max: 2.2, step: 0.05, unit: '×', hint: '整張海報同一個粗細，太擠時會自動變細' }),
-  contrast: num(0.75, '長短差', { min: 0, max: 1, hint: '主角的格子比鄰居大多少，0 = 平均分配' }),
-  gap: num(0.8, '字距', { min: 0, max: 2.5, step: 0.05, unit: '×', hint: '以筆畫粗細為單位，上下左右相同' }),
-  bpm: num(112, '節拍', { min: 60, max: 180, step: 1, unit: 'BPM', hint: '每一次推擠都落在拍點上' }),
-  swing: num(0, '搖擺', { min: 0, max: 1, hint: '半拍往後拖多少' }),
+  text: text('MAKE\nROOM', '文字', { max: 30, multiline: true, hint: '每行一列；●、■ 會變成填滿格子的色塊' }),
+  face: pick('drawn', '拉丁字形', { drawn: '內建伸縮字', font: '指定字體' }, { hint: '內建的 A–Z 與數字會依格子重畫，小寫排成大寫' }),
+  font: font('800 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif', '字體', { hint: '用在中文與內建字形沒有的字' }),
+  perRow: num(0, '每列字數', { min: 0, max: 10, step: 1, unit: '字', hint: '0 = 依換行，只有一行時自動排成方塊' }),
+  weight: num(1, '筆畫粗細', { min: 0.3, max: 2, step: 0.05, unit: '×', hint: '格子太擠時會自動變細' }),
+  lock: num(0.3, '筆畫鎖定', { min: 0, max: 1, hint: '1 = 整張海報同一個粗細，0 = 筆畫跟著字的大小走' }),
+  square: num(0.3, '方圓', { min: 0, max: 1, hint: '內建字形的轉角：0 = 圓，1 = 方' }),
+  contrast: num(0.85, '長短差', { min: 0, max: 1, hint: '推的那一格佔多少，0 = 平均分配' }),
+  gap: num(0.14, '縫隙', { min: 0, max: 1.5, step: 0.02, unit: '×', hint: '以筆畫粗細為單位，字與字、字與邊都相同' }),
+  bpm: num(132, '節拍', { min: 60, max: 180, step: 1, unit: 'BPM', hint: '每一次推擠都落在拍點上' }),
   bounce: num(0.4, '彈性', { min: 0, max: 1, hint: '接縫到位時衝過頭多少，拖曳放開時也一樣' }),
-  paper: color('#bfe6d3', '底色', { clear: true }),
-  ink: color('#2b0f2c', '文字顏色'),
-  hot: color('#ff4a2e', '色塊顏色', { clear: true }),
+  paper: color('#f4f4f2', '底色', { clear: true }),
+  ink: color('#0a0a0a', '文字顏色', { hint: '翻底時與底色互換' }),
+  hot: color('#f0240a', '推擠色', { clear: true, hint: '只給正在推的那一格' }),
 };
 type Options = Values<typeof params> & CommonOptions;
 
@@ -33,6 +36,7 @@ const planFor = (o: Options) => planStretch({ text: o.text, perRow: o.perRow, co
 
 const STEP = 1 / 240;
 const TRACED = 300; // glyphs are measured at this font size
+const STEM = 64; // stroke of the drawn letters, on the same scale
 
 /** Glyphs already read, by font. Shared by every poster on the page. */
 const stretchCase = new Map<string, Map<string, StretchGlyph | null>>();
@@ -42,6 +46,17 @@ const stretchGlyphOf = (spec: string, ch: string) => {
   if (known.size > 400) known.clear();
   if (!known.has(ch)) known.set(ch, readStretchGlyph(ch, spec));
   return known.get(ch)!;
+};
+
+/** Black or white, whichever is further from the colour under it. */
+const stretchOver = (ctx: CanvasRenderingContext2D, under: string, a: string, b: string) => {
+  const light = (c: string) => {
+    ctx.fillStyle = c;
+    const hex = /^#(..)(..)(..)/.exec(ctx.fillStyle as string);
+    return hex ? [0.2126, 0.7152, 0.0722].reduce((s, k, i) => s + k * (parseInt(hex[i + 1], 16) / 255) ** 2.2, 0.05) : 1.05;
+  };
+  const u = light(under), ratio = (c: string) => { const l = light(c); return Math.max(l, u) / Math.min(l, u); };
+  return ratio(a) >= ratio(b) ? a : b;
 };
 
 /** Seam positions with both walls, 0..1: a row of n cells has n + 1 of them, one row after another. */
@@ -64,14 +79,18 @@ function stretchDivide(want: number[], lo: number[], hi: number[], total: number
 function mount(host: Host<Values<typeof params>>): Renderer {
   const canvas = host.canvas();
   const ctx = canvas.getContext('2d')!;
-  const pen = new StretchPen();
+  const pen = new StretchPen(), quill = new StretchQuill();
   let plan!: StretchPlan;
   let glyphs: (StretchGlyph | null)[] = [];
-  let grids: Grid[] = []; // one per state of the plan, and the drift last
+  let drawn: string[] = []; // the character in face.ts, or nothing
+  let grids: Grid[] = []; // one per state of the plan
+  let further: Grid[] = []; // where each of them creeps to
   let lags: { x: number[]; y: number[] }[] = [];
   let sim: Sim<Pull> | null = null;
   let scale = 1; // px per traced pixel: the same for the whole poster
   let pad = 0; // half the space between two characters
+  let stem = 1; // stroke of the poster, in px
+  let over = '';
 
   const seat = (r: number) => plan.first[r] + r; // where row r starts in the seam list
 
@@ -80,13 +99,17 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const { opts: o, width: W, height: H } = host;
     const { rows, first, cells } = plan;
     const R = rows.length;
-    glyphs = cells.map((ch) => stretchGlyphOf(o.font, ch));
+    drawn = cells.map((ch) => (o.face === 'drawn' && ch ? stretchDrawn(ch) : ''));
+    glyphs = cells.map((ch, i) => (drawn[i] ? null : stretchGlyphOf(o.font, ch)));
     scale = (Math.sqrt((W * H) / Math.max(4, cells.length)) * 0.9 * o.weight) / TRACED;
     const strokes = glyphs.filter((g): g is StretchGlyph => !!g && !g.still).map((g) => g.stroke).sort((a, b) => a - b);
-    pad = (Math.min((strokes[strokes.length >> 1] ?? 30) * scale, Math.min(W, H) * 0.09) * o.gap) / 2;
-    const edge = pad * 0.8; // the margin of the poster, on top of that
+    if (drawn.some(Boolean)) strokes.fill(STEM);
+    stem = (strokes[strokes.length >> 1] ?? STEM) * scale;
+    pad = (Math.min(stem, Math.min(W, H) * 0.09) * o.gap) / 2;
+    const edge = pad; // the poster has the same margin as its gutters
     const limits = (i: number, h: number, calm = false): [number, number] => {
       const g = glyphs[i];
+      if (drawn[i]) { const least = Math.max(W * 0.012, 5) + pad * 2; return [least, stretchThin(drawn[i]) ? stem * 1.6 + pad * 2 : 1e6]; }
       if (!g) return [0, 1e6];
       const free = Math.max(1, h - pad * 2);
       if (g.still) { const w = Math.min(g.width * scale, W * 0.5) + pad * 2; return [w, w]; }
@@ -102,9 +125,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       // How tall may a row be, so that its characters can fill it?
       const rowLimit = rows.map((_, r) => {
         const wants = wantsOf(r);
+        if (wants.every((w, i) => w <= 0 || drawn[first[r] + i])) return [H * 0.03, H * 4];
         const total = (h: number, side: 0 | 1) => wants.reduce((s, w, i) => s + (w > 0 ? limits(first[r] + i, h, calm)[side] : 0), 0);
         const solve = (side: 0 | 1) => { let a = 0, b = H * 4; for (let i = 0; i < 22; i++) { const m = (a + b) / 2; if (total(m, side) < W - edge * 2) a = m; else b = m; } return b; };
-        return [Math.max((H * 0.52) / R, solve(1)), solve(0)];
+        // A row of marks cannot fill the width at any height.
+        return [Math.max((H * 0.52) / R, total(H, 1) < W - edge * 2 ? 0 : solve(1)), solve(0)];
       });
       const high = stretchDivide(bands, rowLimit.map((l) => l[0]), rowLimit.map((l) => l[1]), H - edge * 2);
       const x = new Float64Array(cells.length + R), y = new Float64Array(R + 1);
@@ -120,7 +145,13 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       }
       return { x, y };
     };
-    grids = [...plan.states, plan.drift].map(lay);
+    grids = plan.states.map(lay);
+    // Whoever has the most goes on taking a little more.
+    further = plan.states.map((s) => {
+      const grow = (v: number[], k: number) => v.map((w, i) => (i === k ? w * 1.22 : w));
+      const all = rows.map((_, r) => { const v = s.cols.slice(first[r], first[r] + rows[r].length); return grow(v, v.indexOf(Math.max(...v))); });
+      return lay({ ...s, cols: all.flat(), bands: grow(s.bands, s.bands.indexOf(Math.max(...s.bands))) });
+    });
     // The seams next to the cell on stage go first, the others are pushed by them.
     lags = plan.states.slice(1).map(({ star }) => {
       let row = 0;
@@ -139,14 +170,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const { score } = host;
     const n = lags.length;
     const lag = lags[clamp(Math.round(at(score, 'count', t)), 0, n - 1)];
-    const drift = at(score, 'drift', t);
-    const creep = grids[n + 1], home = grids[n];
+    const creep = at(score, 'creep', t);
     for (const axis of ['x', 'y'] as const) {
       const to = out[axis];
       for (let s = 0; s < to.length; s++) {
         const k = clamp(Math.round(at(score, 'count', t, lag[axis][s])), 0, n - 1), f = at(score, 'push', t, lag[axis][s]);
         const a = grids[k][axis][s], b = grids[k + 1][axis][s];
-        to[s] = a + (b - a) * f + (creep[axis][s] - home[axis][s]) * drift;
+        const a2 = a + (further[k][axis][s] - a) * creep, b2 = b + (further[k + 1][axis][s] - b) * creep;
+        to[s] = a2 + (b2 - a2) * f;
       }
     }
     // Seams arrive one after another. In between, no neighbour is squeezed below what it is about to have.
@@ -155,17 +186,16 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const v = out[axis], end = from + cells;
       const least = (s: number) => 0.85 * Math.min(grids[k][axis][s + 1] - grids[k][axis][s], grids[k + 1][axis][s + 1] - grids[k + 1][axis][s]);
       for (let s = from; s < end - 1; s++) v[s + 1] = Math.max(v[s + 1], (s === from ? 0 : v[s]) + least(s));
-      // A cell that is still shut may be leant on: its neighbour bulges out of the stage before it is hit.
       for (let s = end - 1; s > from; s--) if (least(s) > 0) v[s] = Math.min(v[s], (s === end - 1 ? 1 : v[s + 1]) - least(s));
     };
     plan.rows.forEach((row, r) => floor('x', seat(r), row.length));
     floor('y', 0, plan.rows.length);
   };
-  /** Seams push one another but never cross, and only a shut one leaves the stage. */
+  /** Seams push one another but never cross, and never leave the stage: no letter is cut by its edge. */
   const tidy = (v: Float64Array, from: number, n: number) => {
     v[from] = 0;
     v[from + n] = 1;
-    for (let i = 1; i < n; i++) v[from + i] = clamp(v[from + i], v[from + i - 1], Math.max(1.12, v[from + i - 1]));
+    for (let i = 1; i < n; i++) v[from + i] = clamp(v[from + i], v[from + i - 1], 1);
   };
   const tidyAll = (g: Grid) => {
     plan.rows.forEach((row, r) => tidy(g.x, seat(r), row.length));
@@ -226,15 +256,23 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
   const now: Grid = { x: new Float64Array(0), y: new Float64Array(0) };
 
-  /** One character in its cell (x, y, w, h). Cells at the outer edge that are still opening push theirs in from outside. */
-  const letter = (i: number, x: number, y: number, w: number, h: number, sides: { l: boolean; t: boolean; r: boolean; b: boolean; col: boolean; row: boolean }) => {
-    const g = glyphs[i];
-    if (!g) return;
-    const edge = pad * 0.8, o = host.opts;
+  /** One character in its cell (x, y, w, h). `swap`: the cell is opening or closing, and may be thinner than its character likes. */
+  const letter = (i: number, x: number, y: number, w: number, h: number, heft: number, swap: boolean) => {
+    const g = glyphs[i], o = host.opts, W = host.width, H = host.height;
+    if (!g && !drawn[i]) return;
+    // Cells at the wall keep the same distance from it as from their neighbours.
+    const wall = (d: number) => pad * clamp(1 - d / (pad * 3 + 1));
     const tight = Math.min(1, w / (pad * 6 + 1), h / (pad * 6 + 1)); // a cell that is hardly open has hardly any margin
-    const bx = x + (pad + (sides.l ? edge : 0)) * tight, by = y + (pad + (sides.t ? edge : 0)) * tight;
-    let cw = x + w - (pad + (sides.r ? edge : 0)) * tight - bx, ch = y + h - (pad + (sides.b ? edge : 0)) * tight - by;
+    const bx = x + (pad + wall(x)) * tight, by = y + (pad + wall(y)) * tight;
+    let cw = x + w - (pad + wall(W - x - w)) * tight - bx, ch = y + h - (pad + wall(H - y - h)) * tight - by;
     if (cw < 0.5 || ch < 0.5) return;
+    if (drawn[i]) {
+      ctx.beginPath();
+      drawStretch(quill, ctx, drawn[i], bx, by, cw, ch, stem / o.weight, o.weight * heft, o.lock, o.square);
+      ctx.fill();
+      return;
+    }
+    if (!g) return;
     if (g.still) {
       const s = Math.min(scale, cw / g.width, ch / g.height), gw = g.width * s, gh = g.height * s;
       const hang = g.picture ? 0 : clamp(g.drop * s, 0, pad), rise = -g.drop * s;
@@ -247,15 +285,18 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       stamp(g, bx, by + (ch - g.height * s) / 2, cw, g.height * s, s, g.plain ? 0 : o.lock);
       return;
     }
-    let ox = 0, oy = 0;
+    let ox = 0, oy = 0, fx = 1, fy = 1;
     const leastW = g.ratio[0] * ch, leastH = cw / g.ratio[1];
-    if (cw < leastW) { if (sides.col) cw = leastW; else { const k = Math.min(ch, cw / g.ratio[0]); oy = (ch - k) / 2; ch = k; } }
-    else if (ch < leastH) { if (sides.row) ch = leastH; else { const k = Math.min(cw, ch * g.ratio[1]); ox = (cw - k) / 2; cw = k; } }
+    if (cw < leastW) { if (swap) { fx = cw / leastW; cw = leastW; } else { const k = Math.min(ch, cw / g.ratio[0]); oy = (ch - k) / 2; ch = k; } }
+    else if (ch < leastH) { if (swap) { fy = ch / leastH; ch = leastH; } else { const k = Math.min(cw, ch * g.ratio[1]); ox = (cw - k) / 2; cw = k; } }
     // Strokes keep one weight all over the poster, as long as the letter is neither tiny nor huge.
     const size = Math.min(cw / g.width, ch / g.height);
-    const s = clamp(scale, size / STRETCH_BIG, size / g.small);
+    const s = clamp(scale * heft, size / STRETCH_BIG, size / g.small);
     if (g.narrow && cw > g.width * s) { ox = (cw - g.width * s) / 2; cw = g.width * s; }
+    const pressed = fx < 1 || fy < 1;
+    if (pressed) { ctx.save(); ctx.translate(bx, by); ctx.scale(fx, fy); ctx.translate(-bx, -by); }
     stamp(g, bx + ox, by + oy, cw, ch, s, g.narrow && g.plain ? 0 : o.lock);
+    if (pressed) ctx.restore();
   };
   const stamp = (g: StretchGlyph, x: number, y: number, w: number, h: number, s: number, lock: number) => {
     if (g.picture) { ctx.drawImage(g.picture, x, y, w, h); return; }
@@ -265,16 +306,16 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   };
 
   let stale = true;
-  const sides = { l: false, t: false, r: false, b: false, col: false, row: false };
   return {
     layout(changed) {
       const o = host.opts;
       const any = (...keys: string[]) => changed.has('*') || keys.some((k) => changed.has(k));
       host.needFont(o.font, o.text);
+      over = o.hot === 'transparent' ? o.ink : stretchOver(ctx, o.hot, o.ink, o.paper === 'transparent' ? '#ffffff' : o.paper);
       if (changed.has('font')) stretchCase.delete(o.font); // it may have been read from a stand-in
       if (any('text', 'perRow', 'contrast', 'seed')) plan = planFor(o);
       // Reading the glyphs waits for the first frame, which waits for the font.
-      if (any('font', 'text', 'perRow', 'contrast', 'seed', 'weight', 'gap', 'size')) stale = true;
+      if (any('font', 'face', 'text', 'perRow', 'contrast', 'seed', 'weight', 'gap', 'size')) stale = true;
       sim = null;
       return plan.cells.length;
     },
@@ -294,37 +335,23 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
       ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
       ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = o.paper;
+      const flip = at(score, 'flip', t) > 0.5 && o.paper !== 'transparent' && o.ink !== 'transparent';
+      ctx.fillStyle = flip ? o.ink : o.paper;
       ctx.fillRect(0, 0, W, H);
 
-      const wide = Math.max(0.001, at(score, 'wide', t)), tall = Math.max(0, at(score, 'tall', t));
-      // The line everything comes from and goes back to. Shorter means thicker: it is one lump of ink.
-      const hair = Math.max(1.5, H * 0.005);
-      const line = Math.min(hair / wide, W * wide) * (1 - clamp(tall * 14));
-      ctx.fillStyle = o.ink;
-      if (line > 0) ctx.fillRect((W - W * wide) / 2, (H - line) / 2, W * wide, line);
-      if (H * tall < 0.5) return;
-      // The poster is drawn open, and pressed flat as a whole.
-      ctx.translate(W / 2, H / 2);
-      ctx.scale(wide, tall);
-      ctx.translate(-W / 2, -H / 2);
-
-      const star = plan.states[clamp(Math.round(at(score, 'field', t)), 0, plan.states.length - 1)].star;
-      const before = plan.states[clamp(Math.round(at(score, 'count', t)), 0, plan.states.length - 1)];
-      for (const pass of [0, 1]) for (let r = 0; r < rows.length; r++) {
+      const last = plan.states.length - 1;
+      const pushing = Math.round(at(score, 'field', t)), star = pushing < 0 ? -1 : plan.states[Math.min(pushing, last)].star;
+      const k0 = clamp(Math.round(at(score, 'count', t)), 0, last - 1), from = plan.states[k0], to = plan.states[k0 + 1];
+      const heft = Math.max(0.05, at(score, 'heft', t));
+      for (let r = 0; r < rows.length; r++) {
         const top = now.y[r] * H, high = now.y[r + 1] * H - top;
         if (high < 0.4) continue;
         for (let i = 0; i < rows[r].length; i++) {
           const k = first[r] + i, left = now.x[k + r] * W, broad = now.x[k + r + 1] * W - left;
           if (broad < 0.4) continue;
-          if (!pass) { if (k === star) { ctx.fillStyle = o.hot; ctx.fillRect(left, top, broad, high); ctx.fillStyle = o.ink; } continue; }
-          sides.l = i === 0; sides.t = r === 0; sides.r = now.x[k + r + 1] > 0.9999; sides.b = now.y[r + 1] > 0.9999;
-          sides.col = !before.cols[k] && i > 0; sides.row = !before.bands[r];
-          // A character on its way in is wider than its cell so far: the seams are the edges of the door.
-          const door = sides.col || sides.row;
-          if (door) { ctx.save(); ctx.beginPath(); ctx.rect(left, top, broad, high); ctx.clip(); }
-          letter(k, left, top, broad, high, sides);
-          if (door) ctx.restore();
+          if (k === star) { ctx.fillStyle = o.hot; ctx.fillRect(left, top, broad, high); }
+          ctx.fillStyle = flip ? o.paper : k === star ? over : o.ink;
+          letter(k, left, top, broad, high, heft, !from.cols[k] || !to.cols[k] || !from.bands[r] || !to.bands[r]);
         }
       }
     },
@@ -334,7 +361,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 export const stretch = define({
   id: 'stretch',
   params,
-  score: (o) => scoreStretch(planFor(o), o.bpm, o.swing, o.bounce),
+  score: (o) => scoreStretch(planFor(o), o.bpm, o.bounce),
   mount,
   poster: 1,
   ratio: 0.625,
