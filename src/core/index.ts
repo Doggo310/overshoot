@@ -5,6 +5,7 @@ export * from './params';
 export * from './input';
 export * from './sim';
 export * from './font';
+export * from './media';
 export * from './piece';
 export * from './glyph';
 export * from './sdf';

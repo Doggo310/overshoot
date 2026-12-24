@@ -172,6 +172,13 @@
 .type-in[hidden] { display: none; }
 .type-in:focus { outline: none; }
 
+.media { padding-top: 12px; padding-bottom: 12px; }
+.media .drop { margin-left: auto; position: relative; padding: 0; line-height: 0; overflow: hidden; }
+.media .shot { display: block; }
+.media .shot canvas { display: block; height: 132px; width: auto; }
+.media .drop > span:last-child { position: absolute; left: 0; bottom: 0; min-height: 28px; padding: 0 10px; line-height: 28px; font-size: 13px; background: var(--ink); color: var(--ground); }
+.media .drop:is(:hover, .over) > span:last-child { background: var(--now); color: #0a0a0a; }
+
 .text input, .text textarea { flex: 1; width: 0; padding: 11px 0; border: 0; border-radius: 0; background: none; font-size: 16px; line-height: 24px; text-align: right; resize: none; user-select: text; touch-action: auto; }
 .text ::placeholder { color: var(--ink-3); opacity: 1; }
 .text textarea { display: block; overflow: hidden; }
@@ -345,3 +352,6 @@
   .health { height: 44px; margin: 0; padding: 0 16px 0 14px; }
   .health.alert { order: -1; padding: 0 6px 0 16px; }
 }
+
+/* one category gives way to the next */
+.sweep { position: fixed; inset: 0; z-index: 40; background: var(--now); transform: translateX(-101%); }

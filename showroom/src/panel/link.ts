@@ -11,8 +11,10 @@ export interface Work { options: Options; edit?: ScoreEdit }
 export function write(entry: Entry, work: Work): string {
   const { origin, pathname, search } = location;
   const home = `${origin}${pathname}${search}#${entry.id}`;
-  if (!Object.keys(work.options).length && !work.edit) return home;
-  const bytes = new TextEncoder().encode(JSON.stringify([work.options, work.edit ?? 0]));
+  // A file picked here stays here.
+  const options = Object.fromEntries(Object.entries(work.options).filter(([, v]) => !String(v).startsWith('blob:')));
+  if (!Object.keys(options).length && !work.edit) return home;
+  const bytes = new TextEncoder().encode(JSON.stringify([options, work.edit ?? 0]));
   let s = '';
   for (const b of bytes) s += String.fromCharCode(b);
   return `${home}~${btoa(s).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`;
@@ -37,6 +39,7 @@ export function read(entry: Entry, code: string): Work | null {
     const options: Options = {};
     for (const [k, v] of Object.entries(o ?? {})) {
       if (!Object.hasOwn(known, k)) continue;
+      if (def.params[k]?.kind === 'media' && !/^scene:[a-z-]{1,24}$/.test(String(v))) continue; // nobody's link may load a stranger's address
       const d = known[k];
       if (Array.isArray(d) ? Array.isArray(v) && v.length < 24 && v.every((x) => typeof x === 'string' && x.length < 40)
         : typeof d === 'number' ? finite(v, -1e9, 1e9) : typeof v === typeof d && String(v).length < 600) options[k] = v;

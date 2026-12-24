@@ -1,13 +1,13 @@
 import './base.css';
 import './shell.css';
-import { categories } from './registry';
+import { categories, type Category } from './registry';
 import { h } from './lib/dom';
 import { read } from './panel/link';
 import { createHealth } from './panel/health';
 import { createPage, type Page } from './panel/page';
 import { fly, hold, rectOf, settled, type Flight } from './wall/flight';
 import { freeze, type Print } from './wall/print';
-import { createWall } from './wall/wall';
+import { createWall, type WallView } from './wall/wall';
 import { createWordmark } from './wall/wordmark';
 
 const sheet = h('link', { rel: 'stylesheet', href: './fonts/fonts.css' });
@@ -15,13 +15,20 @@ document.head.append(sheet);
 history.scrollRestoration = 'manual';
 
 /* ---- the wall and its one line of header ---- */
-const wall = createWall(categories.find((c) => c.entries.length) ?? categories[0]);
+const ready = categories.filter((c) => c.entries.length);
+const walls = new Map<Category, WallView>();
+/** The category an address belongs to: its own, that of the piece it names, or none. */
+const homeOf = (name: string) => ready.find((c) => c.slug === name || c.entries.some((e) => e.id === name));
+let category = homeOf(location.hash.slice(1).split('~')[0]) ?? ready[0];
+const wallOf = (c: Category) => { if (!walls.has(c)) walls.set(c, createWall(c)); return walls.get(c)!; };
+let wall = wallOf(category);
 const wordmark = createWordmark(() => { if (!open) scrollTo({ top: 0, behavior: 'smooth' }); });
 const news = h('div.unseen', { role: 'status' });
 const names = categories.map((c) => {
-  const ready = c.entries.length > 0;
-  const el = h('button', { type: 'button', class: ready ? 'here' : undefined, 'aria-current': ready ? 'true' : undefined, 'aria-disabled': ready ? undefined : 'true' }, h('span', null, c.name), ready ? h('sup', { 'aria-hidden': 'true' }, String(c.entries.length)) : null);
-  if (!ready) {
+  const full = c.entries.length > 0;
+  const el = h('button', { type: 'button', 'aria-disabled': full ? undefined : 'true' }, h('span', null, c.name), full ? h('sup', { 'aria-hidden': 'true' }, String(c.entries.length)) : null);
+  if (full) el.addEventListener('click', () => { if (c !== category) location.hash = c.slug; else scrollTo({ top: 0, behavior: 'smooth' }); });
+  else {
     // Quiet until asked: the name answers in its own place, then goes back.
     let back = 0;
     el.addEventListener('click', () => {
@@ -34,12 +41,48 @@ const names = categories.map((c) => {
   }
   return el;
 });
-const health = createHealth(wall.prints);
+const point = () => names.forEach((el, i) => {
+  const on = categories[i] === category;
+  el.classList.toggle('here', on);
+  if (on) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+});
+point();
+const health = createHealth(() => wall.prints);
 addEventListener('os-health', () => health.show());
 const header = h('header.top', null, wordmark.el, h('div.index', null, h('nav', { 'aria-label': '分類' }, names), health.button), news);
 const lobby = h('div.lobby', null, header, wall.el, wall.dock);
 document.body.append(lobby, health.dialog);
 wall.hang();
+
+/** A red sheet crosses the window; behind it one category leaves and the next one hangs. */
+let sweeping: Animation | null = null;
+async function visit(next: Category, quick = false) {
+  if (next === category) return;
+  const old = wall;
+  category = next;
+  point();
+  const change = () => {
+    wall = wallOf(category);
+    if (wall === old) return;
+    old.el.replaceWith(wall.el);
+    old.dock.replaceWith(wall.dock);
+    void old.clear();
+    wall.wake();
+  };
+  if (quick || calm()) { change(); return; }
+  sweeping?.finish();
+  const sheet = h('div.sweep', { 'aria-hidden': 'true' });
+  document.body.append(sheet);
+  lobby.inert = true;
+  sweeping = sheet.animate([{ transform: 'translateX(-101%)' }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.7,0,.2,1)', fill: 'forwards' });
+  await sweeping.finished.catch(() => {});
+  scrollTo(0, 0);
+  change();
+  lobby.inert = false;
+  await new Promise((r) => setTimeout(r, 90));
+  await sheet.animate([{ transform: 'none' }, { transform: 'translateX(101%)' }], { duration: 520, easing: 'cubic-bezier(.6,0,.1,1)', fill: 'forwards' }).finished.catch(() => {});
+  sheet.remove();
+}
 
 /* ---- one piece on the bench ---- */
 let open: { print: Print; page: Page } | null = null;
@@ -176,6 +219,8 @@ async function swap(next: Print) {
 }
 
 function route() {
+  const home = place()[0] ? homeOf(place()[0]) : ready[0];
+  if (home && home !== category && !open) void visit(home, home.slug !== place()[0]);
   const next = here();
   if (open && next === open.print) return receive(next);
   if (next) receive(next);
@@ -186,7 +231,7 @@ function route() {
 addEventListener('hashchange', route);
 
 function leave() {
-  if (fromWall) { fromWall = false; history.back(); } else location.hash = '';
+  if (fromWall) { fromWall = false; history.back(); } else location.hash = category === ready[0] ? '' : category.slug;
 }
 function step(dir: 1 | -1) {
   if (!open) return;
@@ -195,7 +240,7 @@ function step(dir: 1 | -1) {
   // Browsing on the bench is one visit: back still means the wall.
   location.replace(`#${next.entry.id}`);
 }
-wall.el.addEventListener('click', (e) => { if ((e.target as Element).closest('.open')) fromWall = true; });
+lobby.addEventListener('click', (e) => { if ((e.target as Element).closest('.print .open')) fromWall = true; });
 
 /* ---- keys ---- */
 addEventListener('keydown', () => { byKeys = true; }, true);

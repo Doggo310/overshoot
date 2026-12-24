@@ -5,6 +5,7 @@ import { fontAt } from './font';
 import { graphemes } from './glyph';
 import { backends, gpuNote } from './gpu';
 import { understudy } from './understudy';
+import type { Media, MediaKit, Plate } from './media';
 
 /** What a renderer is told about the frame it has to draw. */
 export interface Frame {
@@ -35,6 +36,8 @@ export interface Host<O> {
   canvas(): HTMLCanvasElement;
   /** Make sure a font is there for this text; layout() runs again when it arrives. */
   needFont(font: string, text: string): void;
+  /** The picture in a `media` option, cropped to the stage. For pieces defined with `media: mediaKit`. */
+  plate(key: string): Plate;
   /** Ask for a redraw while paused. */
   invalidate(): void;
 }
@@ -68,6 +71,8 @@ export interface Definition<P extends Params> {
   settle?: number;
   /** The built-in demo pass, played when nobody touches the piece. */
   demo?: (o: Values<P> & CommonOptions, score: Score) => Touch[];
+  /** For pieces with `media` options called `from` and `to`: pass `mediaKit`. */
+  media?: MediaKit;
   /** What a screen reader hears. */
   say(o: Values<P> & CommonOptions): string;
 }
@@ -258,9 +263,17 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
         if (have) return;
         fonts.push(document.fonts.load(css, sample).then(() => { if (!dead) { mark('font'); } }, () => {}));
       },
+      plate(key) {
+        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, width, height, sharp());
+        if (p.wait) fonts.push(p.wait);
+        return p;
+      },
       invalidate: () => wake(),
     };
     const fonts: Promise<unknown>[] = [];
+    const plates = def.media?.(() => { if (!dead) mark('media'); });
+    /** Pictures are made once, for the full resolution, whatever the quality of the moment. */
+    const sharp = () => Math.min(baseDpr(), 2400 / Math.max(width, height, 1));
     const wanted = new Set<string>();
     // A stylesheet may bring the font after the piece exists.
     const lateFont = (e: Event) => {
@@ -370,7 +383,8 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
     function paint(t: number, must = false) {
       relayout(must || !!fixed);
       if (failed) {
-        extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
+        if (plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
+        else extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
         return;
       }
       if (!renderer || (pending.size && busy())) return;
@@ -647,7 +661,8 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
     listen('click', () => { if (opts.trigger === 'click' || (opts.trigger === 'hover' && matchMedia('(hover: none)').matches)) replay(); });
 
     /* ---- the outside world ---- */
-    const poster = () => (score ? score.hold : 0) * (def.poster ?? 1);
+    // A transition waits on its first picture; for someone who wants no motion it has already happened.
+    const poster = () => (score ? score.hold : 0) * (def.media ? Number(opts.trigger === 'visible') : def.poster ?? 1);
     const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
       if (begun || !visible || !roomy()) return;

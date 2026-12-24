@@ -1,3 +1,5 @@
+import type { Media } from './media';
+
 /**
  * Parameters describe themselves: one declaration gives the default value, the TypeScript type,
  * the documentation, and enough range information to build a control panel from.
@@ -39,7 +41,11 @@ export interface PickParam<T extends string = string> extends ParamBase<T> {
 export interface FontParam extends ParamBase<string> {
   readonly kind: 'font';
 }
-export type Param = NumParam | TextParam | ColorParam | ColorsParam | FlagParam | PickParam<any> | FontParam;
+/** A picture or a film the piece shows. */
+export interface MediaParam extends ParamBase<Media> {
+  readonly kind: 'media';
+}
+export type Param = MediaParam | NumParam | TextParam | ColorParam | ColorsParam | FlagParam | PickParam<any> | FontParam;
 export type Params = Record<string, Param>;
 export type Values<P extends Params> = { [K in keyof P]: P[K]['default'] };
 
@@ -54,6 +60,8 @@ export const flag = (value: boolean, label: string, s: Extra = {}): FlagParam =>
 export const pick = <T extends string>(value: NoInfer<T>, label: string, of: Record<T, string>, s: Extra = {}): PickParam<T> => ({ kind: 'pick', default: value, label, of, ...s });
 /** A CSS font shorthand without the size, e.g. '900 "Noto Sans TC", sans-serif'. */
 export const font = (value: string, label = '字體', s: Extra = {}): FontParam => ({ kind: 'font', default: value, label, ...s });
+/** An address, an element that is already loaded, or nothing: then a plain card stands in. */
+export const media = (value: Media, label: string, s: Extra = {}): MediaParam => ({ kind: 'media', default: value, label, ...s });
 
 /** Options every piece understands. */
 export const commonParams = {

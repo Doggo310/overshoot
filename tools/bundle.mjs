@@ -358,7 +358,7 @@ function range(p) {
   if (p.kind === 'flag') return 'true | false';
   if (p.kind === 'text') return p.max ? `文字，最多 ${p.max} 字` : '文字';
   if (p.kind === 'color') return p.clear ? "顏色或 'transparent'" : '顏色';
-  return { colors: '顏色陣列', font: '字重與字體名稱' }[p.kind] ?? p.kind;
+  return { media: '網址、<img>、<canvas>、<video>', colors: '顏色陣列', font: '字重與字體名稱' }[p.kind] ?? p.kind;
 }
 
 /**
@@ -373,7 +373,7 @@ function header(id, about, def, { common, webgl, seeded, js }) {
   };
   const shared = Object.fromEntries(Object.entries(common).filter(([k]) => (seeded || k !== 'seed') && (def.interactive || !['interactive', 'keepTake'].includes(k))));
   const first = Object.entries(def.params).find(([, p]) => p.kind === 'text') ?? Object.entries(def.params)[0];
-  const sample = EXAMPLES[id] ?? { options: { [first[0]]: first[1].default }, fonts: [] };
+  const sample = EXAMPLES[id] ?? (def.media ? { options: { from: './before.jpg', to: './after.jpg' }, fonts: [] } : null) ?? { options: { [first[0]]: first[1].default }, fonts: [] };
   for (const k of Object.keys(sample.options)) if (!(k in def.params)) throw new BundleError(`tools/bundle.mjs  the example for ${id} uses "${k}", which is not an option any more`);
   const pairs = Object.entries(sample.options);
   const inline = `{ ${pairs.map(([k, v]) => `${k}: ${show(v)}`).join(', ')} }`;

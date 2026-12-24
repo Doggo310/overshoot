@@ -195,6 +195,11 @@ export function createWall(category: Category) {
       clock.stop();
       hall.classList.add('asleep');
     },
+    /** Another category takes the floor: every piece lets go of the graphics card. */
+    async clear() {
+      this.sleep();
+      for (const p of prints) await p.unmount();
+    },
     wake() {
       hidden = false;
       hall.classList.remove('asleep');

@@ -30,6 +30,15 @@ Judge it as a film title or an exhibition piece, not as a web effect. Look at it
 - Holds up at 960×600, at 390×700 (phone portrait) and at 600×338. Portrait is composed, not letterboxed: wrap, stack or go vertical.
 - Every parameter visibly does something, and the default is the best setting.
 
+## Transitions
+
+A transition is a piece with two `media` options, `from` and `to` (labels 「前」 and 「後」), defined with `media: mediaKit`. `host.plate('from')` gives a canvas of exactly the stage, already cropped, plus a `version`: ask for it in `layout` and again in `draw`, and upload it when the version changed (films change it every frame). 0..1 is the whole stage, so nothing has to fit anything itself.
+
+- At `t = 0` the stage is `from`, untouched, pixel for pixel. At `score.hold` it is `to`, untouched, pixel for pixel: no vignette, no grade, no resampling blur left behind. Between them anything goes. The exit goes back from `to` to `from` by another idea and ends on the exact first frame.
+- `wait` (label 「開始前停留」, seconds, showroom default 0.9, `min: 0`) is how long `from` stands before anything moves. With `wait: 0` the first frame already moves: that is how it is used on a click.
+- `poster` is the most telling moment of the change.
+- The pictures belong to somebody else: any photograph, screenshot, light or dark, must survive. Never rely on what is in them.
+
 ## Looking at it
 
 `node tools/render.mjs <id> --frames 12` writes a contact sheet to `.render/<id>.png`; read the header of that file for all flags (`--at`, `--from/--to`, `--size`, `--opts`, `--take`, `--check`, `--bench`). WebGL runs on the CPU here and the machine is shared with other agents, so render small (600 px) while exploring and big only to inspect detail. Run several short renders rather than one long one. Use your own `--out` names inside `.render/<id>/`.

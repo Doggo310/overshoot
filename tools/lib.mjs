@@ -1,5 +1,6 @@
 // Shared by the tools: a tiny static server, a browser with a two-slot queue, piece bundling.
 import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
 import { readFile, mkdir, rm, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +8,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 
 export const ROOT = resolve(fileURLToPath(import.meta.url), '../..');
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png' };
 
 export async function serve(root, extra = {}) {
   const server = createServer(async (req, res) => {
@@ -19,7 +20,7 @@ export async function serve(root, extra = {}) {
         return;
       }
       const file = join(root, normalize(path === '/' ? '/index.html' : path));
-      const body = await readFile(file);
+      const body = await readFile(file).catch(() => readFile(join(root, 'public', normalize(path)))); // as Vite serves it
       res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(body);
     } catch {
       res.writeHead(404).end();
@@ -63,7 +64,8 @@ export async function browser() {
 
 export async function bundlePiece(id) {
   const out = await build({
-    stdin: { contents: `import * as m from './src/pieces/${id}/index.ts'; window.make = Object.values(m).find((v) => typeof v === 'function' && v.def);`, resolveDir: ROOT, loader: 'ts' },
+    // With the showroom's own pictures, for pieces that ask for one by name.
+    stdin: { contents: `${existsSync(`${ROOT}/showroom/src/scenes/index.ts`) ? "import './showroom/src/scenes';" : ''} import * as m from './src/pieces/${id}/index.ts'; window.make = Object.values(m).find((v) => typeof v === 'function' && v.def);`, resolveDir: ROOT, loader: 'ts' },
     bundle: true, format: 'iife', write: false, target: 'es2022', sourcemap: 'inline',
   });
   return out.outputFiles[0].text;

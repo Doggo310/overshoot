@@ -54,6 +54,8 @@ export function difference(session: Session): { options: [string, unknown][]; ed
       v = p.font;
       fonts.push(...p.from);
     }
+    // A scene of the showroom or a file picked here has no address anybody else could use.
+    if (def.params[k]?.kind === 'media' && /^(scene|blob):/.test(String(v))) v = `./${k}.${/#video$/.test(String(v)) ? 'mp4' : 'jpg'}`;
     if (v !== undefined && JSON.stringify(v) !== JSON.stringify(d)) options.push([k, v]);
   }
   // The piece's own parameters first, playback last.

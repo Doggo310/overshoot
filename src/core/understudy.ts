@@ -1,5 +1,6 @@
 import { graphemes, isCjk } from './glyph';
 import { fontAt } from './font';
+import type { Plates } from './media';
 
 /**
  * Goes on stage when a piece cannot use the graphics card: the same words in the same type and
@@ -14,6 +15,17 @@ export function understudy(root: HTMLElement) {
   const swing = (x: number) => 1 - Math.exp(-6.5 * x) * Math.cos(9 * x); // over the mark, back, still
   return {
     canvas,
+    /** For a transition: the two pictures change places around `mid`, and back again on the way out. */
+    swap(plates: Plates, from: HTMLCanvasElement, to: HTMLCanvasElement, w: number, h: number, dpr: number, t: number, mid: number, hold: number, end: number) {
+      const [W, H] = [Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr))];
+      if (canvas.width !== W) canvas.width = W;
+      if (canvas.height !== H) canvas.height = H;
+      const ease = (x: number) => { const u = Math.min(1, Math.max(0, x)); return u * u * u * (u * (u * 6 - 15) + 10); };
+      const back = ease((t - hold) / Math.max(0.3, (end - hold) * 0.8));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (back > 0) plates.standin(ctx, to, from, w, h, back);
+      else plates.standin(ctx, from, to, w, h, ease((t - mid) / 0.9 + 0.5));
+    },
     draw(o: Record<string, unknown>, say: string, w: number, h: number, dpr: number, t: number, hold: number, end: number) {
       const [W, H] = [Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr))];
       if (canvas.width !== W) canvas.width = W;

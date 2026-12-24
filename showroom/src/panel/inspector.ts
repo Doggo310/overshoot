@@ -4,12 +4,14 @@ import type { Session } from '../session';
 import { flagRow, pickRow, textRow } from './basics';
 import { paletteRow, swatches } from './color';
 import { fontRow } from './fonts';
+import { mediaRow } from './media';
 import { numberRow } from './number';
 import { presetRow } from './presets';
 import type { Control } from './row';
 
 function control(session: Session, key: string, p: Param): Control {
   switch (p.kind) {
+    case 'media': return mediaRow(session, key, p);
     case 'num': return numberRow(session, key, p);
     case 'text': return textRow(session, key, p);
     case 'flag': return flagRow(session, key, p);
@@ -37,6 +39,7 @@ export function createInspector(session: Session) {
   const reset = h('button.reset', { type: 'button', onclick: () => session.reset() }, '全部還原');
   const el = h('div.inspector', null,
     session.entry.presets.length ? make(presetRow(session)) : null,
+    group('畫面', ...of('media').map(([k, p]) => make(control(session, k, p)))),
     group('文字', ...of('text', 'font').map(([k, p]) => make(control(session, k, p)))),
     group('造型', ...of('num', 'pick', 'flag').map(([k, p]) => make(control(session, k, p)))),
     group('顏色', colors.length ? make(swatches(session, colors)) : null, ...of('colors').map(([k, p]) => make(control(session, k, p)))),
