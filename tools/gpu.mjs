@@ -4,6 +4,7 @@
  On this machine's software GL the wall sends most pieces to film by itself, so few stay live.
 
    node tools/gpu.mjs [case ...]     cases: refused lost crash shader draw flaky
+   WALL=transitions node tools/gpu.mjs     another category's wall
 */
 import { serve, browser, ROOT } from './lib.mjs';
 const cases = {
@@ -32,7 +33,7 @@ await Promise.all(Object.entries(cases).filter(([n]) => !only.length || only.inc
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
   if (c.init) await p.addInitScript(c.init);
-  await p.goto(site.url);
+  await p.goto(site.url + (process.env.WALL ? `#${process.env.WALL}` : ''));
   await p.waitForTimeout(12000);
   if (c.hit) await p.evaluate(c.hit);
   if (c.kill) await (await b.newBrowserCDPSession()).send('Browser.crashGpuProcess');
