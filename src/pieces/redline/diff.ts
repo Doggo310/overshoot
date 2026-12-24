@@ -69,7 +69,7 @@ function redlineCompare(a: { s: string; weight: number }[], b: { s: string; weig
     for (let j = m - 1; j >= 0; j--) {
       const k = i * W + j;
       const d = k + W + 1;
-      hit[k] = a[i].s === b[j].s ? a[i].weight + Math.max(best[d], hit[d] ? hit[d] + 0.35 : 0) : 0;
+      hit[k] = redlineAlike(a[i].s, b[j].s) ? a[i].weight + Math.max(best[d], hit[d] ? hit[d] + 0.35 : 0) : 0;
       best[k] = Math.max(hit[k], best[k + W], best[k + 1]);
     }
   }
@@ -94,6 +94,9 @@ function redlineCompare(a: { s: string; weight: number }[], b: { s: string; weig
   }
   return out;
 }
+
+/** The same word, whatever its capitals: those are corrected by themselves. */
+const redlineAlike = (x: string, y: string) => x === y || (x.length > 1 && x.toLowerCase() === y.toLowerCase());
 
 const redlineSame = (a: { s: string }[], a0: number, a1: number, b: { s: string }[], b0: number, b1: number) => {
   if (a1 - a0 !== b1 - b0) return false;
@@ -168,6 +171,16 @@ function redlineMerge(a: RedlineToken[], list: RedlineChange[]): RedlineChange[]
   return out;
 }
 
+/** One word for another, nearly the same: fix the letters, not the word. Null when they are too far apart. */
+function redlineTypo(p: RedlineToken, q: RedlineToken): RedlineChange | null {
+  if (p.wide || q.wide || p.to - p.from <= 3 || q.to - q.from <= 3) return null;
+  const letters = (s: string) => graphemes(s).map((c, k) => ({ s: c, weight: 1, from: k, to: k + 1, wide: false }));
+  const la = letters(p.s), lb = letters(q.s);
+  const inner = redlineSwaps(la, lb, redlineCompare(la, lb));
+  const cost = inner.reduce((n, e) => n + (e.swap ? 1 : Math.max(e.b1 - e.b0, e.a1 - e.a0)), 0);
+  return inner.length === 1 && cost <= 2 && cost / la.length <= 0.34 ? inner[0] : null;
+}
+
 /** An editor corrects a sentence, not a chapter: more than this is cut off. */
 export const REDLINE_MAX = 120;
 export const redlineCrop = (s: string, max: number) => (s.length <= max ? s : graphemes(s).slice(0, max).join(''));
@@ -183,6 +196,18 @@ export function redlineDiff(from: string, into: string): RedlineDiff {
   const a = redlineTokens(x.chars, x.gaps);
   const b = redlineTokens(y.chars, y.gaps);
   const list = redlineMerge(a, redlineSwaps(a, b, redlineCompare(a, b)));
+  // A misspelt word at the end of a longer change is a correction of its own.
+  for (let k = list.length - 1; k >= 0; k--) {
+    const c = list[k];
+    if (c.swap || c.b1 === c.b0 || c.a1 === c.a0 || (c.b1 - c.b0 === 1 && c.a1 - c.a0 === 1) || !redlineTypo(a[c.b1 - 1], b[c.a1 - 1])) continue;
+    list.splice(k, 1, { b0: c.b0, b1: c.b1 - 1, a0: c.a0, a1: c.a1 - 1 }, { b0: c.b1 - 1, b1: c.b1, a0: c.a1 - 1, a1: c.a1 });
+  }
+  // Of a word set twice, strike the first: the second stands where it belongs already.
+  list.forEach((c, k) => {
+    if (c.swap || c.a1 > c.a0) return;
+    const least = k ? list[k - 1].b1 : 0;
+    while (c.b0 > least && a[c.b0 - 1].s === a[c.b1 - 1].s) { c.b0--; c.b1--; c.a0--; c.a1--; }
+  });
 
   const to = new Int32Array(x.chars.length).fill(-1);
   const edits: RedlineEdit[] = [];
@@ -206,28 +231,27 @@ export function redlineDiff(from: string, into: string): RedlineDiff {
   let ib = 0;
   let ia = 0;
   for (const c of [...list, { b0: a.length, b1: a.length, a0: b.length, a1: b.length } as RedlineChange]) {
-    pair(startA(ib), startA(c.b0), startB(ia)); // the equal stretch before it
+    // The equal stretch before it. Letters that differ in their capitals only are corrected one by one.
+    for (; ib < c.b0; ib++, ia++) {
+      for (let k = 0; k < a[ib].to - a[ib].from; k++) {
+        const p = a[ib].from + k, q = b[ia].from + k;
+        if (x.chars[p] === y.chars[q]) to[p] = q;
+        else add(p, p + 1, q, q + 1);
+      }
+    }
     ib = c.b1;
     ia = c.a1;
     if (c.b0 === c.b1 && c.a0 === c.a1) continue;
-    const b0 = startA(c.b0), b1 = startA(c.b1), a0 = startB(c.a0), a1 = startB(c.a1);
-    if (c.swap) { add(b0, b1, a0, a1, c.swap.map(startA) as [number, number, number, number]); continue; }
-    // One word for another, nearly the same: a typo. Fix the letters, not the word.
-    const word = c.b1 - c.b0 === 1 && c.a1 - c.a0 === 1 && !a[c.b0].wide && b1 - b0 > 3 && a1 - a0 > 3;
-    if (word) {
-      const la = x.chars.slice(b0, b1).map((s, k) => ({ s, weight: 1, from: k, to: k + 1, wide: false }));
-      const lb = y.chars.slice(a0, a1).map((s, k) => ({ s, weight: 1, from: k, to: k + 1, wide: false }));
-      const inner = redlineSwaps(la, lb, redlineCompare(la, lb));
-      const cost = inner.reduce((s, e) => s + (e.swap ? 1 : Math.max(e.b1 - e.b0, e.a1 - e.a0)), 0);
-      if (inner.length === 1 && cost <= 2 && cost / la.length <= 0.34) {
-        const e = inner[0];
-        pair(b0, b0 + e.b0, a0);
-        pair(b0 + e.b1, b1, a0 + e.a1);
-        add(b0 + e.b0, b0 + e.b1, a0 + e.a0, a0 + e.a1, e.swap?.map((v) => v + b0) as [number, number, number, number] | undefined);
-        continue;
-      }
+    if (c.swap) { add(startA(c.b0), startA(c.b1), startB(c.a0), startB(c.a1), c.swap.map(startA) as [number, number, number, number]); continue; }
+    const p = a[c.b0], q = b[c.a0];
+    const e = c.b1 - c.b0 === 1 && c.a1 - c.a0 === 1 ? redlineTypo(p, q) : null;
+    if (e) {
+      pair(p.from, p.from + e.b0, q.from);
+      pair(p.from + e.b1, p.to, q.from + e.a1);
+      add(p.from + e.b0, p.from + e.b1, q.from + e.a0, q.from + e.a1, e.swap?.map((v) => v + p.from) as [number, number, number, number] | undefined);
+      continue;
     }
-    add(b0, b1, a0, a1);
+    add(startA(c.b0), startA(c.b1), startB(c.a0), startB(c.a1));
   }
   const diff = { before: x.chars, after: y.chars, edits, to, spaced: y.gaps };
   redlineMemo.key = key;

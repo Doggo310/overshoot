@@ -9,16 +9,25 @@ export interface RedlinePace {
   write: number[];
 }
 
+/** Is this correction only about a capital? */
+export function redlineCase(d: RedlineDiff, k: number): 'lower' | 'upper' | null {
+  const e = d.edits[k];
+  if (e.kind !== 'replace' || e.b1 - e.b0 !== 1 || e.a1 - e.a0 !== 1) return null;
+  const from = d.before[e.b0], into = d.after[e.a0];
+  return from === into || from.toLowerCase() !== into.toLowerCase() ? null : into === into.toLowerCase() ? 'lower' : 'upper';
+}
+
 const REDLINE_ANGRY = 0.35; // below this the editor crosses things out more than once
 
 /** How long an editor needs: judged from the text alone, so the score can be written first. */
 export function redlinePace(d: RedlineDiff, neat: number): RedlinePace {
-  const mark = d.edits.map((e) => {
+  const mark = d.edits.map((e, k) => {
+    if (redlineCase(d, k)) return 0.2;
     if (e.kind === 'swap') return e.c0 > e.b1 ? 1.05 : 0.6;
     if (e.kind === 'insert') return 0.26;
     return Math.min(2.4, neat < REDLINE_ANGRY ? 0.34 + (e.b1 - e.b0) * 0.072 : 0.34 + (e.b1 - e.b0) * 0.055);
   });
-  const write = d.edits.map((e) => (e.kind === 'swap' ? 0 : d.after.slice(e.a0, e.a1).reduce((t, ch) => t + (redlineIsPunct(ch) ? 0.16 : isCjk(ch) ? 0.46 : 0.18), e.a1 > e.a0 ? 0.08 : 0)));
+  const write = d.edits.map((e, k) => (e.kind === 'swap' || redlineCase(d, k) ? 0 : d.after.slice(e.a0, e.a1).reduce((t, ch) => t + (redlineIsPunct(ch) ? 0.16 : isCjk(ch) ? 0.46 : 0.18), e.a1 > e.a0 ? 0.08 : 0)));
   const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
   const m = sum(mark), w = sum(write);
   // A long rewrite is written faster, though never crossed out faster than an arm can swing;
@@ -148,7 +157,7 @@ export function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace)
   const slips: Slip[] = [];
   const anchors = new Map<number, { x: number; y: number; wide: boolean; line: number }>();
   d.edits.forEach((e, k) => {
-    if (e.kind === 'swap' || e.kind === 'delete') return;
+    if (e.kind === 'swap' || e.kind === 'delete' || redlineCase(d, k)) return;
     const chars = d.after.slice(e.a0, e.a1);
     const spaced = d.spaced.slice(e.a0, e.a1);
     const ring = chars.length === 1 && redlineIsPunct(chars[0]);
@@ -203,7 +212,13 @@ export function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace)
     const pull = (pts: number[], o: { gap?: number; flick?: number; weight?: number; haste?: number } = {}, thin = 1) =>
       out.push(redlineStroke(pts, { ...tool, width: tool.width * thin, seed: tool.seed + out.length * 1.3 }, { scale: S, ...o }));
 
-    if (e.kind === 'delete' || e.kind === 'replace') {
+    if (redlineCase(d, k)) {
+      // Lower case: a stroke down through the capital. Capital: three short lines under the letter.
+      const q = redlineSpans(block, e.b0, e.b1, sp)[0];
+      const m = (q.x0 + q.x1) / 2;
+      if (redlineCase(d, k) === 'lower') pull([m + S * 0.2 + J(1, S * 0.03), q.y - S * 0.84, m + S * 0.03, q.y - S * 0.36, m - S * 0.17 + J(2, S * 0.03), q.y + S * 0.12], { flick: 0.8, haste: 0.9 });
+      else for (let n = 0; n < 3; n++) pull([q.x0 - S * 0.02 + J(n, S * 0.03), q.y + S * (0.1 + n * 0.075), q.x1 + S * 0.03 + J(n + 4, S * 0.03), q.y + S * (0.085 + n * 0.075)], { flick: 0.6, gap: 0.05, haste: 1.3 }, 0.8);
+    } else if (e.kind === 'delete' || e.kind === 'replace') {
       const spans = redlineSpans(block, e.b0, e.b1, sp);
       spans.forEach((q, n) => {
         const y = q.y - S * (q.wide ? 0.37 : 0.25);
@@ -291,7 +306,7 @@ export function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace)
     const crossed = out.length;
     for (const s of slips) {
       if (s.edit !== k) continue;
-      const r = redlineWrite(s.chars, s.spaced, s.x, s.y, s.size, { ...tool, width: Math.max(1.5, hand.width * 0.62 * clamp(s.size / (S * 0.66), 0.45, 1)) }, sp.handFont, s.first);
+      const r = redlineWrite(s.chars, s.spaced, s.x, s.y, s.size, { ...tool, width: Math.max(1.5, hand.width * 0.86 * clamp(s.size / (S * 0.66), 0.45, 1)) }, sp.handFont, s.first);
       if (r.strokes.length && out.length) r.strokes[0].gap = 0.16; // the pencil comes up, the hand moves over
       const base = marks[k].notes.length;
       for (const q of r.strokes) q.glyph += base;

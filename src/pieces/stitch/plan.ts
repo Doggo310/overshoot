@@ -1,5 +1,5 @@
-import { clamp, distanceField, fontAt, graphemes, hash, layoutText, measurer, mix, rasterize, stream, trace, type TextBlock } from '../../core';
-import { findStrokes, resamplePath, stitchMedian, type StitchStroke } from './strokes';
+import { clamp, graphemes, hash, layoutText, measurer, mix, rasterize, stream, type TextBlock } from '../../core';
+import { findStrokes, stitchMedian, type StitchStroke } from './strokes';
 
 /**
  * The digitiser: decides where every stitch goes and in which order one thread can sew them all.
@@ -7,20 +7,20 @@ import { findStrokes, resamplePath, stitchMedian, type StitchStroke } from './st
  */
 export interface StitchPlan {
   count: number;
-  /** How many of them make the letters; the rest is the outline. */
-  letters: number;
   /** Start and end of each stitch: ax, ay, bx, by. */
   ends: Float32Array;
   /** Bed height under start, middle, end (in threads), and thread width. */
   bed: Float32Array;
-  /** Thread slot (0 main, 1.. accents), random, loft (0 flat … 1 domed), glyph index. */
+  /** Random, loft (0 flat … 1 domed). */
   tag: Float32Array;
+  /** What it takes to pull each stitch out, added up: long ones and turns in direction hold on harder. */
+  toil: Float64Array;
   /** Thread width. */
   thread: number;
   /** Everything sewn, in world units. */
   box: { x0: number; y0: number; x1: number; y1: number };
-  /** Slowly varying ground data: r how densely sewn, g when (0..1 of the order), b the same blurred wide,
-   *  a the first stitch anywhere near (0..1 of the order; 2 = none ever). */
+  /** Slowly varying ground data: r and b the slope of how densely it is sewn round about, x and y;
+   *  g when (0..1 of the order), a the first stitch anywhere near (0..1 of the order; 2 = none ever). */
   field: { data: Float32Array; width: number; height: number };
 }
 export interface StitchBrief {
@@ -29,28 +29,25 @@ export interface StitchBrief {
   thread: number;
   /** Longest stitch, in thread widths. */
   longest: number;
-  /** Gap between letters and running-stitch outline in em; 0 for none. */
-  outline: number;
-  /** Unevenness of the hand, 0..1. */
-  hand: number;
-  accentOn: string; accents: number; seed: number;
+  seed: number;
 }
 
 const RASTER = 210; // em of the bitmap a glyph is analysed at
 const MOST = 14000; // stitches; thicker thread is used beyond this
+const SLIP = 0.35; // how unevenly the machine lays its stitches, 0..1
+
+const SIX = 6; // numbers per stitch in the sewing list
 
 /** Stitches in bitmap pixels, five numbers each: ax, ay, bx, by, loft. */
 interface Draft { runs: number[][]; w: number; h: number; ox: number; oy: number }
 
 export function planStitches(b: StitchBrief): StitchPlan {
   const portrait = b.height > b.width * 1.15;
-  const room = 1 - Math.min(0.12, b.outline) * 0.9;
-  const wide = b.width * (portrait ? 0.8 : 0.84) * room, tall = b.height * (portrait ? 0.82 : 0.7) * room;
-  const block = setLines(b, wide, tall);
+  const block = setLines(b, b.width * (portrait ? 0.84 : 0.88), b.height * 0.84);
   let pitch = Math.max(b.thread, 1.7 / block.size);
   let sewn = sew(block, b, pitch);
-  if (sewn.list.length / 8 > MOST) { pitch *= (sewn.list.length / 8 / MOST) * 1.05; sewn = sew(block, b, pitch); }
-  return pack(sewn.list, sewn.letters, b, block, pitch * block.size);
+  if (sewn.length / SIX > MOST) { pitch *= (sewn.length / SIX / MOST) * 1.05; sewn = sew(block, b, pitch); }
+  return pack(sewn, b, block, pitch * block.size);
 }
 
 /**
@@ -58,32 +55,44 @@ export function planStitches(b: StitchBrief): StitchPlan {
  * could be sewn, less something for a stranded last line, for uneven lines and for words broken in two.
  */
 function setLines(b: StitchBrief, wide: number, tall: number): TextBlock {
-  const spec = { font: b.font, leading: 1.14, tracking: 0.02, align: 'center' as const };
   const S = 100;
-  const one = layoutText(b.text, { ...spec, size: S });
+  // Lines sit as close as this text lets them: capitals need no room for descenders.
+  const pen = measurer(b.font, S);
+  let up = 0, down = 0;
+  for (const ch of new Set(graphemes(b.text.replace(/\s/g, '')))) { const m = pen.measureText(ch); up = Math.max(up, m.actualBoundingBoxAscent); down = Math.max(down, m.actualBoundingBoxDescent); }
+  const spec = { font: b.font, leading: clamp((up + Math.max(0, down)) / S + 0.075, 0.5, 1.3), tracking: 0.012, align: 'center' as const };
   const words = wordStarts(b.text);
-  let best = { block: one, width: Infinity, size: 1, good: -1 };
-  const seen = new Set<string>();
-  for (let width = one.width + 1, first = true; first || width > S * 0.9; width *= 0.94, first = false) {
-    const block = layoutText(b.text, { ...spec, size: S, width });
-    const form = block.lines.map((l) => l.to).join();
-    if (seen.has(form)) continue;
-    seen.add(form);
-    const ink = inkBox(block, b.font);
-    if (!ink) return layoutText(b.text, { ...spec, size: b.height * 0.5 });
-    const size = Math.min(wide / (ink.x1 - ink.x0), tall / (ink.y1 - ink.y0), (b.height * 0.8) / S);
-    const broken = block.lines.slice(0, -1).filter((l) => !words.has(l.to)).length;
-    const widest = Math.max(...block.lines.map((l) => l.w));
-    const paras = new Set(b.text.split('\n').map((_, i, all) => layoutText(all.slice(0, i + 1).join('\n'), { ...spec, size: S, width }).lines.length - 1));
-    // Lines the writer ended on purpose may be as short as they like.
-    const ragged = block.lines.reduce((sum, l, i) => sum + (paras.size > 1 && paras.has(i) && i < block.lines.length - 1 ? 0 : 1 - l.w / widest), 0) / block.lines.length;
-    // A line that ends where the sentence pauses reads best.
-    const pauses = block.lines.slice(0, -1).filter((l) => l.to && /[，。、；：！？,.;:!?]/.test(block.glyphs[l.to - 1].ch)).length;
-    const good = size * (1 - Math.min(0.5, ragged * 0.6)) * 0.86 ** broken * (1 + (0.35 * pauses) / Math.max(1, block.lines.length - 1));
-    if (good > best.good * 1.001) best = { block, width, size, good };
+  let best = { text: b.text, width: Infinity, size: 1, good: -1 };
+  for (const text of b.height > b.width * 1.15 ? [b.text, stacked(b.text, 2), stacked(b.text, 3)] : [b.text]) {
+    const one = layoutText(text, { ...spec, size: S });
+    const seen = new Set<string>();
+    for (let width = one.width + 1, first = true; first || width > S * 0.9; width *= 0.94, first = false) {
+      const block = layoutText(text, { ...spec, size: S, width });
+      const form = block.lines.map((l) => l.to).join();
+      if (seen.has(form)) continue;
+      seen.add(form);
+      const ink = inkBox(block, b.font);
+      if (!ink) return layoutText(text, { ...spec, size: b.height * 0.5 });
+      const size = Math.min(wide / (ink.x1 - ink.x0), tall / (ink.y1 - ink.y0));
+      const broken = block.lines.slice(0, -1).filter((l) => !words.has(l.to)).length;
+      const widest = Math.max(...block.lines.map((l) => l.w));
+      const paras = new Set(text.split('\n').map((_, i, all) => layoutText(all.slice(0, i + 1).join('\n'), { ...spec, size: S, width }).lines.length - 1));
+      // Lines the writer ended on purpose may be as short as they like.
+      const ragged = block.lines.reduce((sum, l, i) => sum + (paras.size > 1 && paras.has(i) && i < block.lines.length - 1 ? 0 : 1 - l.w / widest), 0) / block.lines.length;
+      // A line that ends where the sentence pauses reads best.
+      const pauses = block.lines.slice(0, -1).filter((l) => l.to && /[，。、；：！？,.;:!?]/.test(block.glyphs[l.to - 1].ch)).length;
+      const good = size * (1 - Math.min(0.5, ragged * 0.6)) * 0.86 ** broken * (1 + (0.35 * pauses) / Math.max(1, block.lines.length - 1));
+      if (good > best.good * 1.001) best = { text, width, size, good };
+    }
   }
-  return layoutText(b.text, { ...spec, size: S * best.size, width: Number.isFinite(best.width) ? best.width * best.size : undefined });
+  return layoutText(best.text, { ...spec, size: S * best.size, width: Number.isFinite(best.width) ? best.width * best.size : undefined });
 }
+
+/** For tall frames: Latin words cut into even pieces, one above the other, the way a poster stacks them. */
+const stacked = (text: string, parts: number) => text.replace(/[A-Za-z\u00c0-\u024f\d]{4,}/g, (word) => {
+  const each = Math.max(2, Math.ceil(word.length / parts));
+  return word.match(new RegExp(`.{1,${each}}`, 'g'))!.join('\n');
+});
 
 /** Glyph counts (spaces left out) at which a line may end without breaking a word. */
 function wordStarts(text: string): Set<number> {
@@ -105,8 +114,8 @@ function inkBox(block: TextBlock, font: string) {
   return o.x1 - o.x0 > 1 && o.y1 - o.y0 > 1 ? o : null;
 }
 
-/** Every stitch of the text in sewing order: ax, ay, bx, by, loft, slot, glyph, column. */
-function sew(block: TextBlock, b: StitchBrief, pitch: number): { list: number[]; letters: number } {
+/** Every stitch of the text in sewing order: ax, ay, bx, by, loft, column. */
+function sew(block: TextBlock, b: StitchBrief, pitch: number): number[] {
   const out: number[] = [];
   const cache = new Map<string, Draft>();
   const drafts = block.glyphs.map((g, i) => {
@@ -118,25 +127,15 @@ function sew(block: TextBlock, b: StitchBrief, pitch: number): { list: number[];
   // The ink, not the advance box, sits in the middle of the stage.
   const ink = inkBox(block, b.font);
   const cx = ink ? (ink.x0 + ink.x1) / 2 : 0, cy = ink ? (ink.y0 + ink.y1) / 2 : 0;
-  // For dyeing by height: how far the ink of each line reaches above and below its baseline.
-  const rise = block.lines.map(() => 0), sink = block.lines.map(() => 0);
-  block.glyphs.forEach((g, i) => { rise[g.line] = Math.max(rise[g.line], drafts[i].oy * k); sink[g.line] = Math.max(sink[g.line], (drafts[i].h - drafts[i].oy) * k); });
-  const dye = stream(b.seed * 17 + 3);
   let column = 0;
   block.glyphs.forEach((g, i) => {
     const d = drafts[i];
-    let slot = b.accentOn === 'glyphs' && b.accents ? i % (b.accents + 1) : 0;
     for (const run of d.runs) {
       column++;
-      for (let q = 0; q < run.length; q += 5) {
-        if (b.accentOn === 'dip' && b.accents) slot = dipSlot(((run[q + 1] + run[q + 3]) / 2 - d.oy) * k, rise[g.line], sink[g.line], b.accents, dye());
-        out.push(g.x + (run[q] - d.ox) * k - cx, cy - g.y - (run[q + 1] - d.oy) * k, g.x + (run[q + 2] - d.ox) * k - cx, cy - g.y - (run[q + 3] - d.oy) * k, run[q + 4], slot, i, column);
-      }
+      for (let q = 0; q < run.length; q += 5) out.push(g.x + (run[q] - d.ox) * k - cx, cy - g.y - (run[q + 1] - d.oy) * k, g.x + (run[q + 2] - d.ox) * k - cx, cy - g.y - (run[q + 3] - d.oy) * k, run[q + 4], column);
     }
   });
-  const letters = out.length / 8;
-  if (b.outline > 0 && block.glyphs.length) outline(block, b, pitch, cx, cy, out);
-  return { list: out, letters };
+  return out;
 }
 
 /**
@@ -297,15 +296,16 @@ function satin(s: StitchStroke, pitch: number, b: StitchBrief, rand: () => numbe
   if (underlay && !s.closed) {
     const leg = Math.max(pitch * 3.6, 4);
     const legs = Math.max(1, Math.round((n - 1) / leg));
+    const tuck = Math.min(last * 0.2, pitch * 1.8); // kept clear of the ends, or it would peep out
     for (let i = legs; i > 0; i--) {
-      const p = (last * i) / legs, q = (last * (i - 1)) / legs;
+      const p = mix(tuck, last - tuck, i / legs), q = mix(tuck, last - tuck, (i - 1) / legs);
       out.push(at(s.mid, p, 2), at(s.mid, p, 2, 1), at(s.mid, q, 2), at(s.mid, q, 2, 1), 0);
     }
   }
   const comp = pitch * 0.12; // thread pulls the cloth in; sew a touch wide
   const thinnest = pitch * 1.15;
   let row = 0;
-  const wild = b.hand * pitch;
+  const wild = SLIP * pitch;
   // Broken or whole is decided for the column, or a stroke near the limit would change its surface halfway.
   const longest = b.longest * pitch * (stitchMedian(s.left) + stitchMedian(s.right) > b.longest * pitch ? 1 : 1.6);
   for (let i = 0; i <= last;) {
@@ -319,13 +319,15 @@ function satin(s: StitchStroke, pitch: number, b: StitchBrief, rand: () => numbe
     const turn = (s.nor[(j - 1) * 2] * s.nor[(j + 2) * 2 + 1] - s.nor[(j - 1) * 2 + 1] * s.nor[(j + 2) * 2]) / 3 || 0;
     // On the inside of a bend every other stitch stops short, or the thread would heap up there.
     if (row & 1) { if (turn * l > 0.35) l *= 0.62; else if (-turn * r > 0.35) r *= 0.62; }
-    // Hand satin: every stitch crosses the same way and the thread returns behind the cloth, so the edges close.
+    // The machine zigzags: across, one thread further along behind the cloth, and back.
     const [r1, r2, r3, r4] = [rand(), rand(), rand(), rand()];
     const from = -r - (r1 - 0.35) * wild * 0.7, to = l + (r2 - 0.35) * wild * 0.7;
     const s1 = (r3 - 0.5) * wild * 0.42, s2 = (r4 - 0.5) * wild * 0.42;
-    split(cx + nx * from - ny * s1, cy + ny * from + nx * s1, cx + nx * to - ny * s2, cy + ny * to + nx * s2, row++, pitch, longest, 1, out);
+    const a = [cx + nx * from - ny * s1, cy + ny * from + nx * s1], z = [cx + nx * to - ny * s2, cy + ny * to + nx * s2];
+    if (row & 1) split(z[0], z[1], a[0], a[1], row, pitch, longest, 1, out); else split(a[0], a[1], z[0], z[1], row, pitch, longest, 1, out);
+    row++;
     // Bends need closer stitches at the spine so the outer edge still closes.
-    i += Math.max(pitch * 0.4, (pitch * (1 + (rand() - 0.5) * 0.22 * b.hand)) / (1 + Math.max(-turn * l, turn * r, 0) * 0.85));
+    i += Math.max(pitch * 0.4, (pitch * (1 + (rand() - 0.5) * 0.22 * SLIP)) / (1 + Math.max(-turn * l, turn * r, 0) * 0.85));
   }
   return out;
 }
@@ -373,7 +375,10 @@ function bare(covered: Uint8Array, sd: Float32Array, w: number, h: number, pitch
     const patch = [i];
     seen[i] = 1;
     for (let k = 0; k < patch.length; k++) for (const o of [1, -1, w, -w]) { const j = patch[k] + o; if (!seen[j] && open(j)) { seen[j] = 1; patch.push(j); } }
-    if (patch.length > pitch * pitch * 2.5) out.push(patch);
+    let x0 = w, x1 = 0, y0 = h, y1 = 0;
+    for (const j of patch) { const x = j % w, y = (j / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    // A sliver thinner than the thread would only show as splinters along the edge.
+    if (patch.length > pitch * pitch * 2.5 && patch.length > Math.hypot(x1 - x0, y1 - y0) * pitch * 0.9) out.push(patch);
   }
   return out;
 }
@@ -399,7 +404,7 @@ function tatami(patch: number[], w: number, pitch: number, b: StitchBrief, rand:
   let turn = 0;
   for (const k of [...rows.keys()].sort((p, q) => p - q)) {
     let [s0, s1] = rows.get(k)!;
-    s0 -= pitch * (0.2 + rand() * 0.3 * b.hand); s1 += pitch * (0.2 + rand() * 0.3 * b.hand);
+    s0 -= pitch * (0.2 + rand() * 0.3 * SLIP); s1 += pitch * (0.2 + rand() * 0.3 * SLIP);
     if (turn++ & 1) [s0, s1] = [s1, s0];
     const ox = mx - uy * k * pitch, oy = my + ux * k * pitch;
     split(ox + ux * s0, oy + uy * s0, ox + ux * s1, oy + uy * s1, turn, pitch, b.longest * pitch, 0.4, out);
@@ -407,61 +412,11 @@ function tatami(patch: number[], w: number, pitch: number, b: StitchBrief, rand:
   return out;
 }
 
-/** A line of running stitches around the whole word, at a constant distance from the ink. */
-function outline(block: TextBlock, b: StitchBrief, pitch: number, cx: number, cy: number, out: number[]) {
-  const q = Math.min(1, 520 / Math.max(block.width, block.height)); // bitmap pixels per world pixel
-  const away = b.outline * block.size * q;
-  const { sd, w, h, ox, oy } = blockField(block, b.font, q, away * 2.1 + block.size * q * 0.06 + 4);
-  // Grow further than needed and shrink back: inner corners come out round, as a hand would sew them.
-  const extra = away * 1.1;
-  const data = new Uint8ClampedArray(w * h);
-  for (let i = 0; i < data.length; i++) data[i] = 127.5 + (away + extra - sd[i]) * 255;
-  const back = distanceField({ data, width: w, height: h });
-  const em = block.size * q;
-  // Two rows: long running stitches close to the word, short seed stitches further out.
-  const rows = [{ out: 0, leg: 11, fill: 0.68, loft: 0.3 }];
-  if (b.accents > 1 && pitch < 0.0145) rows.push({ out: 0.052 * em, leg: 6.2, fill: 0.4, loft: 0.31 });
-  const lowest = (p: number[]) => { let v = -Infinity; for (let j = 0; j < p.length; j += 2) v = Math.max(v, p[j + 1] + p[j] * 0.3); return v; };
-  rows.forEach((row, k) => {
-    for (let i = 0; i < data.length; i++) data[i] = 127.5 - (back[i] + extra - row.out) * 64;
-    const rings = trace({ data, width: w, height: h }, 0).filter((o) => !o.hole && o.area > away * away * 4).sort((p, r) => lowest(p.points) - lowest(r.points));
-    const slot = b.accents ? 1 + k : 0;
-    rings.forEach((ring, i) => {
-      let p = ring.points;
-      // Start and finish below the last letters: there is room there for the thread end to lie.
-      let from = 0, low = -Infinity;
-      for (let j = 0; j < p.length; j += 2) { const v = p[j + 1] - Math.abs(p[j] - w * 0.72) * 0.8; if (v > low) { low = v; from = j; } }
-      p = resamplePath([...p.slice(from), ...p.slice(0, from), p[from], p[from + 1]], 1);
-      const n = p.length / 2 - 1;
-      const soft = (j: number, c: number) => { let s = 0, m = 0; for (let d = -5; d <= 5; d++) { const g = 6 - Math.abs(d); s += p[((((Math.round(j) + d) % n) + n) % n) * 2 + c] * g; m += g; } return s / m; };
-      const legs = Math.max(4, Math.round(n / (pitch * em * row.leg)));
-      for (let j = 0; j < legs; j++) {
-        const a = (n * j) / legs, z = a + (n / legs) * (row.fill + (hash(j, i, b.seed) - 0.5) * 0.16 * b.hand);
-        const jig = (hash(j, i, b.seed + 7) - 0.5) * pitch * block.size * 0.5 * b.hand;
-        out.push((soft(a, 0) - ox) / q - cx, cy - (soft(a, 1) - oy) / q + jig, (soft(z, 0) - ox) / q - cx, cy - (soft(z, 1) - oy) / q - jig, row.loft, slot, -1, -1 - i - k * 100);
-      }
-    });
-  });
-}
-
-function blockField(block: TextBlock, font: string, q: number, pad: number) {
-  const c = document.createElement('canvas');
-  const p = Math.ceil(pad + block.size * q * 0.12);
-  const w = (c.width = Math.ceil(block.width * q) + p * 2);
-  const h = (c.height = Math.ceil(block.height * q) + p * 2);
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.font = fontAt(font, block.size * q);
-  for (const g of block.glyphs) ctx.fillText(g.ch, p + g.x * q, p + g.y * q);
-  const rgba = ctx.getImageData(0, 0, w, h).data;
-  const data = new Uint8ClampedArray(w * h);
-  for (let i = 0; i < data.length; i++) data[i] = rgba[i * 4 + 3];
-  return { sd: distanceField({ data, width: w, height: h }), w, h, ox: p, oy: p };
-}
-
 /** Turn the sewing list into GPU buffers, stacking stitches on whatever is already there. */
-function pack(s: number[], letters: number, b: StitchBrief, block: TextBlock, pitch: number): StitchPlan {
-  const n = s.length / 8;
-  const ends = new Float32Array(Math.max(1, n) * 4), bed = new Float32Array(Math.max(1, n) * 4), tag = new Float32Array(Math.max(1, n) * 4);
+function pack(s: number[], b: StitchBrief, block: TextBlock, pitch: number): StitchPlan {
+  const n = s.length / SIX;
+  const ends = new Float32Array(Math.max(1, n) * 4), bed = new Float32Array(Math.max(1, n) * 4), tag = new Float32Array(Math.max(1, n) * 2);
+  const toil = new Float64Array(n + 1);
   const thread = pitch * 1.22;
   const box = { x0: -10, y0: -10, x1: 10, y1: 10 };
   // How many layers lie at each spot, on a grid as fine as the thread. A column only sees earlier columns.
@@ -482,8 +437,8 @@ function pack(s: number[], letters: number, b: StitchBrief, block: TextBlock, pi
   const fw = 160, fh = Math.max(8, Math.round((fw * b.height) / b.width));
   const mass = new Float32Array(fw * fh), when = new Float32Array(fw * fh), soon = new Float32Array(fw * fh).fill(2);
   for (let i = 0; i < n; i++) {
-    const [ax, ay, bx, by, loft, slot, glyph, column] = s.slice(i * 8, i * 8 + 8);
-    if (i && column !== s[i * 8 - 1]) { shut(i); touched.fill(-1e6); } else shut(i - wait);
+    const [ax, ay, bx, by, loft, column] = s.slice(i * SIX, i * SIX + SIX);
+    if (i && column !== s[i * SIX - 1]) { shut(i); touched.fill(-1e6); } else shut(i - wait);
     const len = Math.hypot(bx - ax, by - ay);
     const steps = Math.max(2, Math.ceil(len / cell));
     const probe = (u: number) => pile[cellOf(mix(ax, bx, u), mix(ay, by, u))];
@@ -495,14 +450,19 @@ function pack(s: number[], letters: number, b: StitchBrief, block: TextBlock, pi
     }
     ends.set([ax, ay, bx, by], i * 4);
     const rnd = hash(i, b.seed, 3);
-    bed.set([h0, h1, h2, thread * (1 + (rnd - 0.5) * 0.2 * b.hand) * (loft === 0 ? 0.8 : loft === 0.3 || loft === 0.31 ? 1.7 : 1)], i * 4);
-    tag.set([slot, rnd, loft, glyph], i * 4);
+    bed.set([h0, h1, h2, thread * (1 + (rnd - 0.5) * 0.2 * SLIP) * (loft === 0 ? 0.8 : 1)], i * 4);
+    tag.set([rnd, loft], i * 2);
+    // Zigzag folds back on itself for free; where a column turns or ends, the thread snags.
+    const q = i ? (i - 1) * 4 : 0, ex = ends[q + 2] - ends[q], ey = ends[q + 3] - ends[q + 1], el = Math.hypot(ex, ey) || 1;
+    const turn = 1 - Math.abs((ex * (bx - ax) + ey * (by - ay)) / (el * len || 1));
+    const hop = i ? Math.hypot(ax - ends[q + 2], ay - ends[q + 3]) / thread : 0;
+    toil[i + 1] = toil[i] + 0.55 + (0.45 * len) / (thread * 16) + Math.min(1, turn * 1.5) * 9 + Math.min(14, Math.max(0, hop - 2) * 1.4);
     box.x0 = Math.min(box.x0, ax, bx); box.x1 = Math.max(box.x1, ax, bx); box.y0 = Math.min(box.y0, ay, by); box.y1 = Math.max(box.y1, ay, by);
     for (const [x, y] of [[ax, ay], [(ax + bx) / 2, (ay + by) / 2], [bx, by]]) {
       const fx = Math.round((x / b.width + 0.5) * fw - 0.5), fy = Math.round((y / b.height + 0.5) * fh - 0.5);
       if (fx < 0 || fy < 0 || fx >= fw || fy >= fh) continue;
       soon[fy * fw + fx] = Math.min(soon[fy * fw + fx], i / n);
-      const g = (len + pitch) * (glyph < 0 ? 0.35 : 1);
+      const g = len + pitch;
       mass[fy * fw + fx] += g;
       when[fy * fw + fx] += (g * i) / n;
     }
@@ -514,25 +474,24 @@ function pack(s: number[], letters: number, b: StitchBrief, block: TextBlock, pi
   const [m2, w2] = [blurField(mass, fw, fh, far), blurField(when, fw, fh, far)];
   // Shadows and dents reach no further than this: the light pass can skip what lies beyond.
   const first = new Float32Array(fw * fh).fill(2);
-  const reach = Math.ceil((thread * 9) / px) + 1;
+  const reach = Math.ceil((thread * 5) / px) + 1;
   for (let i = 0; i < fw * fh; i++) if (soon[i] < 2) {
     const x = i % fw, y = (i / fw) | 0;
     for (let v = Math.max(0, y - reach); v <= Math.min(fh - 1, y + reach); v++) for (let u = Math.max(0, x - reach); u <= Math.min(fw - 1, x + reach); u++) if (first[v * fw + u] > soon[i]) first[v * fw + u] = soon[i];
   }
   const full = (px * px) / pitch / 3; // what one cell of closed satin adds up to
+  const dense = new Float32Array(fw * fh);
   for (let i = 0; i < fw * fh; i++) {
-    data[i * 4] = Math.min(1, m1[i] / full);
     data[i * 4 + 1] = m1[i] > full * 0.02 ? w1[i] / m1[i] : m2[i] > 1e-6 ? w2[i] / m2[i] : 0;
-    data[i * 4 + 2] = Math.min(1, m2[i] / full);
+    dense[i] = 1 - Math.exp(-m2[i] / full / 6);
     data[i * 4 + 3] = first[i];
   }
-  return { count: n, letters: Math.min(n, letters), ends, bed, tag, thread, box, field: { data, width: fw, height: fh } };
-}
-
-/** Every line changes colour at the same heights. Where two colours meet, stitches of both are mixed: needle painting. */
-function dipSlot(y: number, rise: number, sink: number, accents: number, chance: number): number {
-  const u = clamp((y + rise) / (rise + sink), 0, 0.999);
-  return clamp(Math.floor(u * (accents + 1) + (chance - 0.5) * 0.62), 0, accents);
+  for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) {
+    const i = (y * fw + x) * 4;
+    data[i] = dense[y * fw + Math.min(fw - 1, x + 2)] - dense[y * fw + Math.max(0, x - 2)];
+    data[i + 2] = dense[Math.min(fh - 1, y + 2) * fw + x] - dense[Math.max(0, y - 2) * fw + x];
+  }
+  return { count: n, ends, bed, tag, toil, thread, box, field: { data, width: fw, height: fh } };
 }
 
 function blurField(src: Float32Array, w: number, h: number, sigma: number): Float32Array {

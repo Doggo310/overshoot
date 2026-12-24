@@ -1,4 +1,4 @@
-import { clamp, fitText, layoutText, type TextBlock } from '../../core';
+import { fitText, layoutText, type TextBlock } from '../../core';
 import { redlineIsPunct } from './diff';
 import { REDLINE_NOT_FIRST } from './marks';
 
@@ -11,12 +11,12 @@ const REDLINE_HANG = 0.42; // share of a closing mark's em that may stick out
 
 interface RedlineBreaks { text: string; cost: number; lines: number }
 
-function redlineBreak(source: string, font: string, room: number): RedlineBreaks {
+function redlineBreak(source: string, font: string, tracking: number, room: number): RedlineBreaks {
   let cost = 0;
   let lines = 0;
   const out = source.split('\n').map((para) => {
     // Measured at 100 px; `room` is the line width in em.
-    const g = layoutText(para, { font, size: 100 }).glyphs;
+    const g = layoutText(para, { font, size: 100, tracking }).glyphs;
     const n = g.length;
     if (!n) { lines++; return ''; }
     const gap = (i: number) => i > 0 && i < n && !(g[i].cjk && g[i - 1].cjk) && g[i].x - g[i - 1].x - g[i - 1].w > 8;
@@ -66,23 +66,22 @@ function redlineBreak(source: string, font: string, room: number): RedlineBreaks
 interface RedlineBox {
   font: string;
   leading: number;
+  tracking: number;
   width: number;
   height: number;
   max: number;
-  scale: number;
-  align: 'left' | 'center' | 'right';
 }
 
 /** One size for all these texts, as large as they fit but not at the price of ugly breaks. */
 function redlineSize(texts: readonly string[], o: RedlineBox): { size: number; set: string[] } {
-  const { font, leading, width, height } = o;
-  const fit = Math.min(...texts.map((s) => fitText(s || '　', { font, leading }, { width, height, max: o.max }).size));
+  const { font, leading, tracking, width, height } = o;
+  const fit = Math.min(...texts.map((s) => fitText(s || '　', { font, leading, tracking }, { width, height, max: o.max }).size));
   let size = fit;
-  let set = texts.map((s) => redlineBreak(s, font, width / fit));
+  let set = texts.map((s) => redlineBreak(s, font, tracking, width / fit));
   let top = -Infinity;
   for (let k = 1.1; k > 0.72; k -= 0.03) {
     const s = Math.min(o.max, fit * k);
-    const tries = texts.map((q) => redlineBreak(q, font, width / s));
+    const tries = texts.map((q) => redlineBreak(q, font, tracking, width / s));
     if (tries.some((q) => q.cost > 900 || (q.lines - 1) * leading * s + s * 1.1 > height)) continue;
     const worth = k * 4.2 - tries.reduce((a, q) => a + q.cost - q.lines, 0);
     if (worth > top) { top = worth; size = s; set = tries; }
@@ -95,27 +94,27 @@ function redlineSize(texts: readonly string[], o: RedlineBox): { size: number; s
  * that came out much shorter is set again in a larger one, as a typesetter would to fill the sheet.
  */
 export function redlineSetting(before: string, after: string, o: RedlineBox): [TextBlock, TextBlock] {
-  const { font, leading, width } = o;
+  const { font, leading, tracking } = o;
   const both = redlineSize([before, after], o);
   const own = redlineSize([after], { ...o, max: Math.min(o.max, both.size * 1.6) });
   const large = after.trim() !== '' && own.size > both.size * 1.16;
-  const scale = clamp(o.scale, 0.1, 1);
-  const sizes = [both.size, large ? own.size : both.size].map((v) => Math.max(6, v * scale));
-  const blocks = [both.set[0], large ? own.set[0] : both.set[1]].map((text, k) => {
-    const b = layoutText(text, { font, size: sizes[k], leading, align: 'left' });
+  const sizes = [both.size, large ? own.size : both.size].map((v) => Math.max(6, v));
+  const blocks = [both.set[0], large ? own.set[0] : both.set[1]].map((text, k) => layoutText(text, { font, size: sizes[k], leading, tracking, align: 'left' })) as [TextBlock, TextBlock];
+  // Without ligatures an f runs into the letter after it. Give it air.
+  for (const b of blocks) {
     for (const l of b.lines) {
-      const end = b.glyphs[l.to - 1];
-      const w = l.w - (end && end.cjk && redlineIsPunct(end.ch) ? REDLINE_HANG * end.w : 0);
-      const dx = o.align === 'left' ? 0 : (width - w) * (o.align === 'center' ? 0.5 : 1);
-      l.x += dx;
-      for (let i = l.from; i < l.to; i++) b.glyphs[i].x += dx;
+      let air = 0;
+      for (let i = l.from; i < l.to; i++) {
+        b.glyphs[i].x += air;
+        if (b.glyphs[i].ch === 'f' && i + 1 < l.to && /[bhijkl]/.test(b.glyphs[i + 1].ch)) air += b.size * 0.05;
+      }
+      l.w += air;
     }
-    return b;
-  }) as [TextBlock, TextBlock];
-  // Each version stands in the middle of the sheet by itself: a sentence that got shorter does not stay up at the top.
+  }
+  // A sentence that got shorter stays near the top: the pencil is put down in the room below it.
   const tall = Math.max(...blocks.map((b) => b.height));
   for (const b of blocks) {
-    const down = (tall - b.height) / 2;
+    const down = (tall - b.height) * 0.2;
     for (const l of b.lines) l.y += down;
     for (const g of b.glyphs) g.y += down;
   }
