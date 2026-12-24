@@ -9,18 +9,18 @@ export const entry: Entry = {
   line: '每個字都是真的會壓扁、黏住、彈回來的麻糬，可以捏著拉長再丟出去。',
   options: { font: '900 "OS Round TC", sans-serif' },
   presets: [
-    { name: '軟Q麻糬', options: {} },
+    { name: 'もちもち', options: {} },
     {
-      name: 'ㄉㄨㄞ ㄉㄨㄞ',
+      name: 'BOING BOING',
       options: {
-        text: 'ㄉㄨㄞ\nㄉㄨㄞ', palette: ['#e8492f', '#fff3dc', '#f6b8c4'], ground: '#f7c9a8',
+        text: 'BOING\nBOING', palette: ['#e8492f', '#fff3dc', '#f6b8c4'], ground: '#f7c9a8',
         softness: 0.75, bounce: 0.85, gravity: 15, inflate: 1.25, sheen: 1.1, flour: 0.25,
       },
     },
     {
-      name: 'BOBA',
+      name: 'CHOCO',
       options: {
-        text: 'BOBA', palette: ['#4a2a20', '#7b4a32', '#c98d5c', '#f1dcc0'], ground: '#cfe0c0',
+        text: 'CHOCO', palette: ['#4a2a20', '#7b4a32', '#c98d5c', '#f1dcc0'], ground: '#e9c9c4',
         softness: 0.25, bounce: 0.3, gravity: 32, stickiness: 0.85, inflate: 1.35, sheen: 1.3, flour: 0, speed: 1.1,
       },
     },

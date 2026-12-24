@@ -9,7 +9,7 @@ export const entry: Entry = {
   line: '長鏡頭裡的夜城，燈一直都在，只有對焦在移動。',
   options: { font: '700 "OS Sans TC", sans-serif' },
   presets: [
-    { name: '回首', options: {} },
+    { name: '深夜', options: {} },
     {
       name: 'LATE SHOW',
       options: {
@@ -18,9 +18,9 @@ export const entry: Entry = {
       },
     },
     {
-      name: '夜',
+      name: 'TOKYO',
       options: {
-        text: '夜', font: '900 "OS Serif TC", serif', lay: 'fill', pitch: 0.046, bulb: '#ff7a3a', tin: '#2a120c', street: '#ff6a24', night: '#170806',
+        text: 'TOKYO', font: '700 "OS Barlow Cond", sans-serif', lay: 'edge', pitch: 0.05, bulb: '#ff7a3a', tin: '#2a120c', street: '#ff6a24', night: '#170806',
         aperture: 2.8, focal: 100, traffic: 1, rain: 1, seed: 23, speed: 0.85,
       },
     },

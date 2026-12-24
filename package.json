@@ -9,7 +9,9 @@
     "dev": "vite showroom",
     "build": "node tools/bundle.mjs && tsc --noEmit && vite build showroom",
     "check": "tsc --noEmit",
-    "bundle": "node tools/bundle.mjs"
+    "bundle": "node tools/bundle.mjs",
+    "verify": "node tools/verify.mjs",
+    "preview": "vite preview showroom"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",

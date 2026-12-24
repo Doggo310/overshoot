@@ -17,7 +17,7 @@ import {
  * end of the avenue, and back to the sign.
  */
 const params = {
-  text: text('回首', '招牌文字', { max: 30, multiline: true }),
+  text: text('深夜', '招牌文字', { max: 30, multiline: true }),
   font: font('700 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
   lay: pick('spine', '燈泡排法', { spine: '沿筆畫', edge: '沿輪廓', fill: '鋪滿' }),
   pitch: num(0.05, '燈泡間距', { min: 0.03, max: 0.1, step: 0.002, unit: '字', hint: '相對於字的大小' }),

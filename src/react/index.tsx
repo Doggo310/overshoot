@@ -2,7 +2,7 @@
 /**
  * 任何一件 Overshoot 作品的 React 元件。只需要 React 19。MIT 授權，Copyright (c) Overshoot contributors。
  *
- *   <Overshoot of={ambiform} front="光陰" side="似箭" style={{ height: 480 }} />
+ *   <Overshoot of={ambiform} front="光影" side="時間" style={{ height: 480 }} />
  *   <Overshoot of={ambiform} time={progress * 6} />          由捲動、滑桿或影格決定時間
  *   <Overshoot of={ambiform} play={open} ref={piece} />      piece.current 是作品本身，可以呼叫 replay()
  *

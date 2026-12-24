@@ -8,7 +8,7 @@
  *   <div id="stage" style="height: 480px"></div>
  *
  *   import { bokeh } from './bokeh.js';   // 寫在 type="module" 的 script 裡
- *   const piece = bokeh('#stage', { text: '回首' });
+ *   const piece = bokeh('#stage', { text: '深夜' });
  *
  * 網頁　要經過 http 伺服器（例如 npx serve）；直接點兩下 HTML 檔，瀏覽器會擋下 import。
  * React　用同一批檔案裡的 react.tsx：<Overshoot of={bokeh} style={{ height: 480 }} />，選項寫成屬性。
@@ -32,7 +32,7 @@
  * · 開啟「含退場」與「循環」時，車流與手震會剛好接回第一格。
  *
  * 選項
- *   text         '回首'                文字，最多 30 字          招牌文字
+ *   text         '深夜'                文字，最多 30 字          招牌文字
  *   font         字重與字體名稱                                  字體
  *                '700 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
  *   lay          'spine'               spine | edge | fill       燈泡排法
@@ -286,7 +286,8 @@ function define(def) {
 
     /* ---- stage ---- */
     const root = document.createElement('div');
-    root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;';
+    // inline-size containment: the picture fills its column and never widens it.
+    root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;contain:inline-size;';
     root.dataset.overshoot = def.id;
     const voice = document.createElement('span');
     voice.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap;';
@@ -295,8 +296,6 @@ function define(def) {
     // Text styles of the page around it must not reach what the piece measured for itself.
     art.style.cssText = 'position:absolute;inset:0;text-transform:none;text-indent:0;letter-spacing:normal;word-spacing:normal;direction:ltr;';
     root.append(voice, art);
-    // Only counts when the container gives no height of its own.
-    root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
     el.append(root);
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -661,6 +660,8 @@ function define(def) {
     });
     function measure() {
       const w = root.clientWidth;
+      // The container gives no height of its own (min-height does not count): take one from the width.
+      if (w >= 8 && root.clientHeight < 8) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
       const h = root.clientHeight;
       if (w === width && h === height) return false;
       width = w;
@@ -1462,7 +1463,7 @@ const mix = (a, b, p) => a + (b - a) * p;
 /* Metres: x right, y up from the asphalt, z away from the lens. The lens looks down an avenue from a window. */
 const BOKEH_EYE = 6;
 /** What the shop signs say: tea, pharmacy, beef noodles, hotel, opticians, pawnshop, watches, ice parlour, books, barber, records, hardware. */
-const BOKEH_WORDS = ['老茶行', '西藥房', '牛肉麵', '大旅社', '眼鏡行', '當舖', '鐘錶店', '冰果室', '書局', '理髮廳', '唱片行', '五金行'];
+const BOKEH_WORDS = ['ホテル', '酒場', 'カメラ', '喫茶', 'JAZZ', '時計', 'レコード', '寿司', 'BAR', '写真', '映画館', '薬'];
 const NEAR = 46;
 const FAR = 760;
 
@@ -2368,7 +2369,7 @@ function linear(css) {
  * end of the avenue, and back to the sign.
  */
 const params = {
-  text: text('回首', '招牌文字', { max: 30, multiline: true }),
+  text: text('深夜', '招牌文字', { max: 30, multiline: true }),
   font: font('700 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
   lay: pick('spine', '燈泡排法', { spine: '沿筆畫', edge: '沿輪廓', fill: '鋪滿' }),
   pitch: num(0.05, '燈泡間距', { min: 0.03, max: 0.1, step: 0.002, unit: '字', hint: '相對於字的大小' }),

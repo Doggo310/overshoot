@@ -9,7 +9,7 @@ export const entry: Entry = {
   line: '同一座立體字，正面讀是一個詞，轉過去是另一個。',
   options: { font: '900 "OS Sans TC", sans-serif' },
   presets: [
-    { name: '光陰似箭', options: {} },
+    { name: '光影／時間', options: {} },
     { name: '開關', options: { front: '開', side: '關', paint: '#1f6f78', stone: '#ffe9c9', sunA: '#ffd08a', sunB: '#8fd3ff', soft: 0.5 } },
     { name: 'OVERTIME', options: { front: 'OVER', side: 'TIME', font: '800 "OS Archivo", sans-serif', paint: '#d9a429', stone: '#efe8dc', sunA: '#fff0d8', sunB: '#c9b8ff', soft: 0.15, grain: 0.2 } },
   ],

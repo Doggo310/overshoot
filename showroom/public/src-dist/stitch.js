@@ -27,7 +27,7 @@
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
  * · 針腳由字形算出：先找筆畫中線，再橫著筆畫走緞面繡，任何字體都能用。
- * · 圓體、黑體、粗明體都能繡，襯線會併進筆畫；字很多時自動換粗一點的線，總針數上限 14000。
+ * · 圓體和黑體最好看，粗明體適合筆畫少的字；字很多時自動換粗一點的線，總針數上限 14000。
  * · 「由上往下染」依高度換色，同一行的字都在同樣的位置變色。
  * · 移動滑鼠可以帶著燈走，按住拖曳會刷動毛氈的絨毛。
  * · 換文字或字體要重新打版，約需 0.1–0.4 秒；換顏色和燈光則立即生效。
@@ -288,7 +288,8 @@ function define(def) {
 
     /* ---- stage ---- */
     const root = document.createElement('div');
-    root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;';
+    // inline-size containment: the picture fills its column and never widens it.
+    root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;contain:inline-size;';
     root.dataset.overshoot = def.id;
     const voice = document.createElement('span');
     voice.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap;';
@@ -297,8 +298,6 @@ function define(def) {
     // Text styles of the page around it must not reach what the piece measured for itself.
     art.style.cssText = 'position:absolute;inset:0;text-transform:none;text-indent:0;letter-spacing:normal;word-spacing:normal;direction:ltr;';
     root.append(voice, art);
-    // Only counts when the container gives no height of its own.
-    root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
     el.append(root);
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -663,6 +662,8 @@ function define(def) {
     });
     function measure() {
       const w = root.clientWidth;
+      // The container gives no height of its own (min-height does not count): take one from the width.
+      if (w >= 8 && root.clientHeight < 8) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
       const h = root.clientHeight;
       if (w === width && h === height) return false;
       width = w;
@@ -1917,7 +1918,10 @@ function findStrokes(data, w, h) {
     const ends = [];
     pieces.forEach((p, i) => { if (p.from.node === id) ends.push([i, 0]); if (p.to.node === id) ends.push([i, 1]); });
     let hosts = pieces.flatMap((p, i) => (ends.some(([e]) => e === i) || nearestOn(p.pts, n.x, n.y).d > Math.max(2, n.r * 0.6) ? [] : [i]));
-    if (!hosts.length && ends.length) {
+    // The bar of an R comes back to the stem it set out from: that end goes under its own column.
+    const own = ends.length === 1 ? pieces[ends[0][0]] : null, away = own ? Math.round(n.r * 3) * 2 : 0;
+    if (!hosts.length && own && own.pts.length > away * 2 && nearestOn(ends[0][1] ? own.pts.slice(0, -away) : own.pts.slice(away), n.x, n.y).d < n.r * 0.6) own.hosts[ends[0][1]].push(ends[0][0]);
+    else if (!hosts.length && ends.length) {
       // Nobody runs straight through: the broadest column takes the corner, the others go under it.
       const [top, side] = ends.reduce((p, q) => (weight(pieces[q[0]]) > weight(pieces[p[0]]) ? q : p));
       if (side) pieces[top].to = tipEnd; else pieces[top].from = tipEnd;
@@ -2326,7 +2330,7 @@ function splitCorners(raw, depth, closed) {
     const side = (d) => { const o = []; for (let q = a1; q <= a1 * 2.2; q++) o.push(radii[at(i + d * q)]); return stitchMedian(o); };
     const uneven = Math.abs(Math.log(side(1) / side(-1))) > 0.42;
     const sharp = turnAt(i, a0 >> 1, Math.max(3, a1 >> 1)) > wide * 0.62;
-    if (wide > 2.05 || (((uneven && wide > 1) || wide > 1.85) && sharp)) bend[i] = wide;
+    if (wide > 2.05 || (((uneven && wide > 1.25) || wide > 1.85) && sharp)) bend[i] = wide;
   }
   const cuts = closed ? [] : [0];
   for (let i = lo; i < hi; i++) {
@@ -3073,18 +3077,27 @@ function pack(s, letters, b, block, pitch) {
     const i = Math.min(gw - 1, Math.max(0, Math.round((x + b.width / 2) / cell))), j = Math.min(gh - 1, Math.max(0, Math.round((y + b.height / 2) / cell)));
     return j * gw + i;
   };
-  let open = [];
-  const shut = () => { for (const i of new Set(open)) pile[i]++; open = []; };
+  // A stitch settles into the pile when its column is done, or when the column has moved on far enough to come back over it.
+  const wait = 40, touched = new Int32Array(gw * gh).fill(-1e6);
+  let open = [], settled = 0;
+  const shut = (upTo) => {
+    while (settled < open.length && open[settled][1] <= upTo) pile[open[settled++][0]]++;
+    if (settled === open.length) { open = []; settled = 0; }
+  };
   const fw = 160, fh = Math.max(8, Math.round((fw * b.height) / b.width));
   const mass = new Float32Array(fw * fh), when = new Float32Array(fw * fh), soon = new Float32Array(fw * fh).fill(2);
   for (let i = 0; i < n; i++) {
     const [ax, ay, bx, by, loft, slot, glyph, column] = s.slice(i * 8, i * 8 + 8);
-    if (i && column !== s[i * 8 - 1]) shut();
+    if (i && column !== s[i * 8 - 1]) { shut(i); touched.fill(-1e6); } else shut(i - wait);
     const len = Math.hypot(bx - ax, by - ay);
     const steps = Math.max(2, Math.ceil(len / cell));
     const probe = (u) => pile[cellOf(mix(ax, bx, u), mix(ay, by, u))];
     const h0 = Math.max(probe(0.05), probe(0.2)), h1 = Math.max(probe(0.35), probe(0.5), probe(0.65)), h2 = Math.max(probe(0.8), probe(0.95));
-    for (let k = 0; k <= steps; k++) open.push(cellOf(mix(ax, bx, k / steps), mix(ay, by, k / steps)));
+    for (let k = 0; k <= steps; k++) {
+      const c = cellOf(mix(ax, bx, k / steps), mix(ay, by, k / steps));
+      if (loft > 0 && i - touched[c] > wait) open.push([c, i]);
+      if (loft > 0) touched[c] = i;
+    }
     ends.set([ax, ay, bx, by], i * 4);
     const rnd = hash(i, b.seed, 3);
     bed.set([h0, h1, h2, thread * (1 + (rnd - 0.5) * 0.2 * b.hand) * (loft === 0 ? 0.8 : loft === 0.3 || loft === 0.31 ? 1.7 : 1)], i * 4);

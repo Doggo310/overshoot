@@ -15,7 +15,7 @@ import {
  * The simulation is two-dimensional; the puff, the light and the shadows are three-dimensional.
  */
 const params = {
-  text: text('軟Q麻糬', '文字', { max: MOCHI_MAX, multiline: true, hint: '可換行；太長會自動分行疊起來' }),
+  text: text('もちもち', '文字', { max: MOCHI_MAX, multiline: true, hint: '可換行；太長會自動分行疊起來' }),
   font: font('900 "Yuanti TC", "Hiragino Maru Gothic ProN", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
   palette: colors(['#ee6f3c', '#f9cf63', '#f4a3b4', '#fbf3e2', '#9dbb68'], '麻糬顏色', { hint: '依序分給每個字' }),
   ground: color('#9ccbe6', '背景', { clear: true, hint: '選透明時只留字和影子' }),

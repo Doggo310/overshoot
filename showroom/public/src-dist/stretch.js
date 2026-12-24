@@ -267,7 +267,8 @@ function define(def) {
 
     /* ---- stage ---- */
     const root = document.createElement('div');
-    root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;';
+    // inline-size containment: the picture fills its column and never widens it.
+    root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;contain:inline-size;';
     root.dataset.overshoot = def.id;
     const voice = document.createElement('span');
     voice.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap;';
@@ -276,8 +277,6 @@ function define(def) {
     // Text styles of the page around it must not reach what the piece measured for itself.
     art.style.cssText = 'position:absolute;inset:0;text-transform:none;text-indent:0;letter-spacing:normal;word-spacing:normal;direction:ltr;';
     root.append(voice, art);
-    // Only counts when the container gives no height of its own.
-    root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
     el.append(root);
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -642,6 +641,8 @@ function define(def) {
     });
     function measure() {
       const w = root.clientWidth;
+      // The container gives no height of its own (min-height does not count): take one from the width.
+      if (w >= 8 && root.clientHeight < 8) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
       const h = root.clientHeight;
       if (w === width && h === height) return false;
       width = w;

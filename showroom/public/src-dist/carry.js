@@ -9,7 +9,7 @@
  *
  *   import { carry } from './carry.js';   // 寫在 type="module" 的 script 裡
  *   const piece = carry('#stage', {
- *     from: 0, to: 2680000, decimals: 0, prefix: 'NT$', suffix: '元',
+ *     from: 0, to: 2680000, decimals: 0, prefix: '$',
  *     font: '600 "Barlow Condensed", "Noto Sans TC", sans-serif',
  *   });
  *
@@ -30,7 +30,7 @@
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
  * · 目標值以 0 結尾時，最後一步會帶動整排字輪，效果最重。
- * · 停下後要換數字：set({ to: 2500 }) 再 replay()，會從眼前的數字接著數；想從頭數就加上 resume: false。
+ * · 停下後要換數字：set({ to: 2500 }) 再 replay()，會從眼前的數字接著數；想從頭數就加上 resume: false（循環或含退場時也一律從頭）。
  * · 位數會變多時，先把 digits 留夠，機身才不會中途換寬度。整數最多 12 位，連小數共 13 輪，超過會停在上限並在主控台警告。
  * · 抓住最右邊的字輪上下拖就能手搖，其他地方照常捲動頁面；背景設為 transparent 會留下影子。
  *
@@ -40,8 +40,8 @@
  *   decimals     1                     0–3 位                    小數位：小數字輪用強調色，整數加小數最多 13 輪
  *   digits       4                     1–12 位                   最少位數：不足的位數補 0
  *   group        true                  true | false              千分位：逗號漆在視窗下緣
- *   prefix       ''                    文字，最多 6 字           前綴牌：例如 NT$
- *   suffix       '公里'                文字，最多 6 字           單位牌：二到四個漢字會直排
+ *   prefix       ''                    文字，最多 6 字           前綴牌：例如 $
+ *   suffix       'km'                  文字，最多 6 字           單位牌：二到四個漢字會直排
  *   font         字重與字體名稱                                  字體
  *                '600 "DIN Condensed", "Bahnschrift", "Arial Narrow", "PingFang TC", "Microsoft JhengHei", sans-serif'
  *   shell        '#5a1420'             顏色                      外殼琺瑯
@@ -49,7 +49,7 @@
  *   accent       '#b8281f'             顏色                      小數輪顏色
  *   ground       '#d3a59a'             顏色或 'transparent'      背景
  *   detent       0.7                   0–1                       頓點：慢速時每一格卡住與回彈的力道
- *   resume       true                  true | false              接著數：停下後只換目標值，就從目前的數字接著數；關閉則一律從起始值開始
+ *   resume       true                  true | false              接著數：停下後只換目標值，就從目前的數字接著數；關閉、循環或含退場時一律從起始值開始
  *   shutter      180                   0–360 °                   快門角度：字輪拖影的長度，0 = 關閉
  *
  * 每件作品都有的選項
@@ -290,7 +290,8 @@ function define(def) {
 
     /* ---- stage ---- */
     const root = document.createElement('div');
-    root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;';
+    // inline-size containment: the picture fills its column and never widens it.
+    root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;contain:inline-size;';
     root.dataset.overshoot = def.id;
     const voice = document.createElement('span');
     voice.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap;';
@@ -299,8 +300,6 @@ function define(def) {
     // Text styles of the page around it must not reach what the piece measured for itself.
     art.style.cssText = 'position:absolute;inset:0;text-transform:none;text-indent:0;letter-spacing:normal;word-spacing:normal;direction:ltr;';
     root.append(voice, art);
-    // Only counts when the container gives no height of its own.
-    root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
     el.append(root);
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -665,6 +664,8 @@ function define(def) {
     });
     function measure() {
       const w = root.clientWidth;
+      // The container gives no height of its own (min-height does not count): take one from the width.
+      if (w >= 8 && root.clientHeight < 8) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
       const h = root.clientHeight;
       if (w === width && h === height) return false;
       width = w;
@@ -1981,15 +1982,15 @@ const params = {
   decimals: num(1, '小數位', { min: 0, max: 3, step: 1, unit: '位', hint: '小數字輪用強調色，整數加小數最多 13 輪' }),
   digits: num(4, '最少位數', { min: 1, max: 12, step: 1, unit: '位', hint: '不足的位數補 0' }),
   group: flag(true, '千分位', { hint: '逗號漆在視窗下緣' }),
-  prefix: text('', '前綴牌', { max: 6, hint: '例如 NT$' }),
-  suffix: text('公里', '單位牌', { max: 6, hint: '二到四個漢字會直排' }),
+  prefix: text('', '前綴牌', { max: 6, hint: '例如 $' }),
+  suffix: text('km', '單位牌', { max: 6, hint: '二到四個漢字會直排' }),
   font: font('600 "DIN Condensed", "Bahnschrift", "Arial Narrow", "PingFang TC", "Microsoft JhengHei", sans-serif'),
   shell: color('#5a1420', '外殼琺瑯'),
   drum: color('#efe5d0', '字輪顏色', { hint: '數字自動取深或淺' }),
   accent: color('#b8281f', '小數輪顏色'),
   ground: color('#d3a59a', '背景', { clear: true }),
   detent: num(0.7, '頓點', { min: 0, max: 1, hint: '慢速時每一格卡住與回彈的力道' }),
-  resume: flag(true, '接著數', { hidden: true, hint: '停下後只換目標值，就從目前的數字接著數；關閉則一律從起始值開始' }),
+  resume: flag(true, '接著數', { hidden: true, hint: '停下後只換目標值，就從目前的數字接著數；關閉、循環或含退場時一律從起始值開始' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '字輪拖影的長度，0 = 關閉' }),
 };
 
@@ -2230,8 +2231,8 @@ function mount(host) {
       const o = host.opts;
       // A new target while the last number stands there: go on from that number. The note travels with the options,
       // so the score, which is written from the options alone, knows about it too.
-      if (changed.has('from') || changed.has('resume')) o[carriedOn] = undefined;
-      else if (changed.has('to') && changed.size === 1 && o.resume && showing !== null) o[carriedOn] = Math.round(showing) / count.scale;
+      if (changed.has('from') || !o.resume || o.loop || o.exit) o[carriedOn] = undefined; // a loop needs its opening shot
+      else if (changed.has('to') && changed.size === 1 && showing !== null) o[carriedOn] = Math.round(showing) / count.scale;
       showing = null;
       const all = changed.has('*');
       const has = (...k) => all || k.some((x) => changed.has(x));
@@ -2332,7 +2333,9 @@ function mount(host) {
       seen = t;
       const p = inputAt(s, count, Math.min(t, st.taken), o.detent) + st.hand;
       const landed = t >= s.tracks.count.keys[s.tracks.count.keys.length - 1].t || st.taken < 1e9;
-      showing = landed && t <= s.hold ? p : null;
+      // Only a number it was seen to roll to counts: after three quick set() calls it still goes on from the last of those.
+      if (!landed || t > s.hold) showing = null;
+      else if (!still) showing = p;
       const b = locate(t);
       crank.style.transform = `translate(${b[0] * host.width}px, ${b[1] * host.height}px)`;
       crank.style.width = `${(b[2] - b[0]) * host.width}px`;

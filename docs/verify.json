@@ -1,12 +1,12 @@
 {
- "date": "2026-12-23",
- "seconds": 147,
+ "date": "2026-12-24",
+ "seconds": 113,
  "stage": "96×60",
  "scriptTimes": "milliseconds of JavaScript on the main thread at 4× CPU slowdown (Chrome DevTools throttling); GPU work not included",
  "bundleErrors": [],
  "behave": [
+  "ok   in a grid it is as wide as the page, not as its height asks for",
   "ok   min-height, padding and existing content all give a stage",
-  "FAIL in a grid it is as wide as the page, not as its height asks for 720",
   "ok   manual play() starts at the top",
   "ok   interactive: false ignores the pointer",
   "ok   pause() after ready holds; set trigger starts",
@@ -19,13 +19,13 @@
   "ok   seek(t, true) draws before it returns",
   "ok   without WebGL2 the text is shown instead",
   "ok   carry: a finger can turn the wheel up and down",
-  "FAIL React: StrictMode keeps one instance, plays it, says ready once, leaves nothing [0,true,0,1,true]",
+  "ok   React: StrictMode keeps one instance, plays it, says ready once, leaves nothing",
   "ok   React: exact time is drawn before the render is done",
   "ok   React: time driven by scrolling follows, never plays, ignores a tap",
   "ok   React: rapid changes of options and play end where the last render says",
   "ok   React: play shows the poster under reduced motion",
-  "ok   a steady 30 fps keeps its resolution",
-  "ok   React: far below the fold nothing is built, even with onReady"
+  "ok   React: far below the fold nothing is built, even with onReady",
+  "ok   a steady 30 fps keeps its resolution"
  ],
  "pieces": {
   "ambiform": {
@@ -47,7 +47,7 @@
    },
    "poster": {
     "time": 1.84,
-    "inkShare": 0.707
+    "inkShare": 0.716
    },
    "options": {
     "checked": 16,
@@ -94,23 +94,23 @@
    },
    "script": {
     "kind": "webgl",
-    "median": 0.3,
-    "p95": 2.9,
-    "worst": 4.8,
-    "mount": 40.7,
-    "layout": 293.6,
+    "median": 0.4,
+    "p95": 3.1,
+    "worst": 3.4,
+    "mount": 26.8,
+    "layout": 367.5,
     "colorLayout": 0.1,
     "tint": "paint",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 1708,
-    "idle": 2749,
-    "poster": 661,
-    "options": 5358,
-    "text": 6755,
-    "leaks": 12348,
-    "script": 2310
+    "seek": 1651,
+    "idle": 2756,
+    "poster": 721,
+    "options": 6019,
+    "text": 6913,
+    "leaks": 14507,
+    "script": 3000
    }
   },
   "bokeh": {
@@ -123,7 +123,7 @@
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 15,
+    "playing": 13,
     "offscreen": 0,
     "back": 12,
     "paused": 0,
@@ -132,7 +132,7 @@
    },
    "poster": {
     "time": 4.96,
-    "inkShare": 0.813
+    "inkShare": 0.808
    },
    "options": {
     "checked": 21,
@@ -178,23 +178,23 @@
    },
    "script": {
     "kind": "webgl",
-    "median": 1.5,
-    "p95": 4.1,
-    "worst": 4.4,
-    "mount": 53.2,
-    "layout": 47.6,
-    "colorLayout": 1.3,
+    "median": 3.6,
+    "p95": 8,
+    "worst": 8.3,
+    "mount": 69.5,
+    "layout": 85.6,
+    "colorLayout": 1.2,
     "tint": "bulb",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 1589,
-    "idle": 2682,
-    "poster": 644,
-    "options": 6169,
-    "text": 2082,
-    "leaks": 11774,
-    "script": 3927
+    "seek": 1837,
+    "idle": 2703,
+    "poster": 695,
+    "options": 7064,
+    "text": 2621,
+    "leaks": 13692,
+    "script": 6093
    }
   },
   "carry": {
@@ -207,7 +207,7 @@
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 3,
+    "playing": 5,
     "offscreen": 0,
     "back": 12,
     "paused": 0,
@@ -264,40 +264,36 @@
    },
    "script": {
     "kind": "webgl",
-    "median": 0.2,
-    "p95": 0.8,
-    "worst": 5.8,
-    "mount": 34.4,
-    "layout": 106.3,
-    "colorLayout": 4.4,
+    "median": 0.9,
+    "p95": 3.1,
+    "worst": 3.3,
+    "mount": 31.8,
+    "layout": 99.1,
+    "colorLayout": 1.1,
     "tint": "shell",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 1763,
-    "idle": 2703,
-    "poster": 637,
-    "options": 7030,
-    "text": 2838,
-    "leaks": 13352,
-    "script": 2163
+    "seek": 1712,
+    "idle": 2713,
+    "poster": 698,
+    "options": 7828,
+    "text": 3329,
+    "leaks": 15650,
+    "script": 3161
    }
   },
   "mochi": {
-   "ok": false,
-   "fail": [
-    "seek: going backwards gives other pixels at 0.62 s [10 of 23040 values, by up to 2 of 255]",
-    "seek: a new instance gives other pixels at 0.62 s [10 of 23040 values, by up to 2 of 255]"
-   ],
+   "ok": true,
+   "fail": [],
    "note": [
-    "no visible change in any sampled frame: shutter = 0",
-    "leaks: slow to create here, 32 cycles instead of 50",
-    "script: 1 draw in 20 needs over 12 ms at 4× slowdown"
+    "leaks: slow to create here, 26 cycles instead of 50",
+    "script: 1 draw in 20 needs over 14.8 ms at 4× slowdown"
    ],
-   "seek": false,
-   "remount": false,
+   "seek": true,
+   "remount": true,
    "idle": {
-    "playing": 16,
+    "playing": 17,
     "offscreen": 0,
     "back": 12,
     "paused": 0,
@@ -306,14 +302,12 @@
    },
    "poster": {
     "time": 5.83,
-    "inkShare": 0.785
+    "inkShare": 0.787
    },
    "options": {
     "checked": 25,
     "bad": [],
-    "noVisibleChange": [
-     "shutter = 0"
-    ],
+    "noVisibleChange": [],
     "skipped": []
    },
    "text": {
@@ -348,27 +342,27 @@
      "intervals": 0,
      "elements": 0
     },
-    "cycles": 32
+    "cycles": 26
    },
    "script": {
     "kind": "webgl",
-    "median": 4.2,
-    "p95": 12,
-    "worst": 25.4,
-    "mount": 75.6,
-    "layout": 889.3,
-    "colorLayout": 0.1,
+    "median": 5.2,
+    "p95": 14.8,
+    "worst": 17,
+    "mount": 83.3,
+    "layout": 204.5,
+    "colorLayout": 0.5,
     "tint": "ground",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 3920,
-    "idle": 3474,
-    "poster": 1003,
-    "options": 16663,
-    "text": 5728,
-    "leaks": 12422,
-    "script": 12266
+    "seek": 3559,
+    "idle": 3013,
+    "poster": 861,
+    "options": 8343,
+    "text": 5519,
+    "leaks": 11699,
+    "script": 10578
    }
   },
   "redline": {
@@ -442,23 +436,23 @@
    },
    "script": {
     "kind": "2d",
-    "median": 0.2,
-    "p95": 7.8,
-    "worst": 8.6,
+    "median": 1,
+    "p95": 7.9,
+    "worst": 12.4,
     "mount": 2.8,
-    "layout": 134,
-    "colorLayout": 12,
+    "layout": 172,
+    "colorLayout": 18.7,
     "tint": "pencil",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 867,
-    "idle": 2683,
-    "poster": 698,
-    "options": 5330,
-    "text": 5859,
-    "leaks": 2061,
-    "script": 738
+    "seek": 914,
+    "idle": 2694,
+    "poster": 719,
+    "options": 5508,
+    "text": 7174,
+    "leaks": 2483,
+    "script": 1075
    }
   },
   "slitscan": {
@@ -468,7 +462,7 @@
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 17,
+    "playing": 18,
     "offscreen": 0,
     "back": 12,
     "paused": 0,
@@ -523,22 +517,22 @@
    "script": {
     "kind": "webgl",
     "median": 0.1,
-    "p95": 0.6,
-    "worst": 0.6,
-    "mount": 46.8,
-    "layout": 527.5,
-    "colorLayout": 0.1,
+    "p95": 0.7,
+    "worst": 0.8,
+    "mount": 24.6,
+    "layout": 771.6,
+    "colorLayout": 0,
     "tint": "ground",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 563,
-    "idle": 2822,
-    "poster": 722,
-    "options": 1943,
-    "text": 2227,
-    "leaks": 7429,
-    "script": 1389
+    "seek": 670,
+    "idle": 2866,
+    "poster": 795,
+    "options": 2403,
+    "text": 2641,
+    "leaks": 8690,
+    "script": 1890
    }
   },
   "stitch": {
@@ -547,12 +541,12 @@
    "note": [
     "no visible change in any sampled frame: thread, longest = 30",
     "leaks: slow to create here, 26 cycles instead of 50",
-    "script: 1 draw in 20 needs over 9.5 ms at 4× slowdown"
+    "script: 1 draw in 20 needs over 15.3 ms at 4× slowdown"
    ],
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 13,
+    "playing": 15,
     "offscreen": 0,
     "back": 12,
     "paused": 0,
@@ -561,7 +555,7 @@
    },
    "poster": {
     "time": 5.73,
-    "inkShare": 0.82
+    "inkShare": 0.818
    },
    "options": {
     "checked": 24,
@@ -608,30 +602,31 @@
    },
    "script": {
     "kind": "webgl",
-    "median": 1.5,
-    "p95": 9.5,
-    "worst": 15.3,
-    "mount": 101.6,
-    "layout": 531.2,
-    "colorLayout": 0.1,
+    "median": 5.6,
+    "p95": 15.3,
+    "worst": 21.5,
+    "mount": 141.3,
+    "layout": 925.7,
+    "colorLayout": 0.2,
     "tint": "cloth",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 2843,
-    "idle": 2851,
-    "poster": 779,
-    "options": 27849,
-    "text": 4884,
-    "leaks": 14004,
-    "script": 3568
+    "seek": 3581,
+    "idle": 2884,
+    "poster": 829,
+    "options": 23372,
+    "text": 3891,
+    "leaks": 13961,
+    "script": 5077
    }
   },
   "stretch": {
    "ok": true,
    "fail": [],
    "note": [
-    "no visible change in any sampled frame: perRow"
+    "no visible change in any sampled frame: perRow",
+    "script: 1 draw in 20 needs over 8.6 ms at 4× slowdown"
    ],
    "seek": true,
    "remount": true,
@@ -691,23 +686,23 @@
    },
    "script": {
     "kind": "2d",
-    "median": 2,
-    "p95": 4.1,
-    "worst": 5.6,
-    "mount": 0.7,
+    "median": 3.2,
+    "p95": 8.6,
+    "worst": 13.6,
+    "mount": 0.5,
     "layout": 0.5,
-    "colorLayout": 0,
+    "colorLayout": 0.1,
     "tint": "paper",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 173,
-    "idle": 2651,
-    "poster": 639,
-    "options": 967,
-    "text": 1173,
-    "leaks": 1570,
-    "script": 198
+    "seek": 258,
+    "idle": 2657,
+    "poster": 690,
+    "options": 1746,
+    "text": 1782,
+    "leaks": 1594,
+    "script": 538
    }
   }
  }

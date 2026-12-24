@@ -8,7 +8,7 @@
  *   <div id="stage" style="height: 480px"></div>
  *
  *   import { mochi } from './mochi';
- *   const piece = mochi('#stage', { text: '軟Q麻糬', font: '900 "Chiron GoRound TC", sans-serif' });
+ *   const piece = mochi('#stage', { text: 'もちもち', font: '900 "Chiron GoRound TC", sans-serif' });
  *
  * 網頁　這個檔案要經過 Vite 之類的建置工具；沒有建置工具就改用 mochi.js。
  * React　用同一批檔案裡的 react.tsx：<Overshoot of={mochi} style={{ height: 480 }} />，選項寫成屬性。
@@ -32,7 +32,7 @@
  * · 點字腳下的地板會震一下，站著的字會跟著跳；丟遠的字會自己跳回原位。
  *
  * 選項
- *   text         '軟Q麻糬'             文字，最多 32 字          文字：可換行；太長會自動分行疊起來
+ *   text         'もちもち'            文字，最多 32 字          文字：可換行；太長會自動分行疊起來
  *   font         字重與字體名稱                                  字體
  *                '900 "Yuanti TC", "Hiragino Maru Gothic ProN", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
  *   palette      顏色陣列                                        麻糬顏色：依序分給每個字
@@ -501,7 +501,8 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
 
     /* ---- stage ---- */
     const root = document.createElement('div');
-    root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;';
+    // inline-size containment: the picture fills its column and never widens it.
+    root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;contain:inline-size;';
     root.dataset.overshoot = def.id;
     const voice = document.createElement('span');
     voice.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap;';
@@ -510,8 +511,6 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     // Text styles of the page around it must not reach what the piece measured for itself.
     art.style.cssText = 'position:absolute;inset:0;text-transform:none;text-indent:0;letter-spacing:normal;word-spacing:normal;direction:ltr;';
     root.append(voice, art);
-    // Only counts when the container gives no height of its own.
-    root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
     el.append(root);
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -876,6 +875,8 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     });
     function measure() {
       const w = root.clientWidth;
+      // The container gives no height of its own (min-height does not count): take one from the width.
+      if (w >= 8 && root.clientHeight < 8) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
       const h = root.clientHeight;
       if (w === width && h === height) return false;
       width = w;
@@ -3358,7 +3359,7 @@ function linear(css: string): [number, number, number, number] {
  * The simulation is two-dimensional; the puff, the light and the shadows are three-dimensional.
  */
 const params = {
-  text: text('軟Q麻糬', '文字', { max: MOCHI_MAX, multiline: true, hint: '可換行；太長會自動分行疊起來' }),
+  text: text('もちもち', '文字', { max: MOCHI_MAX, multiline: true, hint: '可換行；太長會自動分行疊起來' }),
   font: font('900 "Yuanti TC", "Hiragino Maru Gothic ProN", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
   palette: colors(['#ee6f3c', '#f9cf63', '#f4a3b4', '#fbf3e2', '#9dbb68'], '麻糬顏色', { hint: '依序分給每個字' }),
   ground: color('#9ccbe6', '背景', { clear: true, hint: '選透明時只留字和影子' }),

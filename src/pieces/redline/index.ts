@@ -668,8 +668,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const a = fly(from, to, smooth(0.35, 1, far), 0);
       return { x: a.x + Math.sin(far * Math.PI) * S * 0.9, y: a.y, lift: 0.75 * (1 - smooth(0.8, 1, far)) };
     }
-    const last = all(k - 1);
-    const from = stop(last[last.length - 1]);
+    // At thumbnail sizes a note can be too small to write, and its mark has no strokes.
+    let j = k - 1;
+    while (j > 0 && !all(j).length) j--;
+    const last = all(j);
+    const from = last.length ? stop(last[last.length - 1]) : to;
     const span = t1 - t0;
     const v = (t - t0) / Math.max(1e-6, span);
     if (span > 0.42 && k < E) {

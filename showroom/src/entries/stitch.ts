@@ -10,7 +10,7 @@ export const entry: Entry = {
   options: { font: '800 "OS Round TC", sans-serif' },
   presets: [
     { name: '慢慢來', options: {} },
-    { name: '平安', options: { text: '平安', font: '900 "OS Serif TC", serif', cloth: '#7d1a1f', yarn: '#e8b547', accents: ['#f3dfb4'], accentOn: 'outline', thread: 8, longest: 30, gloss: 1.6, rake: 20, outline: 0.07 } },
+    { name: '疾風', options: { text: '疾風', font: '900 "OS Sans TC", sans-serif', cloth: '#16224a', yarn: '#e9e4d6', accents: ['#d9a441'], accentOn: 'outline', thread: 8, longest: 30, gloss: 1.6, rake: 20, outline: 0.07 } },
     { name: 'Slow down', options: { text: 'Slow\ndown', font: '800 "OS Archivo", sans-serif', cloth: '#b9a583', yarn: '#24406e', accents: ['#2f7f86', '#c4502f'], accentOn: 'dip', thread: 12, hand: 0.8, outline: 0.09, rake: 30, speed: 1.15 } },
   ],
   ground: '#1b4030',

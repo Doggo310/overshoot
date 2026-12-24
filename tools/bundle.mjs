@@ -316,10 +316,10 @@ function prevEnd(file, s) {
  * here gets its own defaults and the first text option.
  */
 const EXAMPLES = {
-  ambiform: { options: { front: '光陰', side: '似箭' }, fonts: ['Noto Sans TC:900'] },
-  bokeh: { options: { text: '回首' }, fonts: ['Noto Sans TC:700'] },
-  carry: { options: { from: 0, to: 2680000, decimals: 0, prefix: 'NT$', suffix: '元', font: '600 "Barlow Condensed", "Noto Sans TC", sans-serif' }, fonts: ['Barlow Condensed:600', 'Noto Sans TC:600'] },
-  mochi: { options: { text: '軟Q麻糬', font: '900 "Chiron GoRound TC", sans-serif' }, fonts: ['Chiron GoRound TC:900'] },
+  ambiform: { options: { front: '光影', side: '時間' }, fonts: ['Noto Sans TC:900'] },
+  bokeh: { options: { text: '深夜' }, fonts: ['Noto Sans TC:700'] },
+  carry: { options: { from: 0, to: 2680000, decimals: 0, prefix: '$', font: '600 "Barlow Condensed", "Noto Sans TC", sans-serif' }, fonts: ['Barlow Condensed:600', 'Noto Sans TC:600'] },
+  mochi: { options: { text: 'もちもち', font: '900 "Chiron GoRound TC", sans-serif' }, fonts: ['Chiron GoRound TC:900'] },
   redline: { options: { before: '先交稿，再改稿。', after: '先改稿，再交稿。', note: '每次都這樣' }, fonts: ['Noto Serif TC:900', 'Iansui'] },
   slitscan: { options: { front: '過去', back: '現在' }, fonts: ['Noto Sans TC:900'] },
   stitch: { options: { text: '慢慢來', font: '800 "Chiron GoRound TC", sans-serif' }, fonts: ['Chiron GoRound TC:800'] },

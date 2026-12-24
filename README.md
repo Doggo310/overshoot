@@ -68,7 +68,7 @@ docs/                怎麼做新作品、檢查結果、部署範例
 <div id="stage" style="height: 480px"></div>
 <script type="module">
   import { carry } from './overshoot/carry.js';
-  carry('#stage', { to: 2680000, decimals: 0, prefix: 'NT$', suffix: '元', font: '600 "Barlow Condensed", "Noto Sans TC", sans-serif' });
+  carry('#stage', { to: 2680000, decimals: 0, prefix: '$', font: '600 "Barlow Condensed", "Noto Sans TC", sans-serif' });
 </script>
 </html>
 ```
@@ -80,7 +80,7 @@ docs/                怎麼做新作品、檢查結果、部署範例
 ```js
 import { ambiform } from './overshoot/ambiform.js';
 
-const piece = ambiform('#stage', { front: '光陰', side: '似箭', trigger: 'manual' });
+const piece = ambiform('#stage', { front: '光影', side: '時間', trigger: 'manual' });
 button.onclick = () => piece.replay();
 piece.on('end', () => console.log(piece.duration));
 piece.set({ side: '如梭', paint: '#1f6f78' });   // 原地更新
@@ -101,7 +101,7 @@ piece.destroy();                                 // 移除元素之前
 import { Overshoot } from './overshoot/react';
 import { ambiform } from './overshoot/ambiform';
 
-<Overshoot of={ambiform} front="光陰" side="似箭" style={{ height: 480 }} />
+<Overshoot of={ambiform} front="光影" side="時間" style={{ height: 480 }} />
 <Overshoot of={ambiform} play={open} style={{ height: 480 }} />
 <Overshoot of={ambiform} time={progress * 6} style={{ height: 480 }} />
 ```

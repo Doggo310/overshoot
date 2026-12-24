@@ -12,8 +12,8 @@ import {
  * Two suns throw both readings onto the walls at the same time, and one day passes per loop.
  */
 const params = {
-  front: text('光陰', '正面的字', { max: 10, hint: '直排，最多十個字；超過五個字會分成兩座' }),
-  side: text('似箭', '側面的字', { max: 10, hint: '最多十個字；字數不同時，短的一邊會重複補滿' }),
+  front: text('光影', '正面的字', { max: 10, hint: '直排，最多十個字；超過五個字會分成兩座' }),
+  side: text('時間', '側面的字', { max: 10, hint: '最多十個字；字數不同時，短的一邊會重複補滿' }),
   font: font('900 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
   paint: color('#c9405f', '空間顏色', { hint: '牆、地板與台座同一個顏色，層次全部來自光' }),
   stone: color('#f6e7da', '立體字顏色'),

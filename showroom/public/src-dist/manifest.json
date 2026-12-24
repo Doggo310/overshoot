@@ -8,15 +8,15 @@
    "webgl2": true,
    "ts": {
     "file": "ambiform.ts",
-    "bytes": 100502,
-    "gzip": 35063,
-    "lines": 2289
+    "bytes": 102196,
+    "gzip": 35916,
+    "lines": 2300
    },
    "js": {
     "file": "ambiform.js",
-    "bytes": 86996,
-    "gzip": 30865,
-    "lines": 2021
+    "bytes": 88682,
+    "gzip": 31694,
+    "lines": 2032
    },
    "core": [
     "params",
@@ -41,15 +41,15 @@
    "webgl2": true,
    "ts": {
     "file": "bokeh.ts",
-    "bytes": 144609,
-    "gzip": 49457,
-    "lines": 3213
+    "bytes": 144765,
+    "gzip": 49516,
+    "lines": 3214
    },
    "js": {
     "file": "bokeh.js",
-    "bytes": 125920,
-    "gzip": 43665,
-    "lines": 2838
+    "bytes": 126076,
+    "gzip": 43721,
+    "lines": 2839
    },
    "core": [
     "params",
@@ -74,15 +74,15 @@
    "webgl2": true,
    "ts": {
     "file": "carry.ts",
-    "bytes": 122060,
-    "gzip": 43022,
-    "lines": 2671
+    "bytes": 122485,
+    "gzip": 43202,
+    "lines": 2674
    },
    "js": {
     "file": "carry.js",
-    "bytes": 106858,
-    "gzip": 38347,
-    "lines": 2369
+    "bytes": 107283,
+    "gzip": 38526,
+    "lines": 2372
    },
    "core": [
     "params",
@@ -106,15 +106,15 @@
    "webgl2": true,
    "ts": {
     "file": "mochi.ts",
-    "bytes": 174976,
-    "gzip": 58861,
-    "lines": 3952
+    "bytes": 175160,
+    "gzip": 58940,
+    "lines": 3953
    },
    "js": {
     "file": "mochi.js",
-    "bytes": 153932,
-    "gzip": 52356,
-    "lines": 3508
+    "bytes": 154116,
+    "gzip": 52425,
+    "lines": 3509
    },
    "core": [
     "params",
@@ -139,15 +139,15 @@
    "webgl2": false,
    "ts": {
     "file": "redline.ts",
-    "bytes": 171568,
-    "gzip": 57864,
-    "lines": 3749
+    "bytes": 171747,
+    "gzip": 57935,
+    "lines": 3750
    },
    "js": {
     "file": "redline.js",
-    "bytes": 149275,
-    "gzip": 51208,
-    "lines": 3338
+    "bytes": 149454,
+    "gzip": 51283,
+    "lines": 3339
    },
    "core": [
     "params",
@@ -171,15 +171,15 @@
    "webgl2": true,
    "ts": {
     "file": "slitscan.ts",
-    "bytes": 90144,
-    "gzip": 32247,
-    "lines": 2066
+    "bytes": 90323,
+    "gzip": 32327,
+    "lines": 2067
    },
    "js": {
     "file": "slitscan.js",
-    "bytes": 75430,
-    "gzip": 27442,
-    "lines": 1752
+    "bytes": 75609,
+    "gzip": 27512,
+    "lines": 1753
    },
    "core": [
     "params",
@@ -203,15 +203,15 @@
    "webgl2": true,
    "ts": {
     "file": "stitch.ts",
-    "bytes": 202029,
-    "gzip": 67572,
-    "lines": 4197
+    "bytes": 203098,
+    "gzip": 67930,
+    "lines": 4210
    },
    "js": {
     "file": "stitch.js",
-    "bytes": 180249,
-    "gzip": 61034,
-    "lines": 3826
+    "bytes": 181300,
+    "gzip": 61388,
+    "lines": 3839
    },
    "core": [
     "params",
@@ -237,15 +237,15 @@
    "webgl2": false,
    "ts": {
     "file": "stretch.ts",
-    "bytes": 144231,
-    "gzip": 48295,
-    "lines": 2950
+    "bytes": 144410,
+    "gzip": 48372,
+    "lines": 2951
    },
    "js": {
     "file": "stretch.js",
-    "bytes": 124451,
-    "gzip": 42101,
-    "lines": 2574
+    "bytes": 124630,
+    "gzip": 42174,
+    "lines": 2575
    },
    "core": [
     "params",
@@ -265,13 +265,13 @@
   "ts": {
    "file": "react.tsx",
    "bytes": 5014,
-   "gzip": 2434,
+   "gzip": 2428,
    "lines": 99
   },
   "js": {
    "file": "react.js",
    "bytes": 3482,
-   "gzip": 1776,
+   "gzip": 1772,
    "lines": 70
   }
  }

@@ -13,16 +13,16 @@ export const entry: Entry = {
   presets: [
     { name: '里程', options: {} },
     {
-      name: '連假倒數',
+      name: 'T-MINUS',
       options: {
-        from: 100, to: 0, decimals: 0, digits: 3, prefix: '離連假', suffix: '天', font: '700 "OS B612 Mono", "OS Sans TC", sans-serif',
+        from: 100, to: 0, decimals: 0, digits: 3, prefix: 'T−', suffix: 'DAYS', font: '700 "OS B612 Mono", "OS Sans TC", sans-serif',
         shell: '#2f3a36', drum: '#17191a', accent: '#d8a62c', ground: '#c9c3b4', detent: 1,
       },
     },
     {
-      name: '募資金額',
+      name: '票房',
       options: {
-        from: 0, to: 2680000, decimals: 0, digits: 7, prefix: '已募得', suffix: '元', font: '700 "OS Archivo", "OS Sans TC", sans-serif',
+        from: 0, to: 2680000, decimals: 0, digits: 7, prefix: '$', suffix: '', font: '700 "OS Archivo", "OS Sans TC", sans-serif',
         shell: '#e9e2d3', drum: '#fbf7ee', accent: '#1d3f8f', ground: '#1f3a5f', shutter: 260, detent: 0.4, speed: 1.1,
       },
     },

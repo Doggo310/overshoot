@@ -3,7 +3,7 @@ import { clamp, stream, type GL, type Mesh } from '../../core';
 /* Metres: x right, y up from the asphalt, z away from the lens. The lens looks down an avenue from a window. */
 export const BOKEH_EYE = 6;
 /** What the shop signs say: tea, pharmacy, beef noodles, hotel, opticians, pawnshop, watches, ice parlour, books, barber, records, hardware. */
-export const BOKEH_WORDS = ['老茶行', '西藥房', '牛肉麵', '大旅社', '眼鏡行', '當舖', '鐘錶店', '冰果室', '書局', '理髮廳', '唱片行', '五金行'];
+export const BOKEH_WORDS = ['ホテル', '酒場', 'カメラ', '喫茶', 'JAZZ', '時計', 'レコード', '寿司', 'BAR', '写真', '映画館', '薬'];
 const NEAR = 46;
 const FAR = 760;
 

@@ -5,8 +5,8 @@ import { Overshoot } from './overshoot/react';
 
 /** 兩件複製過來的作品，加上複製過來的 React 元件。這裡沒有任何東西依賴 Overshoot 的儲存庫。 */
 export function App() {
-  const [front, setFront] = useState('光陰');
-  const [side, setSide] = useState('似箭');
+  const [front, setFront] = useState('光影');
+  const [side, setSide] = useState('時間');
   const [time, setTime] = useState(2.4);
   const [length, setLength] = useState(8);
   const block = useRef<ReturnType<typeof ambiform>>(null);

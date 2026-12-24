@@ -8,7 +8,7 @@
  *   <div id="stage" style="height: 480px"></div>
  *
  *   import { ambiform } from './ambiform.js';   // 寫在 type="module" 的 script 裡
- *   const piece = ambiform('#stage', { front: '光陰', side: '似箭' });
+ *   const piece = ambiform('#stage', { front: '光影', side: '時間' });
  *
  * 網頁　要經過 http 伺服器（例如 npx serve）；直接點兩下 HTML 檔，瀏覽器會擋下 import。
  * React　用同一批檔案裡的 react.tsx：<Overshoot of={ambiform} style={{ height: 480 }} />，選項寫成屬性。
@@ -26,14 +26,14 @@
  * 軌道　drop 落下、sun 日出日落、slide 影子偏移、orbit 鏡頭繞行、rise 鏡頭高度、dolly 鏡頭遠近、twist 轉身、leave 升空
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
- * · 兩個詞都直排，一到四個字最好看；字數不同時短的會重複補滿。
- * · 筆畫粗的字體影子才清楚，建議字重 700 以上。
+ * · 兩個詞都直排，一到四個字最好看；超過五個字會分成兩座，最多十個字。
+ * · 字數不同時短的會重複補滿；筆畫粗的字最清楚，建議字重 700 以上。
  * · 每個像素都做光線步進，手機上建議高度不超過 600 px。
- * · 左右拖曳可以轉動，放開會對齊到最近的一面。
+ * · 左右拖曳可以轉動，放開會停在讀得懂的那兩面。
  *
  * 選項
- *   front        '光陰'                文字，最多 10 字          正面的字：直排，最多十個字；超過五個字會分成兩座
- *   side         '似箭'                文字，最多 10 字          側面的字：最多十個字；字數不同時，短的一邊會重複補滿
+ *   front        '光影'                文字，最多 10 字          正面的字：直排，最多十個字；超過五個字會分成兩座
+ *   side         '時間'                文字，最多 10 字          側面的字：最多十個字；字數不同時，短的一邊會重複補滿
  *   font         字重與字體名稱                                  字體
  *                '900 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
  *   paint        '#c9405f'             顏色                      空間顏色：牆、地板與台座同一個顏色，層次全部來自光
@@ -43,7 +43,7 @@
  *   sun          8                     4–40 °                    日照角度：越高，牆上的字越往地板滑落
  *   soft         0.3                   0–1                       影子柔邊
  *   grain        0.5                   0–1                       灰泥顆粒
- *   zoom         1                     0.6–1.6 ×                 取景
+ *   zoom         1                     0.6–1.3 ×                 取景
  *   shutter      180                   0–360 °                   快門角度：動態模糊的長度，0 = 關閉
  *   room         true                  true | false              牆與地板：關閉時只留下立體字，背景透明
  *
@@ -285,7 +285,8 @@ function define(def) {
 
     /* ---- stage ---- */
     const root = document.createElement('div');
-    root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;';
+    // inline-size containment: the picture fills its column and never widens it.
+    root.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;contain:inline-size;';
     root.dataset.overshoot = def.id;
     const voice = document.createElement('span');
     voice.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre-wrap;';
@@ -294,8 +295,6 @@ function define(def) {
     // Text styles of the page around it must not reach what the piece measured for itself.
     art.style.cssText = 'position:absolute;inset:0;text-transform:none;text-indent:0;letter-spacing:normal;word-spacing:normal;direction:ltr;';
     root.append(voice, art);
-    // Only counts when the container gives no height of its own.
-    root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
     el.append(root);
 
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -660,6 +659,8 @@ function define(def) {
     });
     function measure() {
       const w = root.clientWidth;
+      // The container gives no height of its own (min-height does not count): take one from the width.
+      if (w >= 8 && root.clientHeight < 8) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
       const h = root.clientHeight;
       if (w === width && h === height) return false;
       width = w;
@@ -1352,8 +1353,8 @@ function transform(grid, w, h) {
  * Two suns throw both readings onto the walls at the same time, and one day passes per loop.
  */
 const params = {
-  front: text('光陰', '正面的字', { max: 10, hint: '直排，最多十個字；超過五個字會分成兩座' }),
-  side: text('似箭', '側面的字', { max: 10, hint: '最多十個字；字數不同時，短的一邊會重複補滿' }),
+  front: text('光影', '正面的字', { max: 10, hint: '直排，最多十個字；超過五個字會分成兩座' }),
+  side: text('時間', '側面的字', { max: 10, hint: '最多十個字；字數不同時，短的一邊會重複補滿' }),
   font: font('900 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
   paint: color('#c9405f', '空間顏色', { hint: '牆、地板與台座同一個顏色，層次全部來自光' }),
   stone: color('#f6e7da', '立體字顏色'),
@@ -1362,7 +1363,7 @@ const params = {
   sun: num(8, '日照角度', { min: 4, max: 40, step: 1, unit: '°', hint: '越高，牆上的字越往地板滑落' }),
   soft: num(0.3, '影子柔邊', { min: 0, max: 1 }),
   grain: num(0.5, '灰泥顆粒', { min: 0, max: 1 }),
-  zoom: num(1, '取景', { min: 0.6, max: 1.6, unit: '×' }),
+  zoom: num(1, '取景', { min: 0.6, max: 1.3, unit: '×' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0 = 關閉' }),
   room: flag(true, '牆與地板', { hint: '關閉時只留下立體字，背景透明' }),
 };
@@ -1409,9 +1410,11 @@ uniform sampler2D glyphs;   // distances in block units. r, g: what is carved; b
 uniform sampler2D plaster;  // r: broad unevenness, g: fine tooth, b, a: slope of the surface
 uniform vec2 res, jitter;
 uniform int count, moments;
+uniform bool moving;        // at least one block is on its way
 uniform bool quick;         // playing: shadows blur by formula, only the blocks themselves are sampled over time
 uniform float room, soft, grain, wall, foot, spread, towers, day;
 uniform vec4 from[MAX], to[MAX]; // each block as the shutter opens and closes: x, y, z, turn
+uniform vec4 turns[MAX];         // cosine and sine of both turns
 uniform vec2 fill[MAX];          // how far the front and side faces have filled in
 uniform vec3 eye, look, night;   // night: how high darkness stands for either sun, and how soft its edge is
 uniform float fov, phase;
@@ -1429,7 +1432,8 @@ float blur[MAX]; // how much of its movement a shadow shows as softness instead
 void poseAt(float m) {
   for (int k = 0; k < count; k++) {
     pose[k] = mix(from[k], to[k], m);
-    spin[k] = vec2(cos(pose[k].w), sin(pose[k].w));
+    vec2 s = mix(turns[k].xy, turns[k].zw, m);
+    spin[k] = s * inversesqrt(dot(s, s));
     blur[k] = quick ? 0.4 * abs(to[k].y - from[k].y) + 0.2 * abs(to[k].w - from[k].w) : 0.0;
   }
 }
@@ -1453,7 +1457,8 @@ float field(int k, vec3 p, vec4 pace) {
   float row = (float(k) + 0.5 - q.y) / float(count);
   vec4 A = textureLod(glyphs, vec2(q.x + 0.5, row), 0.0);
   vec4 B = textureLod(glyphs, vec2(0.5 - q.z, row), 0.0);
-  float d = worn(A.r, B.g);
+  // Where a glyph has a gap, a spine holds up the other one. It draws back when that glyph faces the camera.
+  float d = worn(max(A.r, A.b - 4.0 * fill[k].x), max(B.g, B.a - 4.0 * fill[k].y));
   leap = max(A.r * pace.x, B.g * pace.y);
   // A word that faces the camera fills in flush with the front plane, so its strokes read without steps.
   vec2 face = vec2(A.b, B.a) + fill[k], deep = 0.5 - PLATE - p.zx;
@@ -1475,7 +1480,7 @@ float selfShade(int k, vec3 q, vec3 l) {
   float t = 0.02, lit = 1.0, end = inside(q, l, vec3(HALF)).y;
   float hard = mix(90.0, 12.0, soft);
   vec4 pace = paceOf(l);
-  for (int i = 0; i < 18; i++) {
+  for (int i = 0; i < 14; i++) {
     if (t > end) break;
     float d = field(k, q + l * t, pace);
     lit = min(lit, 0.5 + 0.5 * hard * d / max(t, 0.25));
@@ -1490,48 +1495,36 @@ float selfShade(int k, vec3 q, vec3 l) {
 */
 float shadow(vec3 p, vec3 l, bool front) {
   float lit = 1.0;
-  for (int k = 0; k < count; k++) {
-    vec3 c = pose[k].xyz;
+  int all = int(towers);
+  for (int j = 0; j < all; j++) {
+    vec3 c = pose[j].xyz;
     float s = front ? (c.z - p.z) / l.z : (c.x - p.x) / l.x;
-    if (s <= 0.0) continue;
-    vec3 h = p + l * s - c;
-    float u = front ? h.x : h.z;
-    float w = (0.003 + 0.045 * soft) * clamp(s / wall, 0.12, 1.3) + blur[k];
-    if (abs(u) > 0.72 + w || abs(h.y) > 0.5 + w) continue;
-    vec2 ro = turn(front ? vec2(h.x, 0) : vec2(0, h.z), spin[k]);
-    vec2 rd = turn(front ? vec2(0, 1) : vec2(1, 0), spin[k]);
-    float row = (float(k) + 0.5 - clamp(h.y, -HALF, HALF)) / float(count);
-    float d = 1.0;
-    if (max(abs(rd.x), abs(rd.y)) > 0.9999) {
-      d = abs(rd.y) > 0.5 ? textureLod(glyphs, vec2(ro.x + 0.5, row), 0.0).b : textureLod(glyphs, vec2(0.5 - ro.y, row), 0.0).a;
-      d = max(d, abs(u) - 0.5);
-    } else {
-      vec2 i = 1.0 / rd, a = (-HALF - ro) * i, b = (HALF - ro) * i, lo = min(a, b), hi = max(a, b);
-      float t = max(lo.x, lo.y), end = min(hi.x, hi.y);
-      for (int j = 0; j < 20; j++) {
-        if (t > end || d < -w) break;
+    vec3 h = p + l * s;
+    // Sideways, every tower's shadow drifts equally far by the time it meets the wall, so two columns keep their distance.
+    float u = front ? p.x + l.x * s * wall / (wall + c.z) - c.x : p.z + l.z * s * wall / (wall + c.x) - c.z;
+    float w = (0.003 + 0.045 * soft) * clamp(s / wall, 0.12, 1.3);
+    // The plinth. Beyond its width there is nothing of this tower to look for.
+    if (s > BLOCK) lit *= smoothstep(-w, w, max(abs(u) - BLOCK, h.y - foot));
+    for (int k = s > 0.0 && abs(u) < 0.8 ? j : count; k < count; k += all) {
+      float y = h.y - pose[k].y, v = w + blur[k];
+      if (abs(y) > 0.5 + v) continue;
+      vec2 ro = turn(front ? vec2(u, 0) : vec2(0, u), spin[k]);
+      vec2 rd = turn(front ? vec2(0, 1) : vec2(1, 0), spin[k]);
+      float row = (float(k) + 0.5 - clamp(y, -HALF, HALF)) / float(count);
+      // Square to the light, a block shows its word as drawn. Otherwise walk through it.
+      bool square = max(abs(rd.x), abs(rd.y)) > 0.9999;
+      vec2 i = 1.0 / (rd + vec2(equal(rd, vec2(0))) * 1e-6), a = (-HALF - ro) * i, b = (HALF - ro) * i, lo = min(a, b), hi = max(a, b);
+      float t = square ? 0.0 : max(lo.x, lo.y), end = square ? 0.0 : min(hi.x, hi.y), d = 1.0;
+      for (int m = 0; m < 20 && t <= end && d > -v; m++) {
         vec2 q = ro + rd * t;
-        float e = max(textureLod(glyphs, vec2(q.x + 0.5, row), 0.0).r, textureLod(glyphs, vec2(0.5 - q.y, row), 0.0).g);
+        vec4 A = textureLod(glyphs, vec2(q.x + 0.5, row), 0.0), B = textureLod(glyphs, vec2(0.5 - q.y, row), 0.0);
+        if (square) { d = max(abs(u) - 0.5, abs(rd.y) > 0.5 ? A.b : B.a); break; }
+        float e = max(A.r, B.g);
         d = min(d, e);
         t += max(abs(e), 0.02);
       }
+      lit *= smoothstep(-v, v, max(d, abs(y) - 0.5));
     }
-    d = max(d, abs(h.y) - 0.5);
-    lit *= smoothstep(-w, w, d);
-  }
-  return lit;
-}
-/* Shadow of the plinths, by the same rule. */
-float shadowFoot(vec3 p, vec3 l, bool front) {
-  float lit = 1.0;
-  for (float k = 0.0; k < towers; k++) {
-    vec2 c = spread * vec2(1.0 - 2.0 * k, 2.0 * k - 1.0);
-    float s = front ? (c.y - p.z) / l.z : (c.x - p.x) / l.x;
-    if (s <= 0.0) continue;
-    vec3 h = p + l * s;
-    float w = (0.003 + 0.045 * soft) * clamp(s / wall, 0.12, 1.3);
-    float d = max(abs(front ? h.x - c.x : h.z - c.y) - BLOCK, h.y - foot);
-    lit *= smoothstep(-w, w, d);
   }
   return lit;
 }
@@ -1573,7 +1566,7 @@ vec4 render(vec3 rd) {
     vec2 s = inside(ro, d, vec3(HALF));
     float t = max(s.x, 0.0), end = min(s.y, far);
     vec4 pace = paceOf(d);
-    for (int i = 0; i < 40; i++) {
+    for (int i = 0; i < 32; i++) {
       if (t > end) break;
       float e = field(k, ro + d * t, pace);
       if (e < eps * t) { hit = k; far = t; q = ro + d * t; break; }
@@ -1591,17 +1584,14 @@ vec4 render(vec3 rd) {
     own = stone;
     vec2 e = vec2(0.009, -0.009);
     n = normalize(e.xyy * field(hit, q + e.xyy) + e.yyx * field(hit, q + e.yyx) + e.yxy * field(hit, q + e.yxy) + e.xxx * field(hit, q + e.xxx));
-    float occ = 0.0;
-    for (float s = 0.07; s < 0.3; s *= 4.0) {
-      vec3 a = q + n * s;
-      vec3 out3 = max(abs(a) - HALF, 0.0);
-      occ += max(s - max(field(hit, a), length(out3)), 0.0) / s * 0.5;
-    }
-    ao = clamp(1.0 - occ, 0.14, 1.0);
+    // One look at how much open air there is in front of the surface.
+    vec3 a = q + n * 0.13;
+    float air = max(field(hit, a), length(max(abs(a) - HALF, 0.0)));
+    ao = clamp(air / 0.13, 0.0, 1.0) * 0.72 + 0.28;
     la.xz = turn(la.xz, spin[hit]);
     lb.xz = turn(lb.xz, spin[hit]);
-    vec3 a = abs(n);
-    skin = (a.x > a.y && a.x > a.z ? q.zy : a.y > a.z ? q.xz : q.xy) + float(hit) * 0.37;
+    vec3 m = abs(n);
+    skin = (m.x > m.y && m.x > m.z ? q.zy : m.y > m.z ? q.xz : q.xy) + float(hit) * 0.37;
   } else {
     skin = n.x != 0.0 ? pos.zy + 7.0 : n.y != 0.0 ? pos.xz : pos.xy + 13.0;
     // What light is left where planes meet and around the plinths.
@@ -1614,10 +1604,8 @@ vec4 render(vec3 rd) {
     }
     // Contact shadow under the lowest block of a tower.
     if (onFoot && n.y > 0.0) for (int k = count - int(towers); k < count; k++) {
-      vec2 p = turn(pos.xz - pose[k].xz, spin[k]);
-      float row = (float(k) + 0.99) / float(count);
-      float d = max(max(textureLod(glyphs, vec2(p.x + 0.5, row), 0.0).r, textureLod(glyphs, vec2(0.5 - p.y, row), 0.0).g), max(abs(p.x), abs(p.y)) - 0.5);
-      ao *= 1.0 - 0.6 * exp(-max(d, 0.0) * 7.0 - max(pose[k].y - 0.5 - foot, 0.0) * 5.0);
+      vec2 p = abs(turn(pos.xz - pose[k].xz, spin[k]));
+      ao *= 1.0 - 0.5 * exp(-max(max(p.x, p.y) - 0.42, 0.0) * 8.0 - max(pose[k].y - 0.5 - foot, 0.0) * 5.0);
     }
   }
 
@@ -1637,8 +1625,12 @@ vec4 render(vec3 rd) {
     if (a > 0.0) a *= selfShade(hit, s, la);
     if (b > 0.0) b *= selfShade(hit, s, lb);
   } else {
-    if (a > 0.0) a *= shadow(pos, dirA, true) * (onFoot ? 1.0 : shadowFoot(pos, dirA, true));
-    if (b > 0.0) b *= shadow(pos, dirB, false) * (onFoot ? 1.0 : shadowFoot(pos, dirB, false));
+    // The side sun only grazes the back wall from behind, and the front sun the side wall.
+    for (int i = n.x == 0.0 ? 0 : 1; i < (n.z == 0.0 ? 2 : 1); i++) {
+      bool front = i == 0;
+      float x = shadow(pos, front ? dirA : dirB, front);
+      if (front) a *= x; else b *= x;
+    }
   }
   vec3 tint = own * (1.0 + ((broad.r - 0.5) * 0.2 + (tooth.g - 0.5) * 0.24) * grain);
   // Light that has already bounced off painted walls comes back more saturated.
@@ -1651,13 +1643,16 @@ vec4 render(vec3 rd) {
 
 /* Does anything that moves during this exposure touch what the pixel sees, directly or as a shadow? */
 bool busy(vec3 rd) {
+#if !CARVED
+  if (quick) return false;
+#endif
   vec3 p = vec3(0);
   float t = FAR;
   if (rd.y < 0.0) t = -eye.y / rd.y;
   if (rd.x < 0.0) t = min(t, (-wall - eye.x) / rd.x);
   if (rd.z < 0.0) t = min(t, (-wall - eye.z) / rd.z);
   p = eye + rd * t;
-  for (int k = 0; k < count; k++) {
+  for (int k = 0; moving && k < count; k++) {
     vec4 d = abs(to[k] - from[k]);
     if (d.y < 0.002 && d.w < 0.003) continue;
     vec3 c = 0.5 * (from[k] + to[k]).xyz;
@@ -1678,8 +1673,9 @@ void main() {
   vec3 rd = normalize(f * fov + r * p.x + u * p.y);
   rd += vec3(equal(rd, vec3(0))) * 1e-6;
   // Motion blur is paid for only by the pixels that need it: they look at several moments of the open shutter.
-  int n = busy(rd) ? moments : 1;
-  float start = n > 1 ? fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + phase) : 0.5;
+  bool blurs = busy(rd);
+  int n = blurs ? moments : 1;
+  float start = blurs ? fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + phase) : 0.5;
   o = vec4(0);
   for (int i = 0; i < n; i++) {
     poseAt((float(i) + start) / float(n));
@@ -1774,8 +1770,10 @@ function ambiformCarve(o) {
       for (let i = 0; i < S * S; i++) data[(k * S * S + i) * 4 + c] = Math.min(e[i] / S, 1);
     });
   });
+  // Half the width of the boldest stroke.
+  const thick = -data.reduce((m, v) => Math.min(m, v), 0);
   // Chinese columns run from right to left, Latin ones from left to right.
-  return { data, rows, towers, blocks: n, right: !a.length || isCjk(a[0]) };
+  return { data, thick, rows, towers, blocks: n, right: !a.length || isCjk(a[0]) };
 }
 
 /** A tile of plaster: broad unevenness, fine tooth and the slope of the tooth. */
@@ -1822,9 +1820,10 @@ function mount(host) {
   const quarter = Math.PI / 2;
   let glyphs = null;
   let plaster = null;
-  let form = { rows: 1, towers: 1, blocks: 1, right: true };
+  let form = { rows: 1, towers: 1, blocks: 1, right: true, thick: 0 };
   const from = new Float32Array(MAX * 4);
   const to = new Float32Array(MAX * 4);
+  const turns = new Float32Array(MAX * 4);
   const fill = new Float32Array(MAX * 2);
 
   /** The part of the picture, in pixels, that the blocks can touch while the shutter is open. */
@@ -1834,10 +1833,12 @@ function mount(host) {
     const flat = Math.hypot(f[0], f[2]);
     const box = [w, h, 0, 0];
     for (let k = 0; k < blocks; k++) for (const p of [from, to]) for (let c = 0; c < 8; c++) {
-      // Corners of an upright box that holds the block however it is turned.
-      const x = p[k * 4] + (c & 1 ? 0.71 : -0.71) - eye[0];
-      const y = p[k * 4 + 1] + (c & 2 ? 0.5 : -0.5) - eye[1];
-      const z = p[k * 4 + 2] + (c & 4 ? 0.71 : -0.71) - eye[2];
+      const yaw = p[k * 4 + 3];
+      const u = c & 1 ? 0.52 : -0.52;
+      const v = c & 4 ? 0.52 : -0.52;
+      const x = p[k * 4] + Math.cos(yaw) * u + Math.sin(yaw) * v - eye[0];
+      const y = p[k * 4 + 1] + (c & 2 ? 0.51 : -0.51) - eye[1];
+      const z = p[k * 4 + 2] - Math.sin(yaw) * u + Math.cos(yaw) * v - eye[2];
       const deep = Math.max(0.1, (x * f[0] + y * f[1] + z * f[2]) / far);
       const px = (((z * f[0] - x * f[2]) / flat) * fov * h) / deep / 2 + w / 2;
       const py = (((y * flat * flat - (x * f[0] + z * f[2]) * f[1]) / flat / far) * fov * h) / deep / 2 + h / 2;
@@ -1898,6 +1899,7 @@ function mount(host) {
       if (changed.has('*') || changed.has('seed')) {
         if (plaster) g.gl.deleteTexture(plaster.tex);
         plaster = g.texture(ambiformPlaster(o.seed), { repeat: true, mipmap: true });
+        g.gl.texParameteri(g.gl.TEXTURE_2D, g.gl.TEXTURE_MIN_FILTER, g.gl.LINEAR_MIPMAP_NEAREST);
       }
       if (changed.has('score')) sim.forget(0);
       return form.rows;
@@ -1912,7 +1914,7 @@ function mount(host) {
       const top = FOOT + rows * PITCH;
       const spread = towers > 1 ? SPREAD : 0;
       // Walls come closer on a narrow stage, so that both shadows still fit beside the tower.
-      const wall = clamp(0.62 + 0.8 * aspect, 1.15, 1.9) + spread;
+      const wall = clamp(0.62 + 0.8 * aspect, 1.15, 1.9) + spread * 1.3;
 
       const place = (out, m, dt) => {
         for (let k = 0; k < blocks; k++) {
@@ -1944,22 +1946,27 @@ function mount(host) {
         const tower = (0.5 + spread) * Math.cos(yaw) + (0.5 + spread) * Math.abs(Math.sin(yaw));
         const shadow = 0.78 * (wall * Math.SQRT1_2 + (0.36 + spread + 0.5) * Math.SQRT1_2) + 0.1;
         const tall = (top + 0.46) / 2;
-        const need = Math.max(tall, (tower * 1.12 + (Math.max(tower * 1.12, shadow) - tower * 1.12) * wide + 0.06) / aspect);
-        const dist = ((need * fov) / o.zoom) * at(s, 'dolly', m) + 0.5;
+        const front = tower * 1.12 + (o.room ? 0.4 : 0); // the word and some of its shadow
+        const need = Math.max(tall, (front + (Math.max(front, shadow) - front) * wide + 0.06) / aspect);
+        const dist = ((need * fov) / o.zoom) * at(s, 'dolly', m) + 0.5 + spread;
         const mid = top / 2 - 0.04;
         const cp = Math.cos(pitch);
         // Once the word has turned, only the back wall repeats it: frame the pair, let the other wall go.
-        const aside = smooth(5 * rad, -7 * rad, yaw) * clamp(need * aspect - tower - 0.2, 0, 0.36);
+        const aside = !o.room ? 0 : smooth(15 * rad, -7 * rad, yaw) * clamp(need * aspect - tower - 0.2, 0, 0.36);
         return {
           fov, yaw,
           look: [aside, mid + thud * 0.018, 0],
           eye: [aside + Math.sin(yaw) * cp * dist, mid + Math.sin(pitch) * dist, Math.cos(yaw) * cp * dist],
         };
       };
+      // How far a face plate holds back from its outline: not there at an angle, complete when it faces the camera.
+      const shy = (facing) => (facing < 0.84 ? 1 : form.thick * (1 - smooth(0.84, 0.97, facing)));
       const scale = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
       const samples = still ? 8 : quality > 0.8 ? 2 : 1;
       const exposure = o.shutter / 360 / 24;
-      const angle = Math.atan(at(s, 'slide', t) / wall);
+      const slide = Math.min(at(s, 'slide', t), 0.74 + 0.6 * aspect) + spread * 1.2; // stay inside a narrow picture
+      // A turned tower shows the side wall the back of its front word: that shadow walks out of the picture.
+      const turned = clamp(-Math.sin(spin.owned ? spin.a[0] : twist(t, 0)));
       const dir = (az) => [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
       let pass = 0;
       // Even with a closed shutter the passes average edges, hence the hair's breadth.
@@ -1969,20 +1976,24 @@ function mount(host) {
         const half = exposure / samples / 2;
         place(from, m - half, m - half - t);
         place(to, m + half, m + half - t);
+        let moving = false;
         for (let k = 0; k < blocks; k++) {
-          const yaw = (from[k * 4 + 3] + to[k * 4 + 3]) / 2 - cam.yaw;
-          fill[k * 2] = 0.12 * (1 - smooth(0.82, 0.97, Math.cos(yaw)));
-          fill[k * 2 + 1] = 0.12 * (1 - smooth(0.82, 0.97, -Math.sin(yaw)));
+          const [a, b] = [from[k * 4 + 3], to[k * 4 + 3]];
+          moving ||= Math.abs(b - a) > 0.003 || Math.abs(to[k * 4 + 1] - from[k * 4 + 1]) > 0.002;
+          turns.set([Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b)], k * 4);
+          const yaw = (a + b) / 2 - cam.yaw;
+          fill[k * 2] = shy(Math.cos(yaw));
+          fill[k * 2 + 1] = shy(-Math.sin(yaw));
         }
         const uniforms = {
           glyphs: glyphs, plaster: plaster, res: [g.canvas.width, g.canvas.height],
           jitter: samples > 1 ? [((pass * 0.754877) % 1) - 0.5, ((pass * 0.56984) % 1) - 0.5] : [0, 0],
-          phase: (pass * 0.618034) % 1, count: blocks, moments: still || quality < 0.8 ? 2 : 3, quick: still ? 0 : 1,
+          phase: (pass * 0.618034 + t * 60 * 0.381966) % 1, count: blocks, moments: still || quality > 0.8 ? 2 : 1, quick: still ? 0 : 1, moving: moving ? 1 : 0,
           room: o.room ? 1 : 0, soft: o.soft, grain: o.grain, wall, foot: FOOT, spread: spread * (form.right ? 1 : -1), towers, day: sun,
-          from, to, fill, eye: cam.eye, look: cam.look, fov: cam.fov,
+          from, to, turns, fill, eye: cam.eye, look: cam.look, fov: cam.fov,
           night: [night, night - 0.5, 1 + 0.2 * rows],
-          paint: linear(o.paint).slice(0, 3), stone: linear(o.stone).slice(0, 3), dirA: dir(-angle), dirB: dir(quarter + angle),
-          sunA: scale(linear(o.sunA), 1.5), sunB: scale(linear(o.sunB), 1.35),
+          paint: linear(o.paint).slice(0, 3), stone: linear(o.stone).slice(0, 3), dirA: dir(-Math.atan(slide / wall)), dirB: dir(quarter + Math.atan((slide + 4.5 * turned) / wall)),
+          sunA: scale(linear(o.sunA), 1.4), sunB: scale(linear(o.sunB), 1.25),
           sky: scale([1, 0.86, 0.95], 0.03 + 0.19 * sun),
         };
         const w = g.canvas.width;
