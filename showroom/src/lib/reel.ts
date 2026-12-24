@@ -17,8 +17,10 @@ export class Reel {
   readonly el: HTMLElement;
   private ready = false;
   private asked = 0;
+  private readonly whole: boolean;
   /** `shape`: width over height of the place it will hang in. */
   constructor(entry: Entry, shape: number) {
+    this.whole = !!entry.create.def.media;
     this.el = h('div.reel', null, this.video);
     this.el.style.background = entry.ground;
     this.video.muted = true;
@@ -34,7 +36,9 @@ export class Reel {
     const { video: v, el } = this;
     if (!v.videoWidth || !el.clientHeight) return;
     const k = v.videoWidth / v.videoHeight / (el.clientWidth / el.clientHeight);
-    v.style.objectFit = Math.max(k, 1 / k) < 1.16 ? 'cover' : 'contain';
+    const off = Math.max(k, 1 / k);
+    // A picture handed to a transition carries words to its very edge: a slight stretch is kinder than a cut.
+    v.style.objectFit = off > 1.3 ? 'contain' : !this.whole ? 'cover' : off < 1.16 ? 'fill' : 'contain';
   }
   /** Be at t of a piece that lasts `length` seconds. */
   follow(t: number, length: number, playing: boolean, rate: number) {
@@ -67,6 +71,7 @@ export class Reel {
     const x = c.getContext('2d')!;
     x.fillStyle = el.style.background;
     x.fillRect(0, 0, c.width, c.height);
+    if (v.style.objectFit === 'fill') { x.drawImage(v, 0, 0, c.width, c.height); return h('div', { style: { position: 'absolute', inset: '0' } }, c); }
     const s = Math[v.style.objectFit === 'cover' ? 'max' : 'min'](c.width / v.videoWidth, c.height / v.videoHeight);
     x.drawImage(v, (c.width - v.videoWidth * s) / 2, (c.height - v.videoHeight * s) / 2, v.videoWidth * s, v.videoHeight * s);
     return h('div', { style: { position: 'absolute', inset: '0' } }, c);

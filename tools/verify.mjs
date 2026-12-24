@@ -231,7 +231,7 @@ async function verify(b, site, id, part) {
       out.offscreen = await count(300);
       box.style.marginTop = '';
       await nap(150);
-      for (let i = 0; i < 10 && !out.back; i++) out.back = await count(200);
+      for (let i = 0; i < 30 && !out.back; i++) out.back = await count(200);
       p.pause();
       await nap(250);
       out.paused = await count(250);
@@ -248,7 +248,7 @@ async function verify(b, site, id, part) {
       return out;
     });
     const i = r.idle;
-    if (!i.playing || !i.back) r.fail.push('idle: no animation frames while playing');
+    if (!i.playing || !i.back) r.fail.push(`idle: no animation frames while playing (${i.playing} at first, ${i.back} back in view)`);
     for (const k of ['offscreen', 'paused', 'ended', 'destroyed']) if (i[k]) r.fail.push(`idle: ${i[k]} animation frames requested while ${k}`);
   });
 

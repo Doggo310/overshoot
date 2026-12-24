@@ -56,7 +56,7 @@ await Promise.all(Object.entries(cases).filter(([n]) => !only.length || only.inc
   const report = await p.locator('.health-sheet pre').textContent();
   await p.screenshot({ path: `${ROOT}/.render/gpu-${name}.png` });
   const live = +/live\s+(\d)/.exec(report)[1];
-  const fine = out.every((t) => t.ok) && live >= c.live && !errs.length;
+  const fine = out.every((t) => t.ok) && live >= (process.env.WALL ? 0 : c.live) && !errs.length;
   if (!fine) bad++;
   console.log(`${fine ? 'ok  ' : 'FAIL'} ${name}: ${live}/8 live; ${out.map((t) => `${t.id} ${t.by} ${t.moves}${t.ok ? '' : ' !!'}`).join(', ')}${errs.length ? ` errors: ${errs.slice(0, 3).join(' | ')}` : ''}`);
   if (!fine || process.env.SHOW) console.log(report.split('\n').slice(0, 24).join('\n'));

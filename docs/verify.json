@@ -1,6 +1,6 @@
 {
  "date": "2026-12-24",
- "seconds": 97,
+ "seconds": 65,
  "stage": "96×60",
  "scriptTimes": "milliseconds of JavaScript on the main thread at 4× CPU slowdown (Chrome DevTools throttling); GPU work not included",
  "bundleErrors": [],
@@ -767,17 +767,16 @@
    }
   },
   "leaf": {
-   "ok": false,
-   "fail": [
-    "script: draw() needs 22.4 ms of JavaScript at 4× slowdown, a whole 60 fps frame"
-   ],
+   "ok": true,
+   "fail": [],
    "note": [
-    "no text option"
+    "no text option",
+    "script: draw() needs 15.7 ms of JavaScript at 4× slowdown, half a 60 fps frame; measure again on an idle machine"
    ],
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 19,
+    "playing": 20,
     "offscreen": 0,
     "back": 12,
     "paused": 0,
@@ -828,23 +827,23 @@
    },
    "script": {
     "kind": "webgl",
-    "median": 22.4,
-    "p95": 75.2,
-    "worst": 87.6,
-    "mount": 21.9,
-    "layout": 6.7,
+    "median": 15.7,
+    "p95": 61.2,
+    "worst": 78.6,
+    "mount": 17.7,
+    "layout": 6.4,
     "colorLayout": 0,
     "tint": "edge",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 2250,
-    "idle": 2780,
-    "poster": 610,
-    "options": 2722,
+    "seek": 1766,
+    "idle": 2747,
+    "poster": 608,
+    "options": 2469,
     "text": 33,
-    "leaks": 2765,
-    "script": 5044
+    "leaks": 2630,
+    "script": 4726
    }
   },
   "tear": {
@@ -852,7 +851,7 @@
    "fail": [],
    "note": [
     "no text option",
-    "script: 1 draw in 20 needs over 28.2 ms at 4× slowdown"
+    "script: 1 draw in 20 needs over 16.9 ms at 4× slowdown"
    ],
    "seek": true,
    "remount": true,
@@ -908,23 +907,23 @@
    },
    "script": {
     "kind": "webgl",
-    "median": 7.6,
-    "p95": 28.2,
-    "worst": 183.9,
-    "mount": 431.4,
-    "layout": 12.2,
+    "median": 3.7,
+    "p95": 16.9,
+    "worst": 145.2,
+    "mount": 414.6,
+    "layout": 1.4,
     "colorLayout": 0,
     "tint": "core",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 3174,
-    "idle": 2871,
-    "poster": 693,
-    "options": 3452,
-    "text": 131,
-    "leaks": 8416,
-    "script": 4667
+    "seek": 2027,
+    "idle": 2843,
+    "poster": 660,
+    "options": 2411,
+    "text": 112,
+    "leaks": 6241,
+    "script": 3641
    }
   },
   "whip": {
@@ -1011,7 +1010,7 @@
   "halftone": {
    "ok": false,
    "fail": [
-    "idle: no animation frames while playing"
+    "idle: 1 animation frames requested while paused"
    ],
    "note": [
     "no visible change in any sampled frame: focus",
@@ -1021,10 +1020,10 @@
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 18,
+    "playing": 19,
     "offscreen": 0,
-    "back": 0,
-    "paused": 0,
+    "back": 1,
+    "paused": 1,
     "ended": 0,
     "destroyed": 0
    },
@@ -1075,22 +1074,22 @@
    "script": {
     "kind": "webgl",
     "median": 0.2,
-    "p95": 4.5,
-    "worst": 13.8,
-    "mount": 211.7,
-    "layout": 0,
-    "colorLayout": 0,
+    "p95": 3.8,
+    "worst": 40,
+    "mount": 264.7,
+    "layout": 0.1,
+    "colorLayout": 0.1,
     "tint": "core",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 11429,
-    "idle": 6094,
-    "poster": 5777,
-    "options": 8464,
-    "text": 5663,
-    "leaks": 87535,
-    "script": 14820
+    "seek": 11319,
+    "idle": 5813,
+    "poster": 5376,
+    "options": 6741,
+    "text": 3820,
+    "leaks": 57051,
+    "script": 13281
    }
   },
   "miura": {
@@ -1258,12 +1257,12 @@
    "fail": [],
    "note": [
     "no text option",
-    "script: 1 draw in 20 needs over 63.3 ms at 4× slowdown"
+    "script: 1 draw in 20 needs over 34.7 ms at 4× slowdown"
    ],
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 18,
+    "playing": 20,
     "offscreen": 0,
     "back": 12,
     "paused": 0,
@@ -1314,23 +1313,23 @@
    },
    "script": {
     "kind": "webgl",
-    "median": 3.2,
-    "p95": 63.3,
-    "worst": 68.2,
-    "mount": 24.8,
-    "layout": 20.3,
-    "colorLayout": 0,
+    "median": 2.5,
+    "p95": 34.7,
+    "worst": 75.5,
+    "mount": 26,
+    "layout": 6.6,
+    "colorLayout": 0.7,
     "tint": "lining",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 3831,
-    "idle": 3335,
-    "poster": 876,
-    "options": 14659,
-    "text": 65,
-    "leaks": 2899,
-    "script": 7903
+    "seek": 3695,
+    "idle": 3328,
+    "poster": 863,
+    "options": 12566,
+    "text": 33,
+    "leaks": 2591,
+    "script": 5862
    }
   }
  }
