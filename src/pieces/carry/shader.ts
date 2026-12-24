@@ -181,7 +181,7 @@ float wallAt(vec3 ro, vec3 rd, out vec3 n) {
   vec2 b = win + ROOM;
   vec3 s = (mix(vec3(-b, BACK + 0.1), vec3(b, FRONT), step(0.0, rd)) - ro) / rd;
   float t = min(s.x, min(s.y, s.z));
-  n = t == s.x ? vec3(-sign(rd.x), 0, 0) : t == s.y ? vec3(0, -sign(rd.y), 0) : vec3(0, 0, 1);
+  n = t == s.x ? vec3(-sign(rd.x), 0.0, 0.0) : t == s.y ? vec3(0.0, -sign(rd.y), 0.0) : vec3(0, 0, 1);
   return t;
 }
 vec3 chamber(vec3 p, vec3 n, vec3 rd) {

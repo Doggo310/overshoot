@@ -213,8 +213,8 @@ out vec3 at;
 out vec2 tex;
 out vec4 grad;
 out float bulge;
-flat out vec3 own;
-flat out vec2 who;
+out vec3 own;
+out vec2 who;
 void main() {
   vec4 f; float t;
   at = dough(f, t);
@@ -231,7 +231,7 @@ void main() {
 export const mochiFrag = `#version 300 es
 precision highp float;
 in vec3 at; in vec2 tex; in vec4 grad; in float bulge;
-flat in vec3 own; flat in vec2 who;
+in vec3 own; in vec2 who;
 out vec4 o;
 ${light}
 uniform sampler2D tiles;

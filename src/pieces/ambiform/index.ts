@@ -211,7 +211,7 @@ vec4 render(vec3 rd) {
         far = s.x;
         onFoot = true;
         vec3 q = (ro + rd * far) / h, a = abs(q);
-        n = a.x > a.y && a.x > a.z ? vec3(sign(q.x), 0, 0) : a.y > a.z ? vec3(0, sign(q.y), 0) : vec3(0, 0, sign(q.z));
+        n = a.x > a.y && a.x > a.z ? vec3(sign(q.x), 0.0, 0.0) : a.y > a.z ? vec3(0.0, sign(q.y), 0.0) : vec3(0.0, 0.0, sign(q.z));
       }
     }
   }

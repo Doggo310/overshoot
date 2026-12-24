@@ -14,9 +14,9 @@ layout(location = 3) in vec4 glow;   // energy, kind
 uniform vec2 view;
 uniform float fringe;
 out vec2 at, field;
-flat out vec4 shape;                 // half-size, roundness, kind
-flat out vec3 blur;                  // green radius, magenta radius, signed
-flat out vec3 green, magenta;
+out vec4 shape;                 // half-size, roundness, kind
+out vec3 blur;                  // green radius, magenta radius, signed
+out vec3 green, magenta;
 float area(vec2 h, float c) {
   float m = max(c - min(h.x, h.y), 0.0);
   return max(4.0 * h.x * h.y * (1.0 - 0.215 * lens.w) + 4.0 * m * (h.x + h.y) + 3.14159 * m * m, 1.0);
@@ -39,8 +39,8 @@ void main() {
 export const bokehLightFrag = `#version 300 es
 precision highp float;
 in vec2 at, field;
-flat in vec4 shape;
-flat in vec3 blur, green, magenta;
+in vec4 shape;
+in vec3 blur, green, magenta;
 uniform vec2 view;
 uniform float blades, res, solid, ground, tele;
 uniform vec2 horizon;
@@ -165,12 +165,12 @@ layout(location = 0) in vec2 corner;
 layout(location = 1) in vec4 bulb;   // centre, reach, brightness
 uniform vec2 view;
 out vec2 at;
-flat out float power;
+out float power;
 void main() { at = corner; power = bulb.w; gl_Position = vec4((bulb.xy + corner * bulb.z) / view, 0, 1); }`;
 export const bokehPoolFrag = `#version 300 es
 precision highp float;
 in vec2 at;
-flat in float power;
+in float power;
 out vec4 o;
 void main() { float r = dot(at, at); o = vec4(power * max(1.0 - r, 0.0) * max(1.0 - r, 0.0) / (1.0 + 9.0 * r)); }`;
 
@@ -253,7 +253,7 @@ layout(location = 1) in vec4 drop;   // centre, radius, height / width
 layout(location = 2) in vec4 look;   // blur, wobble, -, opacity
 uniform vec2 view;
 out vec2 at;
-flat out vec4 body, way;
+out vec4 body, way;
 void main() {
   vec2 ext = vec2(drop.z, drop.z * drop.w) + look.x + 1.5;
   at = corner * ext;
@@ -264,7 +264,7 @@ void main() {
 export const bokehDropFrag = `#version 300 es
 precision highp float;
 in vec2 at;
-flat in vec4 body, way;
+in vec4 body, way;
 uniform sampler2D scene;
 uniform vec2 view;
 out vec4 o;
