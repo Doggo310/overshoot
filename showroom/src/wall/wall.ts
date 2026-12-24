@@ -5,7 +5,7 @@ import { compose, type Rect, type Wall } from './compose';
 import { createDock } from './dock';
 import { Print } from './print';
 
-const GAP = 10;
+const GAP = 20;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** Every open piece of a category, live, on one clock. */
@@ -19,7 +19,7 @@ export function createWall(category: Category) {
   let hidden = false;
   const column = () => innerWidth < 640;
   /** Captions line up on a wide wall; in one column each takes the height of its words. */
-  const strip = (p: Print) => (column() ? p.measure(hall.clientWidth) : 48);
+  const strip = (p: Print) => (column() ? p.measure(hall.clientWidth) : 40);
 
   /* ---- hanging ---- */
   let rects = new Map<string, Rect>();
@@ -29,7 +29,7 @@ export function createWall(category: Category) {
     const style = getComputedStyle(hall);
     const room = innerHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
     const strips = new Map(prints.map((p) => [p.entry.id, strip(p)]));
-    plan = compose(prints.map((p) => p.entry.id), width, room, width < 640 ? 0 : GAP, (id) => strips.get(id)!);
+    plan = compose(prints.map((p) => p.entry.id), width, room, width < 640 ? 8 : GAP, (id) => strips.get(id)!);
     hall.style.height = `${plan.height + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)}px`;
     rects = plan.solve();
     for (const p of prints) {
@@ -186,7 +186,7 @@ export function createWall(category: Category) {
     slot(p: Print): Rect {
       const r = rects.get(p.entry.id) ?? { x: 0, y: 0, w: 100, h: 100 };
       const pad = parseFloat(getComputedStyle(hall).paddingTop);
-      return { x: r.x, y: r.y + pad - scrollY, w: p.size.w, h: p.size.h };
+      return { x: r.x + hall.offsetLeft, y: r.y + pad - scrollY, w: p.size.w, h: p.size.h };
     },
     /** The wall stops and lets go of every frame while a piece is on the bench. */
     sleep() {

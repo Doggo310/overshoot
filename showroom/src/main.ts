@@ -20,7 +20,7 @@ const wordmark = createWordmark(() => { if (!open) scrollTo({ top: 0, behavior: 
 const news = h('div.unseen', { role: 'status' });
 const names = categories.map((c) => {
   const ready = c.entries.length > 0;
-  const el = h('button', { type: 'button', class: ready ? 'here' : undefined, 'aria-current': ready ? 'true' : undefined, 'aria-disabled': ready ? undefined : 'true' }, h('span', null, c.name));
+  const el = h('button', { type: 'button', class: ready ? 'here' : undefined, 'aria-current': ready ? 'true' : undefined, 'aria-disabled': ready ? undefined : 'true' }, h('span', null, c.name), ready ? h('sup', { 'aria-hidden': 'true' }, String(c.entries.length)) : null);
   if (!ready) {
     // Quiet until asked: the name answers in its own place, then goes back.
     let back = 0;
@@ -36,7 +36,7 @@ const names = categories.map((c) => {
 });
 const health = createHealth(wall.prints);
 addEventListener('os-health', () => health.show());
-const header = h('header.top', null, wordmark.el, h('nav', { 'aria-label': '分類' }, names), h('p.pitch', null, '點開任何一件：逐格看、改曲線、帶走原始碼'), health.button, news);
+const header = h('header.top', null, wordmark.el, h('div.index', null, h('nav', { 'aria-label': '分類' }, names), health.button), news);
 const lobby = h('div.lobby', null, header, wall.el, wall.dock);
 document.body.append(lobby, health.dialog);
 wall.hang();

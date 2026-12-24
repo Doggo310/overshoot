@@ -2,11 +2,11 @@ import { h, s, spring } from '../lib/dom';
 import type { Clock } from './clock';
 import type { Print } from './print';
 
-const FONT = '"OS B612", "OS Sans TC", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
+const FONT = '"OS Grotesk", "OS Sans TC", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
 
 /**
  * The master transport: an endless tape under a fixed needle. Every print has a lane on it, one bar
- * per loop, in the colour of its ground, so the ruler is also the score of the wall.
+ * per loop, so the ruler is also the score of the wall.
  */
 export function createDock(clock: Clock, prints: Print[]) {
   const canvas = h('canvas');
@@ -32,7 +32,7 @@ export function createDock(clock: Clock, prints: Print[]) {
   let lit: Print | null = null;
   let grip = 0;
   let drawn = '';
-  let colors = { ink: '#000', ink2: '#333', ink3: '#555', now: '#f40', nowInk: '#000', panel: '#ccc', track: '#999' };
+  let colors = { ink: '#000', ink2: '#333', ink3: '#555', now: '#f40', nowInk: '#000' };
   const ctx = canvas.getContext('2d')!;
   const press = spring(0, (x) => { grip = x; draw(true); }, { stiffness: 600, damping: 32 });
   const scale = () => (W < 640 ? 48 : 112); // px per second
@@ -40,7 +40,7 @@ export function createDock(clock: Clock, prints: Print[]) {
   function theme() {
     const c = getComputedStyle(el);
     const v = (n: string) => c.getPropertyValue(n).trim();
-    colors = { ink: v('--ink'), ink2: v('--ink-2'), ink3: v('--ink-3'), now: v('--now'), nowInk: v('--now-ink'), panel: v('--panel'), track: getComputedStyle(tape).backgroundColor };
+    colors = { ink: v('--ink'), ink2: v('--ink-2'), ink3: v('--ink-3'), now: v('--now'), nowInk: v('--now-ink') };
     draw(true);
   }
   function draw(force = false) {
@@ -58,55 +58,47 @@ export function createDock(clock: Clock, prints: Print[]) {
     ctx.clearRect(0, 0, W, H);
 
     // Scale: tenths, halves, seconds.
-    const base = 28;
-    ctx.fillStyle = colors.panel;
-    ctx.fillRect(0, 0, W, base);
+    const base = 21;
     ctx.fillStyle = colors.ink3;
     for (let i = Math.ceil(from * 10); i <= to * 10; i++) {
-      const long = i % 10 === 0 ? 11 : i % 5 === 0 ? 7 : 4;
-      ctx.globalAlpha = i % 10 === 0 ? 1 : 0.6;
-      ctx.fillRect(Math.round(at(i / 10) * dpr) / dpr, base - long, 1, long);
+      const long = i % 10 === 0 ? 8 : i % 5 === 0 ? 5 : 3;
+      ctx.globalAlpha = i % 10 === 0 ? 1 : 0.45;
+      ctx.fillRect(Math.round(at(i / 10) * dpr) / dpr, 0, 1, long);
     }
     ctx.globalAlpha = 1;
-    ctx.font = `12px ${FONT}`;
-    ctx.fillStyle = colors.ink2;
+    ctx.font = `500 11px ${FONT}`;
+    ctx.fillStyle = colors.ink3;
     ctx.textBaseline = 'alphabetic';
-    for (let i = Math.floor(from); i <= to; i++) ctx.fillText(String(i), at(i) + 5, base - 8);
+    for (let i = Math.floor(from); i <= to; i++) ctx.fillText(String(i), at(i) + 4, 12);
 
-    // Lanes.
+    // Lanes: one bar per loop, thin and black. The piece under the pointer is the one in colour.
     const n = prints.length;
-    const top = base + 6;
-    const pitch = Math.min(7, (H - top - 6) / n);
-    ctx.fillStyle = colors.track;
-    ctx.fillRect(0, base, W, H - base);
+    const pitch = Math.min(4, (H - base - 5) / n);
     prints.forEach((p, k) => {
       const { period, length } = p.loop;
-      const y = top + k * pitch;
       const mine = lit === p;
-      const tall = Math.max(2, pitch - 2 + grip * 1 + (mine ? 1 : 0));
-      ctx.fillStyle = p.entry.ground;
-      ctx.globalAlpha = lit && !mine ? 0.35 : 1;
+      const tall = Math.max(1, pitch - 2.5) + (mine ? 2 : grip * 0.5);
+      const y = base + k * pitch - (mine ? 1 : 0);
+      ctx.fillStyle = mine ? colors.now : colors.ink;
+      ctx.globalAlpha = lit && !mine ? 0.28 : 0.85;
       for (let c = Math.floor(from / period); c * period < to; c++) {
         const a = Math.max(-4, at(c * period));
         const b = Math.min(W + 4, at(c * period + length));
-        if (b > a) ctx.fillRect(a, y - (mine ? 0.5 : 0), Math.max(1, b - a - 1), tall);
+        if (b > a) ctx.fillRect(a, y, Math.max(1, b - a - 2), tall);
       }
     });
     ctx.globalAlpha = 1;
 
     // Needle and its reading.
-    const label = (t < 0 ? '−' : '') + `${Math.abs(t).toFixed(2)} 秒`;
-    ctx.font = `700 13px ${FONT}`;
-    const w = Math.ceil(ctx.measureText(label.replace(/\d/g, '0')).width) + 14;
+    const label = (t < 0 ? '−' : '') + Math.abs(t).toFixed(2);
+    ctx.font = `600 12px ${FONT}`;
+    const w = Math.ceil(ctx.measureText(label.replace(/\d/g, '0')).width) + 12;
     const thick = 2 + grip;
-    ctx.fillStyle = colors.nowInk; // a dark casing: the signal colour alone is weak on a light tape
-    ctx.fillRect(x0 - thick / 2 - 1, 0, thick + 2, H);
-    ctx.fillRect(x0 - thick / 2 - 1, 0, w + 2, 22 + grip * 2);
     ctx.fillStyle = colors.now;
     ctx.fillRect(x0 - thick / 2, 0, thick, H);
-    ctx.fillRect(x0 - thick / 2, 0, w, 21 + grip * 2);
+    ctx.fillRect(x0 - thick / 2, 0, w, 18 + grip * 2);
     ctx.fillStyle = colors.nowInk;
-    ctx.fillText(label, x0 + 7, 15 + grip);
+    ctx.fillText(label, x0 + 6, 13 + grip);
   }
 
   /* ---- hand on the tape ---- */
@@ -175,7 +167,7 @@ export function createDock(clock: Clock, prints: Print[]) {
   dark.addEventListener('change', theme);
   const themed = new MutationObserver(theme);
   themed.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
-  void document.fonts?.load(`700 13px ${FONT}`).then(() => draw(true), () => {});
+  void document.fonts?.load(`600 12px ${FONT}`).then(() => draw(true), () => {});
 
   let said = 0;
   return {

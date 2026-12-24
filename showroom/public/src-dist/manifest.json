@@ -4,19 +4,19 @@
    "export": "ambiform",
    "name": "雙面",
    "latin": "Ambiform",
-   "line": "同一座立體字，正面讀是一個詞，轉過去是另一個。",
+   "line": "同一排金屬塊，正面讀是一個詞，轉過去是另一個。",
    "webgl2": true,
    "ts": {
     "file": "ambiform.ts",
-    "bytes": 116083,
-    "gzip": 40661,
-    "lines": 2583
+    "bytes": 126531,
+    "gzip": 44323,
+    "lines": 2767
    },
    "js": {
     "file": "ambiform.js",
-    "bytes": 100940,
-    "gzip": 35950,
-    "lines": 2293
+    "bytes": 110734,
+    "gzip": 39423,
+    "lines": 2470
    },
    "core": [
     "params",
@@ -74,19 +74,19 @@
    "export": "carry",
    "name": "進位",
    "latin": "Carry",
-   "line": "只轉最低一輪，其餘由齒輪從 9 帶到 0，一格一格進位。",
+   "line": "只驅動紅色那一輪，其餘字輪由小齒輪從 9 帶到 0，一輪接一輪進位。",
    "webgl2": true,
    "ts": {
     "file": "carry.ts",
-    "bytes": 136374,
-    "gzip": 47899,
-    "lines": 2957
+    "bytes": 133854,
+    "gzip": 47369,
+    "lines": 2879
    },
    "js": {
     "file": "carry.js",
-    "bytes": 119543,
-    "gzip": 42657,
-    "lines": 2633
+    "bytes": 116488,
+    "gzip": 41983,
+    "lines": 2546
    },
    "core": [
     "params",
@@ -247,19 +247,19 @@
    "export": "stretch",
    "name": "伸縮",
    "latin": "Stretch",
-   "line": "格線跟著拍子推擠，字被拉長壓扁，筆畫粗細不變。",
+   "line": "一個字要空間，其他字就得讓；壓到只剩一條縫，筆畫還是完整的。",
    "webgl2": false,
    "ts": {
     "file": "stretch.ts",
-    "bytes": 156475,
-    "gzip": 52390,
-    "lines": 3194
+    "bytes": 181416,
+    "gzip": 59451,
+    "lines": 3674
    },
    "js": {
     "file": "stretch.js",
-    "bytes": 135208,
-    "gzip": 45699,
-    "lines": 2797
+    "bytes": 158972,
+    "gzip": 52587,
+    "lines": 3275
    },
    "core": [
     "params",

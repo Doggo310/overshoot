@@ -1,6 +1,6 @@
 /**
  * 伸縮  Stretch
- * 格線跟著拍子推擠，字被拉長壓扁，筆畫粗細不變。
+ * 一個字要空間，其他字就得讓；壓到只剩一條縫，筆畫還是完整的。
  *
  * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案（TypeScript），沒有相依套件。
  *
@@ -25,29 +25,30 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　wide 線長、tall 開口高、count 第幾下、push 推擠、field 色塊、drift 呼吸
+ * 軌道　count 第幾下、push 推擠、field 紅格、flip 翻底、heft 筆畫、creep 呼吸
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
- * · 橫豎為主的字拉得最開，例如門、日、山、E、T；斜筆多或筆畫很密的字，可用的長寬範圍會自動縮小。
- * · 筆畫粗細均勻的黑體、圓體效果最好；讀不出筆畫的字體只會整個字小幅縮放，不會破掉。
- * · 換行決定列數，每列一到四個字最有張力，直式畫面不必另外排版。
- * · 純 Canvas 2D，任何尺寸都是銳利的向量邊緣。可以拖曳接縫或整格，放開會彈回。
+ * · A–Z、0–9 和 ! ? / - + 是專為伸縮畫的字，任何長寬比都成立，粗細和方圓都能調。小寫會排成大寫。
+ * · 中文和其他符號讀自指定字體，拆成筆畫後再拉開；門、日、山這類橫豎為主的字伸得最遠，筆畫密的字範圍會自動縮小。
+ * · 第一格和最後一格是同一個畫面，開啟循環與退場就能無縫接起來；循環間隔設 0 最緊湊。
+ * · 純 Canvas 2D 向量，放多大邊緣都銳利。接縫和整格都可以拖，放開會彈回。
  *
  * 選項
- *   text         '開門\n見山'          文字，最多 30 字          文字：每行一列；●、■ 會變成填滿格子的色塊
- *   font         字重與字體名稱                                  字體
- *                '700 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
- *   perRow       0                     0–8 字                    每列字數：0 = 依換行，只有一行時自動排成方塊
- *   lock         1                     0–1                       筆畫鎖定：1 = 只拉開筆畫之間的空間，0 = 一般的縮放變形
- *   weight       1.15                  0.4–2.2 ×                 筆畫粗細：整張海報同一個粗細，太擠時會自動變細
- *   contrast     0.75                  0–1                       長短差：主角的格子比鄰居大多少，0 = 平均分配
- *   gap          0.8                   0–2.5 ×                   字距：以筆畫粗細為單位，上下左右相同
- *   bpm          112                   60–180 BPM                節拍：每一次推擠都落在拍點上
- *   swing        0                     0–1                       搖擺：半拍往後拖多少
+ *   text         'MAKE\nROOM'          文字，最多 30 字          文字：每行一列；●、■ 會變成填滿格子的色塊
+ *   face         'drawn'               drawn | font              拉丁字形：內建的 A–Z 與數字會依格子重畫，小寫排成大寫
+ *   font         字重與字體名稱                                  字體：用在中文與內建字形沒有的字
+ *                '800 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'
+ *   perRow       0                     0–10 字                   每列字數：0 = 依換行，只有一行時自動排成方塊
+ *   weight       1                     0.3–2 ×                   筆畫粗細：格子太擠時會自動變細
+ *   lock         0.3                   0–1                       筆畫鎖定：1 = 整張海報同一個粗細，0 = 筆畫跟著字的大小走
+ *   square       0.3                   0–1                       方圓：內建字形的轉角：0 = 圓，1 = 方
+ *   contrast     0.85                  0–1                       長短差：推的那一格佔多少，0 = 平均分配
+ *   gap          0.14                  0–1.5 ×                   縫隙：以筆畫粗細為單位，字與字、字與邊都相同
+ *   bpm          132                   60–180 BPM                節拍：每一次推擠都落在拍點上
  *   bounce       0.4                   0–1                       彈性：接縫到位時衝過頭多少，拖曳放開時也一樣
- *   paper        '#bfe6d3'             顏色或 'transparent'      底色
- *   ink          '#2b0f2c'             顏色                      文字顏色
- *   hot          '#ff4a2e'             顏色或 'transparent'      色塊顏色
+ *   paper        '#f4f4f2'             顏色或 'transparent'      底色
+ *   ink          '#0a0a0a'             顏色                      文字顏色：翻底時與底色互換
+ *   hot          '#f0240a'             顏色或 'transparent'      推擠色：只給正在推的那一格
  *
  * 每件作品都有的選項
  *   speed        1                     0.1–3 ×                   速度：播放速率，不影響曲線形狀
@@ -1342,28 +1343,29 @@ interface StretchPlan {
   /** Index of each row's first cell. */
   first: number[];
   cells: string[];
-  /** What the grid wants after 0, 1, 2… hits. 0 = not opened yet. */
+  /** What the grid wants after 0, 1, 2… hits. 0 = not there. The last state is the first one again. */
   states: StretchState[];
   /** When each hit lands, in beats. */
   beats: number[];
-  /** The hit everything slams into place with. Only the aftershock comes later. */
+  /** Named hits: the one that turns the ground over, the slam, its aftershock, and the first of the way out. */
+  flip: number;
   lock: number;
-  /** Where the poster creeps to while it holds. */
-  drift: StretchState;
+  after: number;
+  leave: number;
 }
 interface StretchState {
   /** One number per cell, relative within its row. */
   cols: number[];
   /** One number per row. */
   bands: number[];
-  /** The cell that owns the second colour. */
+  /** The cell that pushes. It owns the colour. */
   star: number;
-  /** To be read at leisure: no extreme proportions. */
+  /** To be read at leisure: characters of a font stay away from their limits. */
   calm?: boolean;
 }
 interface StretchPlanSpec { text: string; perRow: number; contrast: number; seed: number }
 
-const START = 1; // beats of line before the first cell opens
+const START = 1; // beats the first letter has the stage to itself
 
 /** Lines as typed, or a near-square block when there is only one. */
 function stretchRows(text: string, perRow: number): string[][] {
@@ -1392,121 +1394,138 @@ function stretchRows(text: string, perRow: number): string[][] {
   return lines.flatMap((l) => split(l, Math.ceil(l.length / 8)));
 }
 
+/** Give one of `n` shares `part` of the whole, and the others the same each. */
+const favour = (n: number, star: number, part: number) => Array.from({ length: n }, (_, i) => (i === star ? (n > 1 ? (part / (1 - part)) * (n - 1) : 1) : 1));
+
 function planStretch({ text, perRow, contrast, seed }: StretchPlanSpec): StretchPlan {
   const rows = stretchRows(text, perRow);
   const R = rows.length;
   const cells = rows.flat();
   const first = rows.map((_, r) => rows.slice(0, r).reduce((n, row) => n + row.length, 0));
-  const swell = 1 + contrast * 7; // the cell on stage against its neighbours
-  const lift = 1 + contrast * 4; // the row on stage against the others
+  /** What the favourite of `n` gets: an even share, or nearly everything. */
+  const part = (n: number, most: number, greed = 1) => 1 / n + (most - 1 / n) * contrast * greed;
 
   const star = rows.map(() => 0); // the widest cell of each row
-  const open = rows.map(() => 1); // how many cells of each row have opened
+  const open = rows.map(() => 1); // how many cells of each row are on stage
   let band = 0; // the tallest row
-  let seen = 1; // rows opened
-  const now = (): StretchState => ({
-    cols: rows.flatMap((row, r) => row.map((_, i) => (i >= open[r] ? 0 : i === star[r] ? swell : 1))),
-    bands: rows.map((_, r) => (r >= seen ? 0 : r === band ? lift : 1)),
+  let seen = 1; // rows on stage
+  const now = (greed = 1): StretchState => ({
+    cols: rows.flatMap((row, r) => [...favour(open[r], star[r], part(open[r], 0.9, greed)), ...row.slice(open[r]).map(() => 0)]),
+    bands: rows.map((_, r) => (r < seen ? favour(seen, band, part(seen, 0.9, greed))[r] : 0)),
     star: first[band] + star[band],
   });
-  const states = [now()];
+  const alone = now();
+  const states = [alone];
   const beats: number[] = [];
   const hit = (beat: number, s = now()) => { states.push(s); beats.push(beat); };
 
-  // Act one: every hit pushes a new character, or the rest of a row, in from outside.
+  // First bar: the row fills up. Every newcomer takes nearly all of it. A long row arrives in threes.
   let at = START;
-  const busy = R > 3;
-  const pace = R * 2 > 7 ? 0.5 : cells.length > 4 ? 0.75 : 1;
-  rows.forEach((row, r) => {
-    if (r > 0) {
-      band = r;
-      seen = r + 1;
-      if (busy) open[r] = row.length;
-      states[states.length - 1].cols = now().cols; // it is still shut: let it open with the right cells
-      hit((at += pace));
-    }
-    if (row.length > 1 && !(busy && r > 0)) {
-      open[r] = row.length;
-      star[r] = row.length - 1;
-      hit((at += pace));
-    }
-  });
-  // Act two: the weight jumps to the other end of every row, then to another row. A rest. The slam.
-  at = Math.ceil(at) + 1;
-  rows.forEach((row, r) => { star[r] = r === band ? 0 : row.length - 1; });
-  if (rows[band].length > 1 || R > 1) hit(at);
-  if (R > 1) {
-    band = (band + 1) % R;
-    star[band] = Math.min(rows[band].length - 1, 1);
-    hit(at + 1);
+  const n0 = rows[0].length, runs = Math.min(3, n0 - 1);
+  for (let k = 1; k <= runs; k++) {
+    open[0] = 1 + Math.round(((n0 - 1) * k) / runs);
+    star[0] = open[0] - 1;
+    hit(at);
+    at += 0.5;
   }
-  const slam = at + 2.5;
+  if (runs) at = Math.floor(at) + 1;
+  // Second bar: the other rows push up from below, and the weight runs along them.
+  rows.forEach((row, r) => {
+    if (!r) return;
+    const n = row.length;
+    band = r;
+    seen = r + 1;
+    open[r] = n;
+    states[states.length - 1].cols = now().cols; // still shut: let it come in with the right cells
+    hit(at);
+    const more = R === 2 ? (n > 2 ? [n >> 1, n - 1] : [n - 1]) : R === 3 && n > 1 ? [n - 1] : [];
+    for (const [k, i] of more.entries()) { star[r] = i; hit((at += k ? 0.75 : 0.5), now(k ? 0.42 : 1)); } // the last one leaves the others some room: a breath
+    at = R > 3 ? at + 0.5 : Math.floor(at) + 1;
+  });
+  // Third bar: back to the top row, and the ground turns over. Then nothing, for a bar's worth of nerve.
+  band = 0;
+  star[0] = Math.max(0, n0 - 2);
+  hit((at = Math.ceil(at)));
+  const flip = beats.length - 1;
 
-  // The lock-up: one row stands tall, one cell in each row runs wide.
+  // The accent: the lock-up. One row stands tall, one cell in each row runs wide.
   const long = Math.max(...rows.map((r) => r.length));
   const even = rows.every((r) => r.length === long);
   const tall = even ? seed % R : rows.reduce((best, r, k) => (r.length < rows[best].length || (r.length === rows[best].length && hash(seed, k, 5) > hash(seed, best, 5)) ? k : best), 0);
   const wide = rows.map((r, k) => (k + seed) % r.length);
-  const settle = (more: number, rise: number, calm = true): StretchState => ({
-    cols: rows.flatMap((row, r) => row.map((ch, i) => (ch === '' ? 0.6 : i === wide[r] ? 1 + contrast * 2.4 * more : 1 + contrast * 0.3 * hash(seed, r, i)))),
-    bands: rows.map((_, r) => (r === tall ? 1 + contrast * 1.3 * rise : 1 + contrast * 0.2 * hash(seed, r, 9))),
+  const lead = Math.min(0.76, 1 - (R - 1) * 0.12); // many rows: each keeps enough height to be read
+  const settle = (more: number, calm = true): StretchState => ({
+    cols: rows.flatMap((row, r) => favour(row.length, wide[r], Math.min(0.9, part(row.length, r === tall ? 0.62 : 0.48) * more)).map((w, i) => (row[i] === '' ? 0.6 : w * (i === wide[r] ? 1 : 1 + contrast * 0.35 * (hash(seed, r, i) - 0.5))))),
+    bands: favour(R, tall, Math.min(0.9, part(R, lead) * more)),
     star: first[tall] + wide[tall],
     calm,
   });
-  hit(slam, settle(1.8, 2, false)); // too far
+  hit((at += 2.5), settle(1.22, false)); // too far
   const lock = beats.length - 1;
-  hit(slam + 1, settle(0.8, 0.7)); // the aftershock: it recoils into the pose that stays
-  return { rows, first, cells, states, beats, lock, drift: settle(1.3, 1.05, false) };
+  hit((at += 0.75), settle(1)); // and back into the pose that stays
+  const after = beats.length - 1;
+
+  // The way out: the first letter wants the stage back, asks once, and gets it.
+  rows.forEach((_, r) => { star[r] = r ? wide[r] : 0; });
+  hit((at += 4.25));
+  const leave = beats.length - 1;
+  hit(at + 0.75, { ...alone, cols: cells.map((_, i) => (i ? 0 : 1)) });
+  return { rows, first, cells, states, beats, flip, lock, after, leave };
 }
 
 /** Longest time any seam lags behind the first one, in steps. */
 const STRETCH_LAGS = 4;
 
-function scoreStretch(p: StretchPlan, bpm: number, swing: number, bounce: number): Score {
+function scoreStretch(p: StretchPlan, bpm: number, bounce: number): Score {
   const beat = 60 / bpm;
-  // Swing leans on every half beat; quarters move along with it.
-  const time = (b: number) => {
-    const whole = Math.floor(b), f = b - whole, mid = 0.5 + swing / 6;
-    return (whole + (f < 0.5 ? f * 2 * mid : mid + (f - 0.5) * 2 * (1 - mid))) * beat;
-  };
-  const go = time(START);
-  const over = 0.03 + bounce * 0.12;
-  const each = 0.04;
-  // Every hit: pull back, travel, pass the mark on the beat, come home.
+  const over = 0.02 + bounce * 0.12;
+  const each = 0.026;
+  const last = p.beats.length - 1;
+  const time = (k: number) => p.beats[k] * beat;
+  // Every hit: a hint of the other way, four frames of travel, past the mark on the beat, home.
   const push: Key[] = [{ t: 0, v: 0, e: 'hold' }];
   const count: Key[] = [{ t: 0, v: 0, e: 'hold' }];
   const field: Key[] = [{ t: 0, v: 0, e: 'hold' }];
-  p.beats.forEach((b, k) => {
-    const t = time(b);
-    const room = t - (k ? time(p.beats[k - 1]) : go);
-    const s = Math.min(1, room / (0.3 + 0.17 + each * 2)); // at a very quick pace everything gets shorter
-    const last = k === p.beats.length - 1;
-    const small = last ? 0.6 : 1;
-    if (k) count.push({ t: t - 0.3 * s, v: k, e: 'hold' });
+  const creep: Key[] = [{ t: 0, v: 0, e: 'linear' }];
+  p.beats.forEach((_, k) => {
+    const t = time(k), before = k ? time(k - 1) : 0;
+    const s = Math.min(1, (t - before) / 0.42); // at a very quick pace everything gets shorter
+    const soft = k === p.after; // the aftershock is a recoil, not a blow
+    const go = soft ? 0.16 : 0.075, home = soft ? 0.3 : 0.19;
+    if (k) count.push({ t: t - (go + 0.09) * s, v: k, e: 'hold' });
     push.push(
-      { t: t - 0.3 * s, v: 0, e: [0.3, 0, 0.6, 1] },
-      { t: t - 0.22 * s, v: -0.09 * small, e: [0.5, 0, 0.5, 1] },
-      { t, v: 1 + over, e: [0.45, 0, 0.5, 1] },
-      { t: t + 0.17 * s, v: 1, e: 'hold' },
+      { t: t - (go + 0.09) * s, v: 0, e: [0.4, 0, 0.6, 1] },
+      { t: t - go * s, v: soft ? 0 : -0.035, e: soft ? [0.4, 0, 0.3, 1] : [0.5, 0, 0.6, 1] },
+      { t, v: 1 + (soft || k === last ? 0 : over), e: [0.35, 0, 0.3, 1] },
+      { t: t + home * s, v: 1, e: 'hold' },
     );
-    if (p.states[k + 1].star !== p.states[k].star) field.push({ t: t - 0.07 * s, v: k + 1, e: 'hold' });
+    if (k === p.lock || p.states[k + 1].star !== p.states[k].star) field.push({ t: t - 0.05 * s, v: k + 1, e: 'hold' });
+    // Between hits nothing stands quite still.
+    const gap = t - before;
+    creep.push({ t: t - (go + 0.05) * s, v: k === p.leave ? 1 : k ? Math.min(1, gap * 0.7) : 0, e: [0.4, 0, 0.6, 1] }, { t, v: 0, e: 'hold' }, { t: t + home * s, v: 0, e: k === p.after ? [0.3, 0, 0.6, 1] : 'linear' });
   });
-  const slam = time(p.beats[p.lock]);
-  const after = time(p.beats[p.beats.length - 1]);
-  const hold = after + Math.max(1.9, beat * 3.5);
-  const shut = hold + 0.62;
+  // Red is for pushing. During the rest nobody does.
+  field.push({ t: time(p.flip) + beat * 0.75, v: -1, e: 'hold' });
+  field.sort((a, b) => a.t - b.t);
+  const slam = time(p.lock), hold = time(p.leave) - 0.2, flood = time(last), flip = time(p.flip);
+  const end = flood + beat * 0.75;
+  const heavy = 1.5;
   return {
     tracks: {
-      wide: { label: '線長', keys: [{ t: 0, v: 1, e: [0.75, 0, 0.6, 1] }, { t: go - 0.24, v: 0.05, e: [0.4, 0, 0.6, 1] }, { t: go - 0.16, v: 0.03, e: [0.6, 0, 0.3, 1] }, { t: go + 0.04, v: 1 }] },
-      tall: { label: '開口高', keys: [{ t: go - 0.13, v: 0, e: [0.6, 0, 0.35, 1] }, { t: go + 0.08, v: 1 + over * 0.6, e: [0.4, 0, 0.5, 1] }, { t: go + 0.22, v: 1, e: 'hold' }, { t: hold, v: 1, e: [0.4, 0, 0.5, 1] }, { t: hold + 0.1, v: 1.02, e: [0.7, 0, 0.7, 0.9] }, { t: hold + 0.32, v: 0.2, e: [0.2, 0.6, 0.4, 1] }, { t: hold + 0.42, v: 0.25, e: [0.6, 0, 0.8, 0.6] }, { t: shut, v: 0 }] },
       count: { label: '第幾下', unit: '下', each, count: STRETCH_LAGS, keys: count },
       push: { label: '推擠', each, count: STRETCH_LAGS, keys: push },
-      field: { label: '色塊', unit: '下', keys: field },
-      drift: { label: '呼吸', keys: [{ t: after + 0.1, v: 0, e: [0.3, 0, 0.5, 1] }, { t: hold + 0.1, v: 0.65 }] },
+      field: { label: '紅格', unit: '下', keys: field },
+      flip: { label: '翻底', keys: [{ t: 0, v: 0, e: 'hold' }, { t: flip - 0.034, v: 1, e: 'hold' }, { t: slam - 0.034, v: 0 }] },
+      heft: { label: '筆畫', unit: '×', keys: [
+        { t: 0, v: heavy, e: [0.5, 0, 0.2, 1] }, { t: time(0) - 0.05, v: 1, e: 'hold' },
+        { t: flip + 0.1, v: 1, e: [0.4, 0, 0.8, 1] }, { t: slam - 0.08, v: 0.82, e: [0.4, 0, 0.6, 1] }, { t: slam, v: 1.16, e: [0.3, 0, 0.3, 1] }, { t: time(p.after) + 0.2, v: 1, e: 'hold' },
+        { t: flood - 0.075, v: 1, e: [0.5, 0, 0.2, 1] }, { t: flood + beat * 0.5, v: heavy },
+      ] },
+      creep: { label: '呼吸', keys: creep },
     },
-    marks: [{ t: go, label: '打開' }, { t: slam, label: '定版' }, { t: after, label: '餘震' }, { t: hold + 0.32, label: '壓扁' }],
+    marks: [{ t: time(0), label: '進場' }, { t: flip, label: '翻底' }, { t: slam, label: '定版' }, { t: flood, label: '滿版' }],
     hold,
-    end: shut + 0.1,
+    end,
   };
 }
 
@@ -2789,6 +2808,441 @@ class StretchPen {
   }
 }
 
+/* ========================================================================= pieces/stretch/face */
+
+/**
+ * A typeface with no fixed proportions: A to Z, the figures and a few marks, each a recipe that takes a
+ * box and two stroke weights and draws the letter that belongs in it, from sliver to billboard.
+ *
+ * Every recipe obeys the same rules, which is what makes them one face at any width:
+ *   Terminals are cut level. Rounds have flat sides as soon as there is room for them.
+ *   Uprights weigh `v`, levels weigh `b`. A slope weighs whatever a broad nib would give at its angle.
+ *   Inner curves are rounder than concentric ones would be, so that a bend is never thinner than its ends.
+ */
+type StretchRecipe = (q: StretchQuill, w: number, h: number, v: number, b: number) => void;
+
+/** Horizontal width of a slope that runs `dx` over `dy`, drawn with a nib of v by b. */
+const stretchNib = (v: number, b: number, dx: number, dy: number) => Math.hypot(v, (b * dx) / Math.max(1e-6, dy));
+/** The smaller of the two, with a soft shoulder: weights must not jump while a letter is being stretched. */
+const stretchSoftMin = (a: number, b: number) => (a * b) / (a ** 5 + b ** 5) ** 0.2;
+
+/** Writes a path in the letter's own coordinates. `turned` draws it upside down: 9 is a 6. */
+class StretchQuill {
+  private ctx!: CanvasRenderingContext2D;
+  private x = 0;
+  private y = 0;
+  private d = 1;
+  /** Tension of the curves: 0.55 is a circle, 1 a square. */
+  k = 0.6;
+  /** Longest a corner may be, against its other side. Shorter ones leave longer flats. */
+  reach = 1.3;
+
+  to(ctx: CanvasRenderingContext2D, x: number, y: number, square: number) {
+    this.ctx = ctx; this.x = x; this.y = y; this.d = 1;
+    this.k = 0.59 + square * 0.2;
+    this.reach = 1.45 - square * 0.75;
+  }
+  turned(w: number, h: number) { this.x += w; this.y += h; this.d = -1; }
+  move(x: number, y: number) { this.ctx.moveTo(this.x + x * this.d, this.y + y * this.d); }
+  line(x: number, y: number) { this.ctx.lineTo(this.x + x * this.d, this.y + y * this.d); }
+  curve(a: number, b: number, c: number, d: number, e: number, f: number) {
+    const { x, y, d: s } = this;
+    this.ctx.bezierCurveTo(x + a * s, y + b * s, x + c * s, y + d * s, x + e * s, y + f * s);
+  }
+  shut() { this.ctx.closePath(); }
+  /** Clockwise, like everything that is ink. */
+  poly(...p: number[]) {
+    this.move(p[0], p[1]);
+    for (let i = 2; i < p.length; i += 2) this.line(p[i], p[i + 1]);
+    this.shut();
+  }
+  box(x: number, y: number, w: number, h: number) { this.poly(x, y, x + w, y, x + w, y + h, x, y + h); }
+
+  /**
+   * A corner between the upright x = sx and the level y = ey, whose inside lies towards (dx, dy).
+   * `rise`: from the upright to the level, otherwise back. `cut`: the stroke ends at this height,
+   * on the upright or, in a low wide letter, part of the way round the bend.
+   */
+  turn(sx: number, ey: number, dx: number, dy: number, rx: number, ry: number, rise: boolean, cut?: number, start = false) {
+    const { k } = this;
+    const y0 = ey + dy * ry, y1 = ey + dy * ry * (1 - k), x2 = sx + dx * rx * (1 - k), x3 = sx + dx * rx;
+    // From the upright (u = 0) to the level (u = 1).
+    let u = 0;
+    if (cut !== undefined && (cut - y0) * dy < 0) {
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2, n = 1 - m; if ((n * n * n * y0 + 3 * n * n * m * y1 + (3 * n * m * m + m * m * m) * ey - cut) * dy > 0) lo = m; else hi = m; }
+      u = lo;
+    }
+    // The part of the curve from u to 1.
+    const n = 1 - u;
+    const ax = n * sx + u * sx, ay = n * y0 + u * y1, bx = n * sx + u * x2, by = n * y1 + u * ey, cx = n * x2 + u * x3;
+    const px = n * ax + u * bx, py = n * ay + u * by, qx = n * bx + u * cx, qy = n * by + u * ey;
+    const sX = n * px + u * qx, sY = n * py + u * qy;
+    const go = start ? 'move' : 'line';
+    if (rise) {
+      if (cut !== undefined && !u) { this[go](sx, cut); this.line(sx, y0); } else this[go](sX, sY);
+      this.curve(qx, qy, cx, ey, x3, ey);
+    } else {
+      this[go](x3, ey);
+      this.curve(cx, ey, qx, qy, sX, sY);
+      if (cut !== undefined && !u) this.line(sx, cut);
+    }
+  }
+
+  /** Corner radii of a round part that fills w × h, outside and inside. */
+  round(w: number, h: number, v: number, b: number, half = false) {
+    const full = half ? w : w / 2;
+    const rx = Math.min(full, (h / 2) * this.reach), ry = Math.min(h / 2, full * this.reach);
+    const iw = Math.max(0, half ? w - v : w / 2 - v), ih = Math.max(0, h / 2 - b);
+    const a = Math.max(0, rx - v), c = Math.max(0, ry - b);
+    return { rx, ry, ix: Math.min(iw, Math.max(a, c * 0.75)), iy: Math.min(ih, Math.max(c, a * 0.75)) };
+  }
+  ring(x: number, y: number, w: number, h: number, v: number, b: number) {
+    const { rx, ry, ix, iy } = this.round(w, h, v, b), r = x + w, d = y + h;
+    this.turn(x, y, 1, 1, rx, ry, true, undefined, true);
+    this.turn(r, y, -1, 1, rx, ry, false);
+    this.turn(r, d, -1, -1, rx, ry, true);
+    this.turn(x, d, 1, -1, rx, ry, false);
+    this.shut();
+    this.turn(x + v, d - b, 1, -1, ix, iy, true, undefined, true);
+    this.turn(r - v, d - b, -1, -1, ix, iy, false);
+    this.turn(r - v, y + b, -1, 1, ix, iy, true);
+    this.turn(x + v, y + b, 1, 1, ix, iy, false);
+    this.shut();
+  }
+  /** The bowl of a D: square on the left, where its stem is. */
+  bowl(x: number, y: number, w: number, h: number, v: number, b: number, stem = v) {
+    const { rx, ry, ix, iy } = this.round(w - stem, h, v, b, true), r = x + w, d = y + h;
+    this.move(x, y);
+    this.turn(r, y, -1, 1, rx, ry, false);
+    this.turn(r, d, -1, -1, rx, ry, true);
+    this.line(x, d);
+    this.shut();
+    const inner = Math.min(ix, w - stem - v);
+    this.move(x + stem, d - b);
+    this.turn(r - v, d - b, -1, -1, inner, iy, false);
+    this.turn(r - v, y + b, -1, 1, inner, iy, true);
+    this.line(x + stem, y + b);
+    this.shut();
+  }
+  /** Open on the right between two heights: C, G. */
+  open(w: number, h: number, v: number, b: number, top: number, low: number, flat = 0) {
+    const { rx, ry, ix, iy } = this.round(w, h, v, b);
+    // `flat`: this much of the lower side is upright, where a bar meets it.
+    const oy = Math.min(ry, h - low - flat), jy = Math.max(0, Math.min(iy, h - low - flat - b));
+    this.turn(w - v, b, -1, 1, ix, iy, true, top, true);
+    this.turn(v, b, 1, 1, ix, iy, false);
+    this.turn(v, h - b, 1, -1, ix, iy, true);
+    this.turn(w - v, h - b, -1, -1, ix, jy, false, low);
+    this.turn(w, h, -1, -1, rx, oy, true, low);
+    this.turn(0, h, 1, -1, rx, ry, false);
+    this.turn(0, 0, 1, 1, rx, ry, true);
+    this.turn(w, 0, -1, 1, rx, ry, false, top);
+    this.shut();
+  }
+  /** The lower half of a 3, and of a 5: a level that starts at x, a bowl on the right, a terminal on the left. */
+  hook(x: number, y: number, w: number, h: number, v: number, b: number, cut: number) {
+    const { rx, ry, ix, iy } = this.round(w, h, v, b), d = y + h;
+    this.move(x, y);
+    this.turn(w, y, -1, 1, rx, ry, false);
+    this.turn(w, d, -1, -1, rx, ry, true);
+    this.turn(0, d, 1, -1, rx, ry, false, cut);
+    this.turn(v, d - b, 1, -1, ix, iy, true, cut);
+    this.turn(w - v, d - b, -1, -1, ix, iy, false);
+    this.turn(w - v, y + b, -1, 1, ix, iy, true);
+    this.line(x, y + b);
+    this.shut();
+  }
+  /** One side of the spine of an S: upright at both ends, straight with this `slope` for `flat` either side of (mx, my). */
+  spine(x0: number, y0: number, mx: number, my: number, x1: number, y1: number, slope: number, flat: number) {
+    const f = Math.sign(x1 - x0) * flat, ax = mx - f, ay = my - f * slope, bx = mx + f, by = my + f * slope;
+    const a = (ax - x0) * 0.58, c = (x1 - bx) * 0.58;
+    this.line(x0, y0);
+    this.curve(x0, y0 + (ay - y0) * 0.62, ax - a, ay - a * slope, ax, ay);
+    this.line(bx, by);
+    this.curve(bx + c, by + c * slope, x1, y1 + (by - y1) * 0.62, x1, y1);
+  }
+}
+
+/** The width of a slope that has to leave room for itself: `run` says how far it travels, given its width. */
+const stretchSlant = (v: number, b: number, dy: number, most: number, run: (s: number) => number) => {
+  let s = Math.min(v, most);
+  for (let i = 0; i < 5; i++) s = Math.min(most, stretchNib(v, b, run(s), dy));
+  return s;
+};
+
+const stretchFace: Record<string, StretchRecipe> = {
+  A(q, w, h, v, b) {
+    const s = stretchSlant(v, b, h, w * 0.42, (s) => (w - s) / 2);
+    const tip = s * 1.04, x = (w - tip) / 2; // x: the run of one leg
+    const inner = (y: number) => s + x * (1 - y / h);
+    const apex = h * (1 - (w / 2 - s) / x), t = b * 0.88;
+    const bar = Math.min(h - t * 1.5, Math.max(h * 0.62, apex + (h - apex) * 0.4)), foot = bar + t;
+    q.poly(0, h, x, 0, x + tip, 0, w, h, w - s, h, w - inner(foot), foot, inner(foot), foot, s, h);
+    q.poly(w / 2, apex, inner(bar), bar, w - inner(bar), bar); // the other way round: a hole
+  },
+  B(q, w, h, v, b) {
+    const m = h * 0.485;
+    q.bowl(0, 0, w - v * 0.14, m + b / 2, v, b);
+    q.bowl(0, m - b / 2, w, h - m + b / 2, v, b);
+  },
+  C(q, w, h, v, b) { q.open(w, h, v, b, h * 0.36, h * 0.64); },
+  D(q, w, h, v, b) { q.bowl(0, 0, w, h, v, b); },
+  E(q, w, h, v, b) {
+    const m = h * 0.49 - b / 2, r = w - v * 0.18;
+    q.poly(0, 0, w, 0, w, b, v, b, v, m, r, m, r, m + b, v, m + b, v, h - b, w, h - b, w, h, 0, h);
+  },
+  F(q, w, h, v, b) {
+    const m = h * 0.53 - b / 2, r = w - v * 0.25;
+    q.poly(0, 0, w, 0, w, b, v, b, v, m, r, m, r, m + b, v, m + b, v, h, 0, h);
+  },
+  G(q, w, h, v, b) {
+    const m = h * 0.49;
+    q.open(w, h, v, b, h * 0.33, m, b);
+    const x = Math.min(w * 0.54, w - v * 1.4);
+    q.box(x, m, w - x, b);
+  },
+  H(q, w, h, v, b) { q.box(0, 0, v, h); q.box(w - v, 0, v, h); q.box(v * 0.5, h * 0.49 - b / 2, w - v, b); },
+  /** As wide as its stem, until there is room for serifs. */
+  I(q, w, h, v, b) {
+    const s = Math.min(w, v * 1.06);
+    q.box((w - s) / 2, 0, s, h);
+    if (w - s > 0.5) { q.box(0, 0, w, b); q.box(0, h - b, w, b); }
+  },
+  J(q, w, h, v, b) {
+    const { rx, ry, ix, iy } = q.round(w, h, v, b), cut = h * 0.62;
+    q.move(w - v, 0);
+    q.line(w, 0);
+    q.turn(w, h, -1, -1, rx, ry, true);
+    q.turn(0, h, 1, -1, rx, ry, false, cut);
+    q.turn(v, h - b, 1, -1, ix, iy, true, cut);
+    q.turn(w - v, h - b, -1, -1, ix, iy, false);
+    q.shut();
+  },
+  K(q, w, h, v, b) {
+    q.box(0, 0, v, h);
+    const m = h * 0.67, run = w - v, s = stretchSlant(v, b, m, run * 0.8, () => run);
+    q.poly(w - s, 0, w, 0, v, m, v, (m * (run - s)) / run);
+    // The leg starts from the underside of the arm.
+    const x = v + run * 0.1, y = m * 0.9, l = stretchSlant(v, b, h - y, run * 0.8, (l) => w - l - x);
+    const dx = w - l - x, dy = h - y, t = (h / (dy + (dx * m) / run)) * 1.02;
+    q.poly(x - dx * 0.02, y - dy * 0.02, w - dx * t, h - dy * t, w, h, w - l, h);
+  },
+  L(q, w, h, v, b) { q.poly(0, 0, v, 0, v, h - b, w, h - b, w, h, 0, h); },
+  M(q, w, h, v, b) {
+    const s = stretchSlant(v * 0.92, b * 0.92, h, w * 0.3, (s) => w / 2 - s);
+    const top = Math.max(v, s) * 1.03, tip = s * 0.5, run = w / 2 - tip - (top - s);
+    const vee = (h * (w / 2 - top)) / run, at = (h * (v - top + s)) / run;
+    q.poly(0, 0, top, 0, w / 2, vee, w - top, 0, w, 0, w, h, w - v, h, w - v, at, w / 2 + tip, h, w / 2 - tip, h, v, at, v, h, 0, h);
+  },
+  N(q, w, h, v, b) {
+    const s = stretchSlant(v, b, h, w * 0.46, (s) => w - s);
+    const top = Math.max(s, v) * 1.02, run = w - top * 2 + s, at = (h * (v - top + s)) / run;
+    q.poly(0, 0, top, 0, w - v, h - at, w - v, 0, w, 0, w, h, w - top, h, v, at, v, h, 0, h);
+  },
+  O(q, w, h, v, b) { q.ring(0, 0, w, h, v, b); },
+  P(q, w, h, v, b) { q.bowl(0, 0, w, h * 0.58, v, b); q.box(0, 0, v, h); },
+  Q(q, w, h, v, b) {
+    q.ring(0, 0, w, h, v, b);
+    const y = h * 0.66, run = Math.min(w * 0.24, (h - y) * 0.8), s = stretchSlant(v, b, h - y, w * 0.4, () => run), x = w - s - run;
+    q.poly(x, y, x + s, y, w, h, w - s, h);
+  },
+  R(q, w, h, v, b) {
+    const m = h * 0.55, low = m - b, from = v * 0.5;
+    q.bowl(0, 0, w - v * 0.12, m, v, b);
+    q.box(0, 0, v, h);
+    // The leg comes out of the bar and goes straight down.
+    const { rx, ry, ix, iy } = q.round(w, (h - low) * 1.3, v, b), c = Math.min(rx, w - from), d = Math.min(ix, w - v - from);
+    q.move(from, low);
+    q.turn(w, low, -1, 1, c, ry, false);
+    q.line(w, h);
+    q.line(w - v, h);
+    q.turn(w - v, m, -1, 1, Math.max(0, d), iy, true);
+    q.line(from, m);
+    q.shut();
+  },
+  S(q, w, h, v, b) {
+    const { rx, ry, ix, iy } = q.round(w, (h + b) / 2, v, b), cut = h * 0.32, c = h / 2;
+    const slope = clamp((Math.min(c - b * 1.5 - iy, iy * 1.5) / Math.max(1, w / 2 - v)) * 0.36, 0, 0.8);
+    const t = Math.hypot(b, v * slope) * 1.03; // height of the spine in the middle
+    const short = Math.min(c - t / 2 - b - iy, iy * 1.6), long = Math.min(c + t / 2 - ry, ry * 1.5), flat = Math.max(0, w / 2 - v - rx * 1.1);
+    q.turn(w - v, b, -1, 1, ix, iy, true, cut, true);
+    q.turn(v, b, 1, 1, ix, iy, false);
+    q.spine(v, c - t / 2 - short, w / 2, c - t / 2, w, c - t / 2 + long, slope, flat);
+    q.turn(w, h, -1, -1, rx, ry, true);
+    q.turn(0, h, 1, -1, rx, ry, false, h - cut);
+    q.turn(v, h - b, 1, -1, ix, iy, true, h - cut);
+    q.turn(w - v, h - b, -1, -1, ix, iy, false);
+    q.spine(w - v, c + t / 2 + short, w / 2, c + t / 2, 0, c + t / 2 - long, slope, flat);
+    q.turn(0, 0, 1, 1, rx, ry, true);
+    q.turn(w, 0, -1, 1, rx, ry, false, cut);
+    q.shut();
+  },
+  T(q, w, h, v, b) { q.box(0, 0, w, b); q.box((w - v) / 2, 0, v, h); },
+  U(q, w, h, v, b) {
+    const { rx, ry, ix, iy } = q.round(w, h, v, b);
+    q.move(w - v, 0);
+    q.line(w, 0);
+    q.turn(w, h, -1, -1, rx, ry, true);
+    q.turn(0, h, 1, -1, rx, ry, false);
+    q.line(0, 0);
+    q.line(v, 0);
+    q.turn(v, h - b, 1, -1, ix, iy, true);
+    q.turn(w - v, h - b, -1, -1, ix, iy, false);
+    q.shut();
+  },
+  V(q, w, h, v, b) {
+    const s = stretchSlant(v, b, h, w * 0.42, (s) => (w - s) / 2), tip = s * 1.04, x = (w - tip) / 2;
+    q.poly(0, 0, s, 0, w / 2, (h * (w / 2 - s)) / x, w - s, 0, w, 0, x + tip, h, x, h);
+  },
+  W(q, w, h, v, b) {
+    const s = stretchSlant(v * 0.94, b * 0.94, h, w * 0.23, (s) => (w - s) / 4), run = (w - s) / 4, vee = h * (1 - s / 2 / run);
+    q.poly(0, 0, s, 0, run + s / 2, vee, w / 2 - s / 2, 0, w / 2 + s / 2, 0, w - run - s / 2, vee, w - s, 0, w, 0, w - run, h, w - run - s, h, w / 2, h - vee, run + s, h, run, h);
+  },
+  X(q, w, h, v, b) {
+    const s = stretchSlant(v, b, h, w * 0.46, (s) => w - s), k = (h * s) / (w - s) / 2, c = h * 0.49;
+    q.poly(0, 0, s, 0, w / 2, c - k, w - s, 0, w, 0, (w + s) / 2, c, w, h, w - s, h, w / 2, c + k, s, h, 0, h, (w - s) / 2, c);
+  },
+  Y(q, w, h, v, b) {
+    const m = h * 0.6, s = stretchSlant(v, b, m, w * 0.44, () => (w - v) / 2), l = (w - v) / 2;
+    q.poly(0, 0, s, 0, w / 2, (m * (w / 2 - s)) / l, w - s, 0, w, 0, l + v, m, l + v, h, l, h, l, m);
+  },
+  Z(q, w, h, v, b) {
+    const s = stretchSlant(v, b, h - b * 2, w * 0.6, (s) => w - s);
+    q.poly(0, 0, w, 0, w, b, s, h - b, w, h - b, w, h, 0, h, 0, h - b, w - s, b, 0, b);
+  },
+  0(q, w, h, v, b) { q.ring(0, 0, w, h, v, b); },
+  1(q, w, h, v, b) {
+    const s = Math.min(w, v * 1.06);
+    q.box((w - s) / 2, 0, s, h);
+    if (w - s > 0.5) { q.box(0, 0, w / 2, b); q.box(0, h - b, w, b); }
+  },
+  2(q, w, h, v, b) {
+    const { rx, ry, ix, iy } = q.round(w, h * clamp(0.42 + (h / w) * 0.2, 0.5, 0.62), v, b), cut = h * 0.33, low = h - b;
+    // The neck: a bend out of the bowl, then straight to the corner. Its middle is a curve, its sides follow at half a stroke.
+    const y = Math.max(ry, b + iy), xm = w - v / 2, ky = y + (low - y) * 0.36;
+    let s = v;
+    for (let i = 0; i < 4; i++) s = Math.min(w * 0.6, stretchNib(v, b, xm - s / 2, low - ky));
+    const dx = s / 2 - xm, dy = low - ky, far = Math.hypot(dx, dy), f = Math.min(0.62, ((ky - y) * 1.7) / far);
+    const side = (u: number, way: number) => {
+      const n = 1 - u, jx = xm + dx * f, jy = ky + dy * f;
+      const px = n * n * n * xm + 3 * n * n * u * xm + 3 * n * u * u * (xm + dx * f * 0.42) + u * u * u * jx;
+      const py = n * n * n * y + 3 * n * n * u * (y + (ky - y) * 0.6) + 3 * n * u * u * (ky + dy * f * 0.42) + u * u * u * jy;
+      const tx = 6 * n * u * dx * f * 0.42 + 3 * u * u * dx * f * 0.58;
+      const ty = 3 * n * n * (ky - y) * 0.6 + 6 * n * u * (ky + dy * f * 0.42 - y - (ky - y) * 0.6) + 3 * u * u * dy * f * 0.58;
+      const l = Math.hypot(tx, ty), half = (Math.hypot(v * ty, b * tx) / l / 2) * way;
+      q.line(px + (ty / l) * half, clamp(py - (tx / l) * half, way < 0 ? y : 0, low)); // a tight bend must not fold over
+    };
+    q.turn(0, 0, 1, 1, rx, ry, true, cut, true);
+    q.turn(w, 0, -1, 1, rx, ry, false);
+    for (let i = 0; i <= 20; i++) side(i / 20, 1);
+    q.line(s, low);
+    q.line(w, low);
+    q.line(w, h);
+    q.line(0, h);
+    q.line(0, low);
+    for (let i = 20; i >= 0; i--) side(i / 20, -1);
+    q.turn(w - v, b, -1, 1, ix, iy, true);
+    q.turn(v, b, 1, 1, ix, iy, false, cut);
+    q.shut();
+  },
+  3(q, w, h, v, b) {
+    const m = h * 0.485, u = w - v * 0.12, x = w * 0.32, a = m + b / 2, cut = h * 0.31;
+    const { rx, ry, ix, iy } = q.round(u, a, v, b);
+    q.turn(0, 0, 1, 1, rx, ry, true, cut, true);
+    q.turn(u, 0, -1, 1, rx, ry, false);
+    q.turn(u, a, -1, -1, rx, ry, true);
+    q.line(x, a);
+    q.line(x, a - b);
+    q.turn(u - v, a - b, -1, -1, ix, iy, false);
+    q.turn(u - v, b, -1, 1, ix, iy, true);
+    q.turn(v, b, 1, 1, ix, iy, false, cut);
+    q.shut();
+    q.hook(x, a - b, w, h - a + b, v, b, h - cut);
+  },
+  4(q, w, h, v, b) {
+    const over = w * 0.1, x = w - over - v, y = h * 0.8 - b, s = stretchSlant(v, b, y, w * 0.4, (s) => x - s * 0.3), top = x - s * 0.3;
+    q.poly(0, y, top, 0, x + v, 0, x + v, y, w, y, w, y + b, x + v, y + b, x + v, h, x, h, x, y + b, 0, y + b);
+    q.poly(x, y * (1 - (x - s) / top), s, y, x, y);
+  },
+  5(q, w, h, v, b) {
+    const y = h * 0.37;
+    q.poly(0, 0, w * 0.97, 0, w * 0.97, b, v, b, v, y + b, 0, y + b);
+    q.hook(0, y, w, h - y, v, b, h * 0.7);
+  },
+  6(q, w, h, v, b) {
+    const y = h * 0.39, { rx, ry, ix, iy } = q.round(w, h, v, b), cut = h * 0.31, low = y + q.round(w, h - y, v, b).ry;
+    q.turn(w - v, b, -1, 1, ix, iy, true, cut, true);
+    q.turn(v, b, 1, 1, ix, iy, false);
+    q.line(v, low);
+    q.line(0, low);
+    q.turn(0, 0, 1, 1, rx, ry, true);
+    q.turn(w, 0, -1, 1, rx, ry, false, cut);
+    q.shut();
+    q.ring(0, y, w, h - y, v, b);
+  },
+  7(q, w, h, v, b) {
+    const x = w * 0.2, s = stretchSlant(v, b, h - b, w * 0.6, (s) => w - s - x);
+    q.poly(0, 0, w, 0, w, b, x + s, h, x, h, w - s, b, 0, b);
+  },
+  8(q, w, h, v, b) {
+    const m = h * 0.485, x = v * 0.1;
+    q.ring(x, 0, w - x * 2, m + b / 2, v, b);
+    q.ring(0, m - b / 2, w, h - m + b / 2, v, b);
+  },
+  9(q, w, h, v, b) { q.turned(w, h); stretchFace[6](q, w, h, v, b); },
+  '!'(q, w, h, v, b) {
+    const s = Math.min(w, v * 1.06), x = (w - s) / 2, d = Math.min(h * 0.2, Math.max(b, s * 0.8));
+    q.box(x, 0, s, h - d * 1.5);
+    q.box(x, h - d, s, d);
+  },
+  '?'(q, w, h, v, b) {
+    const d = Math.min(h * 0.2, Math.max(b, v * 0.8)), low = h - d * 1.5, m = Math.min(low - b * 0.6, h * 0.56);
+    const { rx, ry, ix, iy } = q.round(w, m, v, b), x = (w - v) / 2, cut = h * 0.33;
+    q.turn(0, 0, 1, 1, rx, ry, true, cut, true);
+    q.turn(w, 0, -1, 1, rx, ry, false);
+    q.turn(w, m, -1, -1, rx, ry, true);
+    q.line(x + v, m);
+    q.line(x + v, low);
+    q.line(x, low);
+    q.line(x, m - b);
+    q.turn(w - v, m - b, -1, -1, ix, iy, false);
+    q.turn(w - v, b, -1, 1, ix, iy, true);
+    q.turn(v, b, 1, 1, ix, iy, false, cut);
+    q.shut();
+    q.box(x, h - d, v, d);
+  },
+  '/'(q, w, h, v, b) { const s = stretchSlant(v, b, h, w * 0.6, (s) => w - s); q.poly(w - s, 0, w, 0, s, h, 0, h); },
+  '-'(q, w, h, _v, b) { q.box(0, (h - b) / 2, w, b); },
+  '+'(q, w, h, v, b) { q.box(0, (h - b) / 2, w, b); q.box((w - v) / 2, 0, v, h); },
+};
+
+/** Share of a box its strokes may take: uprights of the width, levels of the height. */
+const stretchPacked: Record<string, [number, number]> = {
+  I: [0.42, 0.24], '!': [0.5, 0.24], '-': [1, 0.7], '+': [0.36, 0.36], '/': [0.5, 0.3],
+  M: [0.262, 0.24], W: [0.22, 0.24], N: [0.33, 0.24], K: [0.36, 0.24], 4: [0.33, 0.21], 1: [0.42, 0.24],
+};
+
+/** Is this character drawn here? Small letters are set as capitals. */
+const stretchDrawn = (ch: string) => { const c = ch.toUpperCase(); return c in stretchFace ? c : ''; };
+/** Marks that are one stem and nothing else. */
+const stretchThin = (ch: string) => ch === '!';
+
+/**
+ * Draw `ch` into a box. `stem` is the stroke of the whole poster; `lock` = 1 holds every letter to it,
+ * 0 lets a big letter have big strokes. `weight` multiplies either. A letter never clogs.
+ */
+function drawStretch(q: StretchQuill, ctx: CanvasRenderingContext2D, ch: string, x: number, y: number, w: number, h: number, stem: number, weight: number, lock: number, square: number) {
+  const [across, down] = stretchPacked[ch] ?? [0.37, 0.24];
+  const own = weight * stem ** lock * (Math.sqrt(w * h) * 0.22) ** (1 - lock);
+  let v = stretchSoftMin(own, w * across), b = stretchSoftMin(own * 0.86, h * down);
+  // Contrast between uprights and levels is what makes extreme widths look drawn, up to a point.
+  v = stretchSoftMin(v, b * 2.7);
+  b = stretchSoftMin(b, v * 1.6);
+  q.to(ctx, x, y, square);
+  stretchFace[ch](q, w, h, v, b);
+}
+
 /* ==================================================================================== core/sim */
 
 interface SimSpec<S> {
@@ -2852,26 +3306,28 @@ class Sim<S> {
 /* ============================================================================== pieces/stretch */
 
 /**
- * Stretch: a type poster whose seams move on the beat while every stroke keeps its weight.
+ * Stretch: letters that make room for each other. Whoever pushes gets the colour and nearly all of the space;
+ * the others are squeezed to slivers, and stay letters.
  *
- * outline.ts reads a character of any font as points and curves, glyph.ts re-proportions it, plan.ts
- * writes the choreography. Here the plan is fitted to the stage: every character has its own range of
- * proportions, and no hit ever asks for more.
+ * face.ts is a typeface without fixed proportions: A to Z and the figures, drawn for whatever box they get.
+ * Everything else (Chinese, small print, a font of your own) is read from a font: outline.ts takes a character
+ * apart into points and curves, glyph.ts re-proportions it. plan.ts writes the choreography.
  */
 const params = {
-  text: text('開門\n見山', '文字', { max: 30, multiline: true, hint: '每行一列；●、■ 會變成填滿格子的色塊' }),
-  font: font('700 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
-  perRow: num(0, '每列字數', { min: 0, max: 8, step: 1, unit: '字', hint: '0 = 依換行，只有一行時自動排成方塊' }),
-  lock: num(1, '筆畫鎖定', { min: 0, max: 1, hint: '1 = 只拉開筆畫之間的空間，0 = 一般的縮放變形' }),
-  weight: num(1.15, '筆畫粗細', { min: 0.4, max: 2.2, step: 0.05, unit: '×', hint: '整張海報同一個粗細，太擠時會自動變細' }),
-  contrast: num(0.75, '長短差', { min: 0, max: 1, hint: '主角的格子比鄰居大多少，0 = 平均分配' }),
-  gap: num(0.8, '字距', { min: 0, max: 2.5, step: 0.05, unit: '×', hint: '以筆畫粗細為單位，上下左右相同' }),
-  bpm: num(112, '節拍', { min: 60, max: 180, step: 1, unit: 'BPM', hint: '每一次推擠都落在拍點上' }),
-  swing: num(0, '搖擺', { min: 0, max: 1, hint: '半拍往後拖多少' }),
+  text: text('MAKE\nROOM', '文字', { max: 30, multiline: true, hint: '每行一列；●、■ 會變成填滿格子的色塊' }),
+  face: pick('drawn', '拉丁字形', { drawn: '內建伸縮字', font: '指定字體' }, { hint: '內建的 A–Z 與數字會依格子重畫，小寫排成大寫' }),
+  font: font('800 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif', '字體', { hint: '用在中文與內建字形沒有的字' }),
+  perRow: num(0, '每列字數', { min: 0, max: 10, step: 1, unit: '字', hint: '0 = 依換行，只有一行時自動排成方塊' }),
+  weight: num(1, '筆畫粗細', { min: 0.3, max: 2, step: 0.05, unit: '×', hint: '格子太擠時會自動變細' }),
+  lock: num(0.3, '筆畫鎖定', { min: 0, max: 1, hint: '1 = 整張海報同一個粗細，0 = 筆畫跟著字的大小走' }),
+  square: num(0.3, '方圓', { min: 0, max: 1, hint: '內建字形的轉角：0 = 圓，1 = 方' }),
+  contrast: num(0.85, '長短差', { min: 0, max: 1, hint: '推的那一格佔多少，0 = 平均分配' }),
+  gap: num(0.14, '縫隙', { min: 0, max: 1.5, step: 0.02, unit: '×', hint: '以筆畫粗細為單位，字與字、字與邊都相同' }),
+  bpm: num(132, '節拍', { min: 60, max: 180, step: 1, unit: 'BPM', hint: '每一次推擠都落在拍點上' }),
   bounce: num(0.4, '彈性', { min: 0, max: 1, hint: '接縫到位時衝過頭多少，拖曳放開時也一樣' }),
-  paper: color('#bfe6d3', '底色', { clear: true }),
-  ink: color('#2b0f2c', '文字顏色'),
-  hot: color('#ff4a2e', '色塊顏色', { clear: true }),
+  paper: color('#f4f4f2', '底色', { clear: true }),
+  ink: color('#0a0a0a', '文字顏色', { hint: '翻底時與底色互換' }),
+  hot: color('#f0240a', '推擠色', { clear: true, hint: '只給正在推的那一格' }),
 };
 type Options = Values<typeof params> & CommonOptions;
 
@@ -2879,6 +3335,7 @@ const planFor = (o: Options) => planStretch({ text: o.text, perRow: o.perRow, co
 
 const STEP = 1 / 240;
 const TRACED = 300; // glyphs are measured at this font size
+const STEM = 64; // stroke of the drawn letters, on the same scale
 
 /** Glyphs already read, by font. Shared by every poster on the page. */
 const stretchCase = new Map<string, Map<string, StretchGlyph | null>>();
@@ -2888,6 +3345,17 @@ const stretchGlyphOf = (spec: string, ch: string) => {
   if (known.size > 400) known.clear();
   if (!known.has(ch)) known.set(ch, readStretchGlyph(ch, spec));
   return known.get(ch)!;
+};
+
+/** Black or white, whichever is further from the colour under it. */
+const stretchOver = (ctx: CanvasRenderingContext2D, under: string, a: string, b: string) => {
+  const light = (c: string) => {
+    ctx.fillStyle = c;
+    const hex = /^#(..)(..)(..)/.exec(ctx.fillStyle as string);
+    return hex ? [0.2126, 0.7152, 0.0722].reduce((s, k, i) => s + k * (parseInt(hex[i + 1], 16) / 255) ** 2.2, 0.05) : 1.05;
+  };
+  const u = light(under), ratio = (c: string) => { const l = light(c); return Math.max(l, u) / Math.min(l, u); };
+  return ratio(a) >= ratio(b) ? a : b;
 };
 
 /** Seam positions with both walls, 0..1: a row of n cells has n + 1 of them, one row after another. */
@@ -2910,14 +3378,18 @@ function stretchDivide(want: number[], lo: number[], hi: number[], total: number
 function mount(host: Host<Values<typeof params>>): Renderer {
   const canvas = host.canvas();
   const ctx = canvas.getContext('2d')!;
-  const pen = new StretchPen();
+  const pen = new StretchPen(), quill = new StretchQuill();
   let plan!: StretchPlan;
   let glyphs: (StretchGlyph | null)[] = [];
-  let grids: Grid[] = []; // one per state of the plan, and the drift last
+  let drawn: string[] = []; // the character in face.ts, or nothing
+  let grids: Grid[] = []; // one per state of the plan
+  let further: Grid[] = []; // where each of them creeps to
   let lags: { x: number[]; y: number[] }[] = [];
   let sim: Sim<Pull> | null = null;
   let scale = 1; // px per traced pixel: the same for the whole poster
   let pad = 0; // half the space between two characters
+  let stem = 1; // stroke of the poster, in px
+  let over = '';
 
   const seat = (r: number) => plan.first[r] + r; // where row r starts in the seam list
 
@@ -2926,13 +3398,17 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const { opts: o, width: W, height: H } = host;
     const { rows, first, cells } = plan;
     const R = rows.length;
-    glyphs = cells.map((ch) => stretchGlyphOf(o.font, ch));
+    drawn = cells.map((ch) => (o.face === 'drawn' && ch ? stretchDrawn(ch) : ''));
+    glyphs = cells.map((ch, i) => (drawn[i] ? null : stretchGlyphOf(o.font, ch)));
     scale = (Math.sqrt((W * H) / Math.max(4, cells.length)) * 0.9 * o.weight) / TRACED;
     const strokes = glyphs.filter((g): g is StretchGlyph => !!g && !g.still).map((g) => g.stroke).sort((a, b) => a - b);
-    pad = (Math.min((strokes[strokes.length >> 1] ?? 30) * scale, Math.min(W, H) * 0.09) * o.gap) / 2;
-    const edge = pad * 0.8; // the margin of the poster, on top of that
+    if (drawn.some(Boolean)) strokes.fill(STEM);
+    stem = (strokes[strokes.length >> 1] ?? STEM) * scale;
+    pad = (Math.min(stem, Math.min(W, H) * 0.09) * o.gap) / 2;
+    const edge = pad; // the poster has the same margin as its gutters
     const limits = (i: number, h: number, calm = false): [number, number] => {
       const g = glyphs[i];
+      if (drawn[i]) { const least = Math.max(W * 0.012, 5) + pad * 2; return [least, stretchThin(drawn[i]) ? stem * 1.6 + pad * 2 : 1e6]; }
       if (!g) return [0, 1e6];
       const free = Math.max(1, h - pad * 2);
       if (g.still) { const w = Math.min(g.width * scale, W * 0.5) + pad * 2; return [w, w]; }
@@ -2948,9 +3424,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       // How tall may a row be, so that its characters can fill it?
       const rowLimit = rows.map((_, r) => {
         const wants = wantsOf(r);
+        if (wants.every((w, i) => w <= 0 || drawn[first[r] + i])) return [H * 0.03, H * 4];
         const total = (h: number, side: 0 | 1) => wants.reduce((s, w, i) => s + (w > 0 ? limits(first[r] + i, h, calm)[side] : 0), 0);
         const solve = (side: 0 | 1) => { let a = 0, b = H * 4; for (let i = 0; i < 22; i++) { const m = (a + b) / 2; if (total(m, side) < W - edge * 2) a = m; else b = m; } return b; };
-        return [Math.max((H * 0.52) / R, solve(1)), solve(0)];
+        // A row of marks cannot fill the width at any height.
+        return [Math.max((H * 0.52) / R, total(H, 1) < W - edge * 2 ? 0 : solve(1)), solve(0)];
       });
       const high = stretchDivide(bands, rowLimit.map((l) => l[0]), rowLimit.map((l) => l[1]), H - edge * 2);
       const x = new Float64Array(cells.length + R), y = new Float64Array(R + 1);
@@ -2966,7 +3444,13 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       }
       return { x, y };
     };
-    grids = [...plan.states, plan.drift].map(lay);
+    grids = plan.states.map(lay);
+    // Whoever has the most goes on taking a little more.
+    further = plan.states.map((s) => {
+      const grow = (v: number[], k: number) => v.map((w, i) => (i === k ? w * 1.22 : w));
+      const all = rows.map((_, r) => { const v = s.cols.slice(first[r], first[r] + rows[r].length); return grow(v, v.indexOf(Math.max(...v))); });
+      return lay({ ...s, cols: all.flat(), bands: grow(s.bands, s.bands.indexOf(Math.max(...s.bands))) });
+    });
     // The seams next to the cell on stage go first, the others are pushed by them.
     lags = plan.states.slice(1).map(({ star }) => {
       let row = 0;
@@ -2985,14 +3469,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const { score } = host;
     const n = lags.length;
     const lag = lags[clamp(Math.round(at(score, 'count', t)), 0, n - 1)];
-    const drift = at(score, 'drift', t);
-    const creep = grids[n + 1], home = grids[n];
+    const creep = at(score, 'creep', t);
     for (const axis of ['x', 'y'] as const) {
       const to = out[axis];
       for (let s = 0; s < to.length; s++) {
         const k = clamp(Math.round(at(score, 'count', t, lag[axis][s])), 0, n - 1), f = at(score, 'push', t, lag[axis][s]);
         const a = grids[k][axis][s], b = grids[k + 1][axis][s];
-        to[s] = a + (b - a) * f + (creep[axis][s] - home[axis][s]) * drift;
+        const a2 = a + (further[k][axis][s] - a) * creep, b2 = b + (further[k + 1][axis][s] - b) * creep;
+        to[s] = a2 + (b2 - a2) * f;
       }
     }
     // Seams arrive one after another. In between, no neighbour is squeezed below what it is about to have.
@@ -3001,17 +3485,16 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const v = out[axis], end = from + cells;
       const least = (s: number) => 0.85 * Math.min(grids[k][axis][s + 1] - grids[k][axis][s], grids[k + 1][axis][s + 1] - grids[k + 1][axis][s]);
       for (let s = from; s < end - 1; s++) v[s + 1] = Math.max(v[s + 1], (s === from ? 0 : v[s]) + least(s));
-      // A cell that is still shut may be leant on: its neighbour bulges out of the stage before it is hit.
       for (let s = end - 1; s > from; s--) if (least(s) > 0) v[s] = Math.min(v[s], (s === end - 1 ? 1 : v[s + 1]) - least(s));
     };
     plan.rows.forEach((row, r) => floor('x', seat(r), row.length));
     floor('y', 0, plan.rows.length);
   };
-  /** Seams push one another but never cross, and only a shut one leaves the stage. */
+  /** Seams push one another but never cross, and never leave the stage: no letter is cut by its edge. */
   const tidy = (v: Float64Array, from: number, n: number) => {
     v[from] = 0;
     v[from + n] = 1;
-    for (let i = 1; i < n; i++) v[from + i] = clamp(v[from + i], v[from + i - 1], Math.max(1.12, v[from + i - 1]));
+    for (let i = 1; i < n; i++) v[from + i] = clamp(v[from + i], v[from + i - 1], 1);
   };
   const tidyAll = (g: Grid) => {
     plan.rows.forEach((row, r) => tidy(g.x, seat(r), row.length));
@@ -3072,15 +3555,23 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
   const now: Grid = { x: new Float64Array(0), y: new Float64Array(0) };
 
-  /** One character in its cell (x, y, w, h). Cells at the outer edge that are still opening push theirs in from outside. */
-  const letter = (i: number, x: number, y: number, w: number, h: number, sides: { l: boolean; t: boolean; r: boolean; b: boolean; col: boolean; row: boolean }) => {
-    const g = glyphs[i];
-    if (!g) return;
-    const edge = pad * 0.8, o = host.opts;
+  /** One character in its cell (x, y, w, h). `swap`: the cell is opening or closing, and may be thinner than its character likes. */
+  const letter = (i: number, x: number, y: number, w: number, h: number, heft: number, swap: boolean) => {
+    const g = glyphs[i], o = host.opts, W = host.width, H = host.height;
+    if (!g && !drawn[i]) return;
+    // Cells at the wall keep the same distance from it as from their neighbours.
+    const wall = (d: number) => pad * clamp(1 - d / (pad * 3 + 1));
     const tight = Math.min(1, w / (pad * 6 + 1), h / (pad * 6 + 1)); // a cell that is hardly open has hardly any margin
-    const bx = x + (pad + (sides.l ? edge : 0)) * tight, by = y + (pad + (sides.t ? edge : 0)) * tight;
-    let cw = x + w - (pad + (sides.r ? edge : 0)) * tight - bx, ch = y + h - (pad + (sides.b ? edge : 0)) * tight - by;
+    const bx = x + (pad + wall(x)) * tight, by = y + (pad + wall(y)) * tight;
+    let cw = x + w - (pad + wall(W - x - w)) * tight - bx, ch = y + h - (pad + wall(H - y - h)) * tight - by;
     if (cw < 0.5 || ch < 0.5) return;
+    if (drawn[i]) {
+      ctx.beginPath();
+      drawStretch(quill, ctx, drawn[i], bx, by, cw, ch, stem / o.weight, o.weight * heft, o.lock, o.square);
+      ctx.fill();
+      return;
+    }
+    if (!g) return;
     if (g.still) {
       const s = Math.min(scale, cw / g.width, ch / g.height), gw = g.width * s, gh = g.height * s;
       const hang = g.picture ? 0 : clamp(g.drop * s, 0, pad), rise = -g.drop * s;
@@ -3093,15 +3584,18 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       stamp(g, bx, by + (ch - g.height * s) / 2, cw, g.height * s, s, g.plain ? 0 : o.lock);
       return;
     }
-    let ox = 0, oy = 0;
+    let ox = 0, oy = 0, fx = 1, fy = 1;
     const leastW = g.ratio[0] * ch, leastH = cw / g.ratio[1];
-    if (cw < leastW) { if (sides.col) cw = leastW; else { const k = Math.min(ch, cw / g.ratio[0]); oy = (ch - k) / 2; ch = k; } }
-    else if (ch < leastH) { if (sides.row) ch = leastH; else { const k = Math.min(cw, ch * g.ratio[1]); ox = (cw - k) / 2; cw = k; } }
+    if (cw < leastW) { if (swap) { fx = cw / leastW; cw = leastW; } else { const k = Math.min(ch, cw / g.ratio[0]); oy = (ch - k) / 2; ch = k; } }
+    else if (ch < leastH) { if (swap) { fy = ch / leastH; ch = leastH; } else { const k = Math.min(cw, ch * g.ratio[1]); ox = (cw - k) / 2; cw = k; } }
     // Strokes keep one weight all over the poster, as long as the letter is neither tiny nor huge.
     const size = Math.min(cw / g.width, ch / g.height);
-    const s = clamp(scale, size / STRETCH_BIG, size / g.small);
+    const s = clamp(scale * heft, size / STRETCH_BIG, size / g.small);
     if (g.narrow && cw > g.width * s) { ox = (cw - g.width * s) / 2; cw = g.width * s; }
+    const pressed = fx < 1 || fy < 1;
+    if (pressed) { ctx.save(); ctx.translate(bx, by); ctx.scale(fx, fy); ctx.translate(-bx, -by); }
     stamp(g, bx + ox, by + oy, cw, ch, s, g.narrow && g.plain ? 0 : o.lock);
+    if (pressed) ctx.restore();
   };
   const stamp = (g: StretchGlyph, x: number, y: number, w: number, h: number, s: number, lock: number) => {
     if (g.picture) { ctx.drawImage(g.picture, x, y, w, h); return; }
@@ -3111,16 +3605,16 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   };
 
   let stale = true;
-  const sides = { l: false, t: false, r: false, b: false, col: false, row: false };
   return {
     layout(changed) {
       const o = host.opts;
       const any = (...keys: string[]) => changed.has('*') || keys.some((k) => changed.has(k));
       host.needFont(o.font, o.text);
+      over = o.hot === 'transparent' ? o.ink : stretchOver(ctx, o.hot, o.ink, o.paper === 'transparent' ? '#ffffff' : o.paper);
       if (changed.has('font')) stretchCase.delete(o.font); // it may have been read from a stand-in
       if (any('text', 'perRow', 'contrast', 'seed')) plan = planFor(o);
       // Reading the glyphs waits for the first frame, which waits for the font.
-      if (any('font', 'text', 'perRow', 'contrast', 'seed', 'weight', 'gap', 'size')) stale = true;
+      if (any('font', 'face', 'text', 'perRow', 'contrast', 'seed', 'weight', 'gap', 'size')) stale = true;
       sim = null;
       return plan.cells.length;
     },
@@ -3140,37 +3634,23 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
       ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
       ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = o.paper;
+      const flip = at(score, 'flip', t) > 0.5 && o.paper !== 'transparent' && o.ink !== 'transparent';
+      ctx.fillStyle = flip ? o.ink : o.paper;
       ctx.fillRect(0, 0, W, H);
 
-      const wide = Math.max(0.001, at(score, 'wide', t)), tall = Math.max(0, at(score, 'tall', t));
-      // The line everything comes from and goes back to. Shorter means thicker: it is one lump of ink.
-      const hair = Math.max(1.5, H * 0.005);
-      const line = Math.min(hair / wide, W * wide) * (1 - clamp(tall * 14));
-      ctx.fillStyle = o.ink;
-      if (line > 0) ctx.fillRect((W - W * wide) / 2, (H - line) / 2, W * wide, line);
-      if (H * tall < 0.5) return;
-      // The poster is drawn open, and pressed flat as a whole.
-      ctx.translate(W / 2, H / 2);
-      ctx.scale(wide, tall);
-      ctx.translate(-W / 2, -H / 2);
-
-      const star = plan.states[clamp(Math.round(at(score, 'field', t)), 0, plan.states.length - 1)].star;
-      const before = plan.states[clamp(Math.round(at(score, 'count', t)), 0, plan.states.length - 1)];
-      for (const pass of [0, 1]) for (let r = 0; r < rows.length; r++) {
+      const last = plan.states.length - 1;
+      const pushing = Math.round(at(score, 'field', t)), star = pushing < 0 ? -1 : plan.states[Math.min(pushing, last)].star;
+      const k0 = clamp(Math.round(at(score, 'count', t)), 0, last - 1), from = plan.states[k0], to = plan.states[k0 + 1];
+      const heft = Math.max(0.05, at(score, 'heft', t));
+      for (let r = 0; r < rows.length; r++) {
         const top = now.y[r] * H, high = now.y[r + 1] * H - top;
         if (high < 0.4) continue;
         for (let i = 0; i < rows[r].length; i++) {
           const k = first[r] + i, left = now.x[k + r] * W, broad = now.x[k + r + 1] * W - left;
           if (broad < 0.4) continue;
-          if (!pass) { if (k === star) { ctx.fillStyle = o.hot; ctx.fillRect(left, top, broad, high); ctx.fillStyle = o.ink; } continue; }
-          sides.l = i === 0; sides.t = r === 0; sides.r = now.x[k + r + 1] > 0.9999; sides.b = now.y[r + 1] > 0.9999;
-          sides.col = !before.cols[k] && i > 0; sides.row = !before.bands[r];
-          // A character on its way in is wider than its cell so far: the seams are the edges of the door.
-          const door = sides.col || sides.row;
-          if (door) { ctx.save(); ctx.beginPath(); ctx.rect(left, top, broad, high); ctx.clip(); }
-          letter(k, left, top, broad, high, sides);
-          if (door) ctx.restore();
+          if (k === star) { ctx.fillStyle = o.hot; ctx.fillRect(left, top, broad, high); }
+          ctx.fillStyle = flip ? o.paper : k === star ? over : o.ink;
+          letter(k, left, top, broad, high, heft, !from.cols[k] || !to.cols[k] || !from.bands[r] || !to.bands[r]);
         }
       }
     },
@@ -3180,7 +3660,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 const stretch = define({
   id: 'stretch',
   params,
-  score: (o) => scoreStretch(planFor(o), o.bpm, o.swing, o.bounce),
+  score: (o) => scoreStretch(planFor(o), o.bpm, o.bounce),
   mount,
   poster: 1,
   ratio: 0.625,

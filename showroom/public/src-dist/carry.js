@@ -1,16 +1,16 @@
 /**
  * 進位  Carry
- * 只轉最低一輪，其餘由齒輪從 9 帶到 0，一格一格進位。
+ * 只驅動紅色那一輪，其餘字輪由小齒輪從 9 帶到 0，一輪接一輪進位。
  *
  * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案，沒有相依套件。
  *
- *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=Noto+Sans+TC:wght@600&display=swap">
+ *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700&display=swap">
  *   <div id="stage" style="height: 480px"></div>
  *
  *   import { carry } from './carry.js';   // 寫在 type="module" 的 script 裡
  *   const piece = carry('#stage', {
- *     from: 0, to: 2680000, decimals: 0, prefix: '$',
- *     font: '600 "Barlow Condensed", "Noto Sans TC", sans-serif',
+ *     from: 0, to: 2680000, decimals: 0, unit: '$',
+ *     font: '700 "Inter Tight", sans-serif',
  *   });
  *
  * 網頁　要經過 http 伺服器（例如 npx serve）；直接點兩下 HTML 檔，瀏覽器會擋下 import。
@@ -26,29 +26,31 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　count 計數、pull 鏡頭拉遠、push 鏡頭逼近、orbit 鏡頭繞行、light 柔光箱、lever 歸零桿、zero 歸零
+ * 軌道　count 計數、pull 景別、orbit 環繞、focus 對焦字輪、light 柔光箱、zero 倒回
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
- * · 目標值以 0 結尾時，最後一步會帶動整排字輪，效果最重。
- * · 停下後要換數字：set({ to: 2500 }) 再 replay()，會從眼前的數字接著數；想從頭數就加上 resume: false（循環或含退場時也一律從頭）。
- * · 位數會變多時，先把 digits 留夠，機身才不會中途換寬度。整數最多 12 位，連小數共 13 輪，超過會停在上限並在主控台警告。
- * · 抓住最右邊的字輪上下拖就能手搖，其他地方照常捲動頁面；背景設為 transparent 會留下影子。
+ * · 目標值選 1000、10000 這類整數，最後一步會帶動整排字輪，效果最重。
+ * · 每一輪比前一輪晚多少起動，由「計數」軌的間隔決定；設成 0 就整排同時翻過去。
+ * · 停下後要換數字：set({ to: 12500 }) 再 replay()，會從眼前的數字接著數；想從頭數就加上 resume: false（循環或含退場時也一律從頭）。
+ * · 位數會變多時，先把 digits 留夠，構圖才不會中途改變。整數最多 12 位，連小數共 13 輪，超過會停在上限並在主控台警告。
+ * · 直式畫面會把軸立起來，數字由上往下讀；紅色那一輪橫式上下拖、直式左右拖就能手搖，其他地方照常捲動頁面。
+ * · 數字顏色依字輪明暗自動取黑或白。背景越亮，攝影棚跟著越亮；設為 transparent 時字輪以外都是透明的。
  *
  * 選項
- *   from         0                     -999999999999–999999999999  起始值：任一端是負數時，最左邊多一輪正負號
- *   to           1000                  -999999999999–999999999999  目標值：小於起始值時倒著數，最多 12 位整數
- *   decimals     1                     0–3 位                    小數位：小數字輪用強調色，整數加小數最多 13 輪
- *   digits       4                     1–12 位                   最少位數：不足的位數補 0
- *   group        true                  true | false              千分位：逗號漆在視窗下緣
- *   prefix       ''                    文字，最多 6 字           前綴牌：例如 $
- *   suffix       'km'                  文字，最多 6 字           單位牌：二到四個漢字會直排
+ *   from         0                     -999999999999–999999999999  起始值：任一端是負數時，最高位前多一輪正負號
+ *   to           10000                 -999999999999–999999999999  目標值：小於起始值時倒著數，最多 12 位整數
+ *   decimals     0                     0–3 位                    小數位：整數加小數最多 13 輪
+ *   digits       5                     1–12 位                   最少位數：不足的位數補 0
+ *   group        true                  true | false              千分位：逗號刻在字輪之間不轉的薄片上
+ *   unit         ''                    文字，最多 8 字           單位：刻在不轉的一片上；$、€、+ 這類符號排在數字前
  *   font         字重與字體名稱                                  字體
- *                '600 "DIN Condensed", "Bahnschrift", "Arial Narrow", "PingFang TC", "Microsoft JhengHei", sans-serif'
- *   shell        '#5a1420'             顏色                      外殼琺瑯
- *   drum         '#efe5d0'             顏色                      字輪顏色：數字自動取深或淺
- *   accent       '#b8281f'             顏色                      小數輪顏色
- *   ground       '#d3a59a'             顏色或 'transparent'      背景
- *   detent       0.7                   0–1                       頓點：慢速時每一格卡住與回彈的力道
+ *                '750 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'
+ *   drum         '#0a0a0a'             顏色                      字輪顏色：數字自動取黑或白
+ *   accent       '#f0240a'             顏色                      主動輪顏色：唯一被驅動的那一輪
+ *   ground       '#0a0a0a'             顏色或 'transparent'      背景：背景越亮，攝影棚越亮
+ *   angle        13                    -40–40 °                  機位角度：停下時從哪一側看；0 = 正面
+ *   crop         1                     0.6–1.6 ×                 裁切：1 = 整個數字剛好撐滿畫面，更大就裁掉兩端
+ *   detent       0.8                   0–1                       頓點：慢速時每一格卡住與回彈的力道
  *   resume       true                  true | false              接著數：停下後只換目標值，就從目前的數字接著數；關閉、循環或含退場時一律從起始值開始
  *   shutter      180                   0–360 °                   快門角度：字輪拖影的長度，0 = 關閉
  *
@@ -240,26 +242,6 @@ function understudy(root) {
  *   { spring: [n, damp] }   n = oscillations inside the segment, damp = 0..1 how fast they die
  *   'linear' | 'hold'       constant speed | wait, then jump at the next key
  */
-
-/** Named curves worth remembering. All are plain data, so they survive JSON and the graph editor. */
-const curves = {
-  /** Leaves fast, lands long. The default for anything entering. */
-  settle: [0.12, 0.82, 0.18, 1],
-  /** Harder version of settle: most of the distance in the first fifth. */
-  snap: [0.05, 0.9, 0.1, 1],
-  /** Slow in, slow out, with a steep middle. */
-  swing: [0.76, 0, 0.18, 1],
-  /** Gathers weight before it goes. For exits. */
-  gather: [0.7, 0, 0.84, 0],
-  /** Pulls back first, then passes the target. */
-  windup: [0.6, -0.42, 0.2, 1.28],
-  /** Passes the target once and returns. */
-  overshoot: [0.2, 1.42, 0.36, 1],
-  /** Gravity: constant acceleration. */
-  fall: [0.33, 0, 0.67, 0.33],
-  /** Gravity in reverse. */
-  toss: [0.33, 0.67, 0.67, 1],
-};
 
 const bezierAxis = (a, b, u) => {
   const v = 1 - u;
@@ -1137,76 +1119,94 @@ function cruise(points, first, last) {
   }
 }
 
+/**
+ * Three framings on one track: 0 = the driven drum in close-up, 1 = everything but the highest drum,
+ * 2 = the whole number. The highest drum therefore enters the picture as the carry reaches it.
+ */
 function countScore(c) {
   const { drums, going } = c;
   const n = Math.max(1, Math.abs(c.to - c.from));
   const still = c.to === c.from;
-  // The last step is a scene of its own: everything before it ends one step short.
+  // Everything before the last step ends one step short: the last one is a scene of its own.
   // A handful of steps gets a shorter run; from 60 up the length no longer depends on the number.
-  const a = (going ? 0.75 : 1.9) + (going ? 1.7 : 1.84) * Math.min(1, Math.log(n) / Math.log(60));
+  const a = going ? 0.75 + 1.7 * Math.min(1, Math.log(n) / Math.log(60)) : n > 60 ? 3.7 : 0.9 + 2.6 * (Math.log(n) / Math.log(60));
   const brake = n - Math.max(12, n * 0.012);
   let points;
-  if (n <= 60) points = [[going ? 0.2 : 0.35, 0, 0], [a, n - 1, 0]];
+  if (n <= 60) points = [[going ? 0.2 : 0.3, 0, 0], [a, n - 1, 0]];
   else if (going) {
     points = [[0.2, 0, 0], [0.62, n * 0.05, 0], [1.12, n * 0.7, 0], [1.62, brake, 0], [2.07, n - 3, 0], [a, n - 1, 0]];
     cruise(points, 1, 4);
   } else {
-    // Heavy start and one slow carry in close-up before it runs.
-    points = [[0.35, 0, 0], [1.0, 9, 9], [1.24, 10.4, 11], [1.5, Math.min(24, n * 0.2), 0], [2.02, n * 0.16, 0], [2.42, n * 0.74, 0], [2.9, brake, 0], [3.36, n - 3, 0], [a, n - 1, 0]];
-    cruise(points, 3, 7);
+    // Three clicks, each with less rest than the one before, then it runs away.
+    points = [
+      [0.26, 0, 0], [0.54, 1, 0], [0.86, 1, 0], [1.08, 2, 0], [1.3, 2, 0], [1.48, 3, 0], [1.56, 3, 0],
+      [1.92, Math.min(24, n * 0.1), 0], [2.3, n * 0.16, 0], [2.62, n * 0.74, 0], [2.98, brake, 0], [3.34, n - 3, 0], [a, n - 1, 0],
+    ];
+    cruise(points, 7, 11);
   }
-  const land = a + 1.1;
   const keys = flow(points, n);
-  // Slack is taken up, the load is felt, then the drum goes over and stops dead in its detent.
-  keys[keys.length - 1].e = [0.4, 0, 0.6, 1];
-  keys.push({ t: a + 0.76, v: (n - 0.7) / n, e: [0.45, 0.25, 0.75, 0.6] }, { t: land, v: 1 });
-  const hold = land + 2.4;
-  const zero = hold + 0.24;
-  const each = Math.min(0.085, 0.5 / Math.max(1, drums - 1));
-  const done = zero + 0.68 + each * (drums - 1);
-  const away = a * 0.775; // the camera has pulled back by now
-  const rest = [9, 41, 1.02]; // the picture it comes to rest in
+  // One step short: nothing moves. Then the slack is taken up, the load is felt, and the drum goes over.
+  const go = a + (going ? 0.3 : 0.72);
+  const each = Math.min(0.16, 0.85 / Math.max(1, drums - 1));
+  keys.push({ t: go, v: (n - 1) / n, e: [0.45, 0.1, 0.75, 0.6] }, { t: go + 0.34, v: (n - 0.68) / n, e: [0.4, 0.2, 0.8, 0.8] }, { t: go + 0.6, v: 1 });
+  const land = go + 0.6 + each * (drums - 1);
+  const hold = land + 1.75;
+  const back = Math.min(0.085, 0.5 / Math.max(1, drums - 1));
+  const zero = hold + 0.1;
+  const done = zero + 0.85 + back * (drums - 1);
+  const end = done + 0.3;
+  const top = drums - 1;
   return {
     tracks: {
-      count: { label: '計數', count: 1, keys: still ? [{ t: 0, v: 1 }] : keys },
+      count: { label: '計數', each, count: drums, keys: still ? [{ t: 0, v: 1 }] : keys },
       pull: {
-        label: '鏡頭拉遠', count: 1, keys: going ? [{ t: 0, v: rest[2] }]
-          : [{ t: 0, v: 0, e: 'linear' }, { t: a * 0.3, v: 0.03, e: [0.62, 0, 0.16, 1] }, { t: away, v: 1, e: 'linear' }, { t: hold, v: rest[2], e: 'hold' }, { t: hold + 0.3, v: rest[2], e: [0.7, 0, 0.12, 1] }, { t: done + 0.5, v: 0 }],
-      },
-      push: { label: '鏡頭逼近', count: 1, keys: [{ t: a * (going ? 0.3 : 0.79), v: 0, e: [0.6, 0, 0.3, 1] }, { t: a + (going ? 0 : 0.35), v: 0.92, e: 'linear' }, { t: land + 0.5, v: 1.02, e: [0.5, 0, 0.14, 1] }, { t: land + 1.4, v: 0 }] },
-      orbit: {
-        label: '鏡頭繞行', unit: '°', count: 1, keys: [
-          { t: going ? 0 : away * 0.6, v: going ? rest[0] : 0, e: [0.4, 0, 0.3, 1] }, { t: a * 0.85, v: 0 },
-          { t: land + 0.5, v: 0, e: [0.45, 0, 0.35, 0.94] }, { t: land + 1.4, v: rest[0] + 5, e: [0.3, 0.3, 0.45, 1] }, { t: hold, v: rest[0] },
-          ...(going ? [] : [{ t: hold + 0.3, v: rest[0], e: [0.6, 0, 0.2, 1] }, { t: done + 0.4, v: 0 }]),
+        label: '景別', count: 1, keys: going ? [{ t: 0, v: 2.03 }] : [
+          { t: 0, v: 0, e: 'linear' }, { t: a * 0.36, v: 0.03, e: [0.6, 0, 0.14, 1] }, { t: a * 0.88, v: 1, e: 'linear' }, { t: go + 0.2, v: 1.05, e: [0.55, 0, 0.1, 1] },
+          { t: land + 0.35, v: 2, e: 'linear' }, { t: hold, v: 2.03, e: [0.72, 0, 0.1, 1] }, { t: end, v: 0 },
         ],
       },
-      light: { label: '柔光箱', unit: '°', count: 1, keys: going ? [{ t: 0, v: rest[1] }] : [{ t: 0, v: 62, e: [0.5, 0, 0.3, 1] }, { t: away, v: 47, e: 'linear' }, { t: hold, v: rest[1], e: curves.swing }, { t: done + 0.45, v: 62 }] },
-      lever: { label: '歸零桿', count: 1, keys: [{ t: hold, v: 0, e: [0.6, 0, 0.8, 0.5] }, { t: hold + 0.22, v: 1, e: 'linear' }, { t: done - 0.12, v: 1, e: [0.3, 0, 0.2, 1.3] }, { t: done + 0.28, v: 0 }] },
-      zero: { label: '歸零', unit: '輪', each, count: drums, keys: [{ t: zero, v: 0, e: [0.42, 0, 0.62, 0.82] }, { t: zero + 0.68, v: 1 }] },
+      orbit: {
+        label: '環繞', unit: '°', count: 1, keys: going ? [{ t: 0, v: 5 }] : [
+          { t: 0, v: 0, e: 'linear' }, { t: a * 0.36, v: -4, e: [0.5, 0, 0.3, 1] }, { t: a, v: 0, e: 'linear' }, { t: go, v: 1.5, e: [0.4, 0, 0.25, 1] },
+          { t: land + 0.2, v: 0, e: 'linear' }, { t: hold, v: 5, e: [0.6, 0, 0.2, 1] }, { t: end, v: 0 },
+        ],
+      },
+      focus: {
+        label: '對焦字輪', count: 1, keys: going ? [{ t: 0, v: top * 0.5 }] : [
+          { t: 0, v: 0, e: 'hold' }, { t: go + 0.25, v: 0, e: [0.35, 0, 0.4, 1] }, { t: land, v: top, e: [0.5, 0, 0.4, 1] }, { t: land + 0.9, v: top * 0.5, e: 'hold' },
+          { t: hold, v: top * 0.5, e: [0.6, 0, 0.3, 1] }, { t: done, v: 0 },
+        ],
+      },
+      light: {
+        label: '柔光箱', unit: '°', count: 1, keys: going ? [{ t: 0, v: 66 }] : [
+          { t: 0, v: 104, e: [0.2, 0.2, 0.5, 1] }, { t: a * 0.42, v: 38, e: [0.5, 0, 0.5, 1] }, { t: go, v: 58, e: [0.4, 0, 0.3, 1] }, { t: land + 0.3, v: 74, e: 'linear' },
+          { t: hold, v: 66, e: [0.5, 0, 0.3, 1] }, { t: end, v: 104 },
+        ],
+      },
+      zero: { label: '倒回', unit: '輪', each: back, count: drums, keys: [{ t: zero, v: 0, e: [0.5, 0, 0.5, 0.92] }, { t: zero + 0.85, v: 1 }] },
     },
-    marks: [
-      ...(n > 60 && !going ? [{ t: 1.0, label: '第一次進位' }] : []), ...(still ? [] : [{ t: a, label: '差一步' }, { t: land, label: '進位' }]),
-      { t: hold, label: '按下歸零' }, { t: done, label: '歸零' },
-    ],
+    marks: [...(still ? [] : [{ t: a, label: '差一步' }, { t: go + 0.6, label: '進位' }, { t: land, label: '到頂' }]), { t: zero, label: '倒回' }, { t: done, label: '歸位' }],
     hold,
-    end: done + 0.6,
+    end,
   };
 }
 
 /** Play between gear teeth: the part of a carry in which the lower drum turns and the higher one does not yet. */
-const SLACK = 0.07;
+const SLACK = 0.1;
 
 /**
  * One input, many drums. Drum k+1 stands still while drum k goes from 0 to 9 and is dragged along
- * from 9 to 0. Slack adds up along the train, so in 0999 → 1000 the last drum starts latest.
+ * from 9 to 0. `p[k]` is the input as drum k feels it; the higher the drum, the later.
  */
 function gearTrain(p, drums, out) {
-  out[0] = p;
-  for (let k = 1; k < drums; k++) {
-    const turn = Math.floor(out[k - 1] / 10);
-    const u = out[k - 1] - turn * 10 - 9;
-    out[k] = turn + (u > SLACK ? (u - SLACK) / (1 - SLACK) : 0);
+  for (let k = 0; k < drums; k++) {
+    let v = p[k];
+    for (let j = 0; j < k; j++) {
+      const turn = Math.floor(v / 10);
+      const u = v - turn * 10 - 9;
+      v = turn + (u > SLACK ? (u - SLACK) / (1 - SLACK) : 0);
+    }
+    out[k] = v;
   }
 }
 
@@ -1223,16 +1223,112 @@ function detented(p, speed, strength, forward) {
   return i + (forward ? f ** m : 1 - (1 - f) ** m);
 }
 
-/** Input of the train at time t, before the hand is added. */
-function inputAt(s, c, t, strength) {
+/**
+ * The input of the train over time, before the hand is added. Every drum asks for it several times per
+ * step of the simulation, so it is worked out once and looked up afterwards.
+ */
+function inputCurve(s, c, strength) {
+  const rate = 480;
+  const keys = s.tracks.count.keys;
+  const last = Math.ceil(keys[keys.length - 1].t * rate) + 2;
   const span = c.to - c.from;
-  const h = 1 / 480;
-  const speed = (Math.abs(at(s, 'count', t + h) - at(s, 'count', t - h)) * Math.abs(span)) / (2 * h);
-  return detented(c.from + span * at(s, 'count', t), speed, strength, span >= 0);
+  const raw = Float64Array.from({ length: last + 2 }, (_, i) => at(s, 'count', (i - 1) / rate));
+  const curve = Float64Array.from({ length: last }, (_, i) => detented(c.from + span * raw[i + 1], (Math.abs(raw[i + 2] - raw[i]) * Math.abs(span) * rate) / 2, strength, span >= 0));
+  return (t) => {
+    const x = clamp(t * rate, 0, last - 1);
+    const i = Math.min(last - 2, Math.floor(x));
+    return curve[i] + (curve[i + 1] - curve[i]) * (x - i);
+  };
 }
 
-/** Digits the reset lever sends each drum back to: those of the starting value, so a loop joins up. */
+/** Where the exit takes each drum back to: the digits of the starting value, so a loop joins up. */
 const homeDigit = (c, k) => (c.signed && k === c.drums - 1 ? +(c.from < 0) : Math.floor(Math.abs(c.from) / 10 ** k + 1e-9) % 10);
+
+/* ======================================================================= pieces/carry/numerals */
+
+const canvas2d = (w, h) => {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c.getContext('2d', { willReadFrequently: true });
+};
+
+/**
+ * Engrave 0–9 for a drum of a given width (in drum radii). All digits share one size and one baseline.
+ * On an upright axle the digits lie on their side in the strip, so that they stand up in the picture.
+ */
+function printNumerals(font, drumWidth, upright) {
+  const turn = (2 * Math.PI) / 10;
+  // As fine as fits a 4096 px texture, which every WebGL2 device has.
+  const W = Math.min(400, Math.floor((4080 / 10 / turn) * drumWidth));
+  const cell = Math.round((turn / drumWidth) * W);
+  const H = cell * 10;
+  const ctx = canvas2d(W, H);
+  const probe = 200;
+  ctx.font = fontAt(font, probe);
+  const boxes = Array.from({ length: 10 }, (_, d) => ctx.measureText(String(d)));
+  const rise = Math.max(...boxes.map((m) => m.actualBoundingBoxAscent));
+  const drop = Math.max(...boxes.map((m) => m.actualBoundingBoxDescent));
+  const wide = Math.max(1, ...boxes.map((m) => m.actualBoundingBoxRight + m.actualBoundingBoxLeft));
+  const [across, down] = upright ? [cell * 0.8, W * 0.86] : [W * 0.86, cell * 0.87];
+  const k = Math.min(down / Math.max(1, rise + drop), across / wide);
+  ctx.font = fontAt(font, probe * k);
+  ctx.fillStyle = '#fff';
+  boxes.forEach((m, d) => {
+    ctx.setTransform(1, 0, 0, 1, W / 2, cell * (d + 0.5));
+    if (upright) ctx.rotate(-Math.PI / 2);
+    ctx.fillText(String(d), -((m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2) * k, ((rise - drop) / 2) * k);
+  });
+  const ink = ctx.getImageData(0, 0, W, H).data;
+  let sum = 0;
+  for (let i = 3; i < ink.length; i += 4) sum += ink[i];
+  const mean = sum / 255 / (W * H);
+  // Removing the mean keeps the running sums small, which is what 32-bit floats need to stay exact.
+  const w = W + 1;
+  const data = new Float32Array(w * (H + 1));
+  const above = new Float64Array(w);
+  for (let y = 0; y < H; y++) {
+    let row = 0;
+    for (let x = 0; x < W; x++) {
+      row += ink[(y * W + x) * 4 + 3] / 255 - mean;
+      above[x + 1] += row;
+      data[(y + 1) * w + x + 1] = above[x + 1];
+    }
+  }
+  const unit = drumWidth / W;
+  return { data, width: W, height: H, mean, size: probe * k * unit, half: ((rise + drop) / 2) * k * unit };
+}
+
+/** Ink width of a string in font sizes. */
+function inkWidth(s, font) {
+  const ctx = canvas2d(1, 1);
+  ctx.font = fontAt(font, 100);
+  const m = ctx.measureText(s);
+  return Math.max(0.05, (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) / 100);
+}
+function engrave(list, font, x0, x1, upright) {
+  const half = 0.7;
+  const span = Math.max(0.1, x1 - x0);
+  const k = Math.min(3072 / span, 640);
+  const ctx = canvas2d(Math.ceil(span * k), Math.ceil(half * 2 * k));
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.fillStyle = '#fff';
+  for (const e of list) {
+    // Canvas fonts below 10 px are unreliable: measure and draw at 100, scale the context instead.
+    ctx.font = fontAt(font, 100);
+    const m = ctx.measureText(e.text);
+    const s = (e.size * k) / 100;
+    ctx.setTransform(1, 0, 0, 1, (e.x - x0) * k, (half - e.y) * k);
+    if (upright) ctx.rotate(-Math.PI / 2);
+    ctx.scale(s, s);
+    ctx.fillText(e.text, -(m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, e.baseline ? 0 : (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+  }
+  return { canvas: ctx.canvas, x0, span, half };
+}
+
+/** Currency signs, plus and the like stand in front of a number; words and units come after it. */
+const leads = (s) => /^[\p{Sc}+\-−±~≈#№<>≤≥]/u.test(s) && !isCjk(s[0]);
 
 /* ===================================================================================== core/gl */
 
@@ -1587,10 +1683,15 @@ void main() { vec4 c = texture(src, uv); vec3 s = c.a > 0.0 ? toSrgb(c.rgb / c.a
 
 /** Most drums one counter can hold: thirteen digits and one drum for the sign. */
 const CARRY_MAX = 14;
+/** Drums plus the still discs between and beside them: separators and the unit. */
+const CARRY_DISCS = 20;
+/** Widest blur in the picture, as a fraction of its height. */
+const CARRY_BOKEH = 0.05;
 
 /**
- * The whole instrument, ray-traced. Lengths are in drum radii: the drums are cylinders of radius 1
- * around the x axis, the front plate faces +z, the ground is a wall behind.
+ * Turned discs on one axle, ray-traced. Lengths are in drum radii: cylinders of radius 1 round the
+ * x axis, the viewer at +z. Almost every pixel meets a drum's skin and is solved in one step; only
+ * the slots between the discs are marched.
  *
  * Numerals come from a summed-area table, so the average ink over any rectangle of the drum's skin
  * costs four look-ups. The rectangle is one pixel wide and as tall as the drum turned while the
@@ -1599,52 +1700,49 @@ const CARRY_MAX = 14;
 const carryFrag = `#version 300 es
 precision highp float;
 precision highp sampler2D;
-#define MAX ${CARRY_MAX}
+#define DRUMS ${CARRY_MAX}
+#define DISCS ${CARRY_DISCS}
 in vec2 uv;
-out vec4 o;
+out vec4 o;                    // linear colour; alpha: 0..0.4 = size of the blur, 1 = nothing there
 uniform sampler2D table;       // summed-area table of the numeral strip, mean removed
 uniform vec2 strip;            // its size in texels
 uniform float mean;            // the ink that was removed
-uniform sampler2D face;        // r: ink on the unit plates, g: paint on the front plate
+uniform sampler2D sheet;       // engravings on the still discs
+uniform vec4 sheetBox;         // left end, length, half height, texels per unit
 uniform vec2 res, jitter;
-uniform vec3 eye, look, eyeGo, lookGo, key, keyTint; // *Go: camera travel while this sub-frame is exposed
+uniform vec3 eye, look, eyeGo, lookGo, top; // *Go: camera travel while this sub-frame is exposed
 uniform float shift;           // another noise pattern for every sub-frame
-uniform float fov, count, wide, gap, left;   // drum width, gap width, left edge of the first drum
-uniform float first;           // first gap with gears in it: a sign drum has none
-uniform vec4 drums[MAX];       // position (turns) at shutter open, turns while open, axial play, 1 = decimal, 2 = sign
-uniform vec4 gears[MAX];       // per gap: ring angle, ring blur, sector angle, sector blur
-uniform vec4 body;             // front plate: centre, half size
-uniform vec4 plates[2];        // unit plates: centre, half size (0 = none)
-uniform vec4 screws;           // offsets from the centre, slot angles
-uniform vec2 win;              // half size of the window
-uniform vec3 lever;            // cos, sin of the reset lever, pinion lift
-uniform vec2 recoil;           // drop, pitch
-uniform vec3 shellTint, drumTint, inkTint, accentTint, accentInk, markTint, groundTint;
-uniform float opaque;
+uniform float fov, count, gap, wide, focus, lens;
+uniform vec4 discs[DISCS];     // left and right edge, kind (0 plain, 1 digits, 2 engraved, 3 sign), drum
+uniform vec4 drums[DRUMS];     // position (turns) at shutter open, turns while open, axial play, 1 = driven
+uniform vec4 gears[DISCS];     // slot right of a disc: angle of the higher drum, its blur, 1 = pinion here
+uniform vec4 light;            // angle of the softbox round the axle, its strength, where the pool lies, how far it reaches
+uniform vec2 doors;            // how tightly the lamp is closed down on the reading line
+uniform float bright;          // 0 = black studio, 1 = white studio
+uniform vec3 drumTint, inkTint, accentTint, accentInk, groundTint;
 ${glslKit}
 const float PI = 3.14159265;
-const float FRONT = 1.2, BACK = -0.9, LIP = 0.17, SHEET = 0.2;
-const vec2 ROOM = vec2(0.2, 0.3);            // space round the drums behind the lip of the window
-const float ARM = 0.3;                       // how far beside the case the reset lever swings
-const float RING = 0.86, TOOTH = 0.034;
-const float PINION = RING * 8.0 / 30.0;      // 30 teeth on the ring, 8 on the pinion
-const float MESH = -0.86;                    // where on the drum the pinion sits, below the reading line
-const vec3 BRASS = vec3(0.90, 0.58, 0.27), STEEL = vec3(0.56, 0.55, 0.53);
+const float EDGE = 0.011;                    // bevel cut through the coating, down to bare metal
+const float SHAFT = 0.52, RING = 0.69, TOOTH = 0.026;
+const float PINION = RING * 8.0 / 40.0;      // 40 teeth on the ring, 8 on the pinion
+const float MESH = -0.45;                    // where round the drum the pinions sit: just below the reading line
+const vec3 METAL = vec3(0.80, 0.81, 0.82);
 
+float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float vnoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
-}
-float rbox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
-float smax(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return max(a, b) + h * h * k * 0.25; }
-/* Entry and exit of a cylinder along x. */
-vec2 tube(vec3 ro, vec3 rd, vec2 c, float r) {
-  vec2 q = ro.yz - c;
-  float a = dot(rd.yz, rd.yz), b = dot(q, rd.yz), h = b * b - a * (dot(q, q) - r * r);
-  if (h < 0.0) return vec2(1e5, -1e5);
-  h = sqrt(h);
-  return vec2(-b - h, -b + h) / a;
+/* Tool marks: fine rings left by the lathe, fading out where a pixel is wider than they are. */
+float turned(float x, float px) {
+  float s = 0.0;
+  float f = 90.0;
+  for (int i = 0; i < 3; i++) {
+    float a = 1.0 - smoothstep(0.25, 0.9, px * f);
+    if (a > 0.0) {
+      float q = x * f + 31.7 * float(i), c = floor(q), w = q - c;
+      s += a * (mix(h11(c), h11(c + 1.0), w * w * (3.0 - 2.0 * w)) - 0.5);
+    }
+    f *= 2.7;
+  }
+  return s;
 }
 
 /* ---- numerals ---- */
@@ -1669,157 +1767,150 @@ float inkIn(vec2 a, vec2 b) {
   return clamp(s / ((b.x - a.x) * (b.y - a.y)) + mean, 0.0, 1.0);
 }
 
-/* ---- solids ---- */
-vec2 axis() { return (RING + PINION + 0.012 + lever.z) * vec2(sin(MESH), cos(MESH)); }
-float tooth(float phase, float still) { return clamp(cos(phase) * 1.7 - 0.35, -1.0, 1.0) * still; }
-
-float shell(vec3 p) {
-  vec2 w = vec2(rbox(p.xy - body.xy, body.zw, 0.3), abs(p.z - (FRONT + BACK) * 0.5) - (FRONT - BACK) * 0.5) + LIP;
-  float d = min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - LIP;
-  // The case is hollow: behind the lip of the window the drums turn free of any wall. See chamber().
-  d = max(d, -max(rbox(p.xy, win + ROOM, 0.07), p.z - FRONT + SHEET));
-  return smax(d, -rbox(p.xy, win, 0.07), 0.1);
+/* ---- studio ---- */
+/* What a mirror sees in direction r. All sources are long and lie along the axle, so on the drums they
+   become bands: one big softbox with a feathered lower and a hard upper edge, a strip behind the top
+   edge, a thin one below, and black in between. s softens round the axle, t along it. */
+vec3 studio(vec3 r, float s, float t) {
+  float a = atan(r.y, r.z);
+  float d = a - light.x;
+  float box = smoothstep(-0.95 - s, 0.42, d) * smoothstep(0.55 + s, 0.55 - s, d);
+  box *= box * smoothstep(1.15 + t, 0.25, abs(r.x + 0.12));
+  float rim = smoothstep(0.13 + s, 0.02, abs(a - 2.62)) * (0.06 / (0.06 + s * 0.5));
+  float low = smoothstep(0.14 + s, 0.01, abs(a + 2.2)) * 0.22;
+  // A narrow card to the right of the lens: it lives in the bevels only.
+  float card = smoothstep(0.62, 0.9, r.x) * smoothstep(-0.9, 0.7, a) * smoothstep(2.4, 1.2, a);
+  float dark = box * light.y + rim * 9.0 + low * 3.0 + card * 1.3 + 0.004;
+  // White studio: the room itself is the light, and two black flags draw the edges of the metal.
+  float flags = 1.0 - 0.9 * smoothstep(0.42 + s, 0.2, abs(a - 1.95)) - 0.85 * smoothstep(0.4 + s, 0.2, abs(a + 1.7));
+  float white = flags * mix(0.75, 1.0, smoothstep(-0.6, 0.9, a)) + box * 1.0;
+  return vec3(mix(dark, white, bright));
 }
-float bead(vec3 p) { return length(vec2(rbox(p.xy, win, 0.07) - 0.06, p.z - FRONT)) - 0.052; }
-float outside(vec3 p) { return min(shell(p), bead(p)); }
-
-/* Reset lever: a boss on the side, a brass arm, an ivory ball. y picks the material. */
-vec2 handle(vec3 p) {
-  p.x -= body.x + body.z;
-  float boss = max(length(p.yz) - 0.2, abs(p.x - ARM * 0.5 - 0.04) - ARM * 0.5 - 0.03) - 0.02;
-  vec2 dir = lever.yx;
-  float s = clamp(dot(p.yz, dir), 0.0, 1.3);
-  float arm = length(vec3(p.x - ARM, p.yz - dir * s)) - mix(0.07, 0.045, s / 1.3);
-  float ball = length(vec3(p.x - ARM, p.yz - dir * 1.36)) - 0.17;
-  float m = min(boss, arm);
-  return ball < m ? vec2(ball, 1.0) : vec2(m, 0.0);
+/* Light that lands on a matt surface. Barn doors keep it on the reading line. */
+float lamp(vec3 n) {
+  float a = atan(n.y, n.z);
+  float key = max(0.0, cos(a - 0.42)) * exp(-a * a * mix(doors.x, doors.y, bright));
+  return (key * 1.12 + 0.012 + 0.05 * bright);
 }
+/* Every lamp has an end: brightness falls off along the axle. */
+float pool(float x) { float d = (x - light.z) / light.w; return mix(1.0 / (1.0 + d * d), 1.0, bright * 0.8); }
 
-/* What fills the gaps: drum flanks, gear ring, transfer sector, pinion. */
-int kind = 0;     // 0 drum, 1 brass, 2 axle
-int slot = 0;
-float works(vec3 p) {
-  float pitch = wide + gap;
-  float c0 = left + wide + gap * 0.5;
-  float g = clamp(floor((p.x - c0) / pitch + 0.5), -1.0, count - 1.0);
-  float a = p.x - c0 - g * pitch;
-  float dx = g < 0.0 ? gap * 0.5 - a : g > count - 1.5 ? gap * 0.5 + a : gap * 0.5 - abs(a);
-  float r = length(p.yz);
-  vec2 v = vec2(dx, r - 1.0) + 0.022;
-  float d = min(max(v.x, v.y), 0.0) + length(max(v, 0.0)) - 0.022;
-  kind = 0; slot = int(g);
-  float e = r - 0.42;
-  if (e < d) { d = e; kind = 2; }
-  if (g > first - 0.5 && g < count - 1.5) {
-    vec4 w = gears[int(g)];
+/* ---- what is in a slot ---- */
+float slotMid;     // centre of the slot this ray went into
+float tooth(float phase, float still) { return clamp(cos(phase) * 1.4 - 0.15, -1.0, 1.0) * still; }
+int part;          // 0 disc, 1 gear, 2 shaft
+float slotAt(vec3 p, vec4 w) {
+  float a = p.x - slotMid, r = length(p.yz);
+  vec2 q = vec2(gap * 0.5 - abs(a), r - 1.0);
+  float d = max(max(q.x, q.y), (q.x + q.y + EDGE) * 0.7071);
+  part = 0;
+  float e = r - SHAFT;
+  if (e < d) { d = e; part = 2; }
+  if (w.z > 0.5) {
     float phi = atan(p.y, p.z);
-    // Ring on the higher drum.
-    float ring = max(r - RING - TOOTH * tooth(30.0 * (phi - w.x), w.y), abs(a + gap * 0.25) - gap * 0.19);
-    // Locking disc on the lower drum: smooth, except for the three teeth that carry.
-    float off = phi - w.z; off -= 2.0 * PI * floor(off / (2.0 * PI) + 0.5);
-    float on = smoothstep(0.37, 0.32, abs(off)) * w.w;
-    float disc = max(r - (RING - 0.075) - on * (0.075 + TOOTH * tooth(30.0 * off, 1.0)), abs(a - gap * 0.25) - gap * 0.19);
-    vec2 q = p.yz - axis();
-    float psi = atan(q.x, q.y);
-    float turn = 30.0 * (MESH - w.x) - PI;
-    float pin = max(length(q) - PINION - TOOTH * tooth(8.0 * (psi - MESH - PI) - turn, w.y), abs(a) - gap * 0.42);
-    float m = min(min(ring, disc), pin) * 0.5;
-    if (m < d) { d = m; kind = 1; }
+    float ring = max(r - RING - TOOTH * tooth(40.0 * (phi - w.x), w.y), abs(a) - gap * 0.36);
+    vec2 c = p.yz - (RING + PINION + 0.012) * vec2(sin(MESH), cos(MESH));
+    float turn = 40.0 * (MESH - w.x) - PI;
+    float l = length(c);
+    float pin = max(l - PINION - 0.8 * TOOTH * tooth(8.0 * (atan(c.x, c.y) - MESH - PI) - turn, w.y), abs(a) - gap * 0.4);
+    float m = min(ring * 0.6, pin * 0.5);
+    if (m < d) { d = m; part = 1; }
   }
   return d;
 }
 
-/* ---- light ---- */
-/* A strip softbox as long as a table, over the counter. s widens its edge with roughness. */
-vec3 studio(vec3 r, float s) {
-  vec3 c = mix(vec3(0.07, 0.06, 0.06), vec3(0.3, 0.285, 0.275), smoothstep(-0.7, 0.9, r.y));
-  c = mix(c, groundTint * 0.75, smoothstep(0.05, -0.5, r.z));
-  vec3 up = normalize(cross(key, vec3(1, 0, 0)));
-  if (dot(up, vec3(0, 1, 0)) < 0.0) up = -up;
-  float f = dot(r, key);
-  if (f > 0.02) {
-    vec2 q = abs(vec2(r.x, dot(r, up)) / f - vec2(0.0, 0.0));
-    float h = 0.17;
-    c += keyTint * 5.2 * smoothstep(h + s, h - s, q.y) * smoothstep(1.9 + s, 1.9 - s, q.x) * (h / (h + s * 0.6));
-  }
-  // A tall card beside the camera. Flat enamel sees its edge as a diagonal sheen, which slides with the light.
-  c += 0.62 * smoothstep(-0.05, 0.3, r.y - r.x * 0.6 + (key.y - 0.68) * 0.7) * smoothstep(0.6, 0.95, r.z);
-  return c;
-}
-/* How much of the light from direction l comes in through the window. */
-float through(vec3 p, vec3 l, float soft) {
-  if (p.z > FRONT) return 1.0;
-  if (l.z < 0.02) return 0.0;
-  float s = (FRONT + 0.03 - p.z) / l.z;
-  float d = rbox(p.xy + l.xy * s, win, 0.07);
-  float k = soft * s + 0.012;
-  return smoothstep(k, -k, d);
-}
-vec3 fresnel(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.0, 1.0), 5.0); }
-vec3 metal(vec3 tint, vec3 n, vec3 rd, float rough, float vis) {
-  vec3 r = reflect(rd, n);
-  return fresnel(tint, dot(-rd, n)) * (studio(r, rough) * vis * 0.95) + tint * 0.10 * vis * keyTint * max(dot(n, key), 0.0);
+/* Dyed metal mirrors in its own colour; only a colourless coat has a neutral sheen. */
+vec3 spec(vec3 tint) {
+  float chroma = max(tint.r, max(tint.g, tint.b)) - min(tint.r, min(tint.g, tint.b));
+  return vec3(0.11 * (1.0 - chroma * 0.93)) * (1.0 - 0.7 * bright) + tint * (0.42 - 0.40 * bright);
 }
 
-/* Inside of the case, seen past the drums: blackened walls, lit only by what comes through the window. */
-float wallAt(vec3 ro, vec3 rd, out vec3 n) {
-  vec2 b = win + ROOM;
-  vec3 s = (mix(vec3(-b, BACK + 0.1), vec3(b, FRONT), step(0.0, rd)) - ro) / rd;
-  float t = min(s.x, min(s.y, s.z));
-  n = t == s.x ? vec3(-sign(rd.x), 0.0, 0.0) : t == s.y ? vec3(0.0, -sign(rd.y), 0.0) : vec3(0.0, 0.0, 1.0);
-  return t;
-}
-vec3 chamber(vec3 p, vec3 n, vec3 rd) {
-  float sky = through(p, normalize(n * 0.7 + vec3(0, 0.12, 1)), 0.9);
-  float r = length(p.yz);
-  if (abs(n.x) > 0.5 && r < 0.56) {
-    // The axle runs in a bush.
-    vec3 m = normalize(n + vec3(0, p.yz / r) * smoothstep(0.5, 0.56, r) * 0.9);
-    return metal(BRASS, m, rd, 0.25, 0.12 + 0.4 * sky) * smoothstep(0.42, 0.47, r);
-  }
-  vec3 paint = shellTint * 0.05 + 0.006;
-  return paint * (keyTint * max(dot(n, key), 0.0) * through(p, key, 0.3) * 1.4 + 0.75 * sky + 0.06);
-}
-
-vec3 shadeDrum(vec3 p, vec3 n, vec3 rd, int i, float px, bool rim) {
-  vec4 d = drums[i];
-  float lx = p.x - left - float(i) * (wide + gap) - d.z;
-  bool tenth = d.w > 0.5 && d.w < 1.5;
-  vec3 skin = tenth ? accentTint : drumTint;
-  vec3 mark = tenth ? accentInk : inkTint;
-  float ink = 0.0;
-  if (!rim) {
-    float phi = atan(p.y, p.z);
+/* A drum's skin: satin anodised metal, turned on a lathe, numerals cut in and filled with paint. */
+vec3 skin(vec3 p, vec3 rd, vec4 disc, float px) {
+  vec3 n = vec3(0, p.yz);
+  int k = int(disc.w);
+  vec4 d = disc.z == 1.0 || disc.z == 3.0 ? drums[k] : vec4(0);
+  bool driven = d.w > 0.5;
+  vec3 coat = driven ? accentTint : drumTint;
+  vec3 mark = driven ? accentInk : inkTint;
+  float lx = p.x - disc.x - d.z, w = disc.y - disc.x;
+  float phi = atan(p.y, p.z);
+  float slant = px / max(-dot(rd, n), 0.1);
+  float ink = 0.0, lip = 0.0;
+  if (disc.z == 1.0) {
     // One pixel on the skin, stretched by the slant, plus the turn made while the shutter was open.
-    float foot = px / max(-dot(rd, n), 0.12) / (2.0 * PI);
+    float foot = slant / (2.0 * PI);
     float v = d.x + 0.05 - phi / (2.0 * PI);
-    vec2 a = vec2(lx / wide - px / wide * 0.5, v - foot * 0.5) * strip;
-    vec2 b = vec2(lx / wide + px / wide * 0.5, v + d.y + foot * 0.5) * strip;
-    vec2 lo = min(a, b), hi = max(a, b), grow = max(1.0 - (hi - lo), 0.0) * 0.5;
-    if (d.w > 1.5) {
-      // Sign drum: a bar on every other face, averaged over the same rectangle as the numerals.
-      vec2 y = vec2(lo.y - grow.y, hi.y + grow.y) / strip.y * 10.0;
-      vec2 run = floor(y * 0.5) * 0.18 + clamp(mod(y, 2.0) - 1.41, 0.0, 0.18);
-      vec2 x = clamp((vec2(lo.x - grow.x, hi.x + grow.x) / strip.x - 0.2) / 0.6, 0.0, 1.0) * 0.6;
-      ink = clamp((run.y - run.x) / (y.y - y.x), 0.0, 1.0) * clamp((x.y - x.x) * strip.x / (hi.x - lo.x + 2.0 * grow.x), 0.0, 1.0);
-    } else ink = inkIn(lo - grow, hi + grow);
-    // Rounded shoulders.
-    float e = min(lx, wide - lx);
-    float k = smoothstep(0.035, 0.0, e);
-    n = normalize(n + vec3(lx < wide * 0.5 ? -1.0 : 1.0, 0, 0) * k * 0.9);
+    vec2 a = vec2(lx / w - px / w * 0.5, v - foot * 0.5) * strip;
+    vec2 b = vec2(lx / w + px / w * 0.5, v + d.y + foot * 0.5) * strip;
+    vec2 size = b - a, grow = max(1.0 - size, 0.0) * 0.5;
+    ink = inkIn(a - grow, b + grow);
+    // Closer than the strip is fine: steepen the edge so that it is one pixel wide again.
+    float sharp = 1.0 / clamp(max(size.x, size.y), 0.25, 1.0);
+    ink = clamp((ink - 0.5) * sharp + 0.5, 0.0, 1.0);
+    // The cut has a depth: its upper wall lies in shadow, its lower lip catches the softbox.
+    if (d.y * strip.y < 6.0) {
+      vec2 up = vec2(0.0, -0.0075 / (2.0 * PI) * strip.y);
+      float above = clamp((inkIn(a - grow + up, b + grow + up) - 0.5) * sharp + 0.5, 0.0, 1.0);
+      lip = (ink - above) * smoothstep(0.012, 0.004, slant) * (1.0 - d.y * strip.y / 6.0);
+    }
+  } else if (disc.z == 3.0) {
+    // Sign drum: a bar on every other face, averaged over the same rectangle as the numerals.
+    float foot = slant / (2.0 * PI);
+    float v = d.x + 0.05 - phi / (2.0 * PI);
+    vec2 y = vec2(v - foot * 0.5, v + d.y + foot * 0.5) * 10.0;
+    vec2 run = floor(y * 0.5) * 0.16 + clamp(mod(y, 2.0) - 1.42, 0.0, 0.16);
+    float x = smoothstep(px, 0.0, abs(lx - w * 0.5) - w * 0.32);
+    ink = clamp((run.y - run.x) / (y.y - y.x), 0.0, 1.0) * x;
+  } else if (disc.z == 2.0) {
+    vec2 at = vec2((p.x - sheetBox.x) / sheetBox.y, 0.5 - phi / sheetBox.z * 0.5);
+    if (abs(phi) < sheetBox.z && at.x > 0.0 && at.x < 1.0) {
+      float size = slant * sheetBox.w;
+      ink = textureLod(sheet, at, max(0.0, log2(size))).r;
+      ink = clamp((ink - 0.5) / clamp(size, 0.25, 1.0) + 0.5, 0.0, 1.0);
+    }
   }
-  vec3 tint = mix(skin, mark, ink);
-  // The lip's shadow has a wide penumbra, and no two drums sit at quite the same height under it.
-  vec3 seat = vec3(0, d.z * 5.0, 0);
-  float vis = through(p + seat, key, 0.36 + d.z * 6.0);
-  float open = through(p, vec3(0, 0.12, 0.99), 0.95);
-  float lamb = max(dot(n, key), 0.0);
-  vec3 lit = tint * (keyTint * 0.88 * lamb * vis + vec3(0.26, 0.25, 0.24) * open * (0.2 + 0.8 * n.z * n.z));
-  lit += tint * groundTint * 0.10 * open;
+  float marks = turned(p.x + float(k) * 3.7, px) * (1.0 - ink) * smoothstep(0.05, 0.6, -dot(rd, n));
+  // The rings run round the drum, so they scatter light along the axle and leave its edges crisp round it.
   vec3 r = reflect(rd, n);
-  float rough = mix(0.11, 0.2, ink);
-  lit += fresnel(vec3(mix(0.075, 0.025, ink)), dot(-rd, n)) * studio(r, rough + 0.03) * through(p + seat, r, 0.26);
-  return lit;
+  r.x += marks * 0.35;
+  float fres = pow(1.0 - clamp(-dot(rd, n), 0.0, 1.0), 5.0);
+  float fall = pool(p.x);
+  vec3 sheen = mix(spec(coat), vec3(0.02 - 0.014 * bright), ink);
+  sheen += (1.0 - sheen) * fres * mix(0.85, 0.25, ink) * (1.0 - 0.5 * bright);
+  vec3 col = mix(coat, mark, ink) * lamp(n) * (1.0 - max(lip, 0.0) * 0.62);
+  col += sheen * studio(r, mix(0.10, 0.3, ink), 0.35) * (1.0 + marks * 0.55);
+  col += max(-lip, 0.0) * mix(spec(coat) * 1.4, coat * 0.5, bright);
+  return col * fall;
+}
+
+vec3 bare(vec3 n, vec3 rd, float rough) {
+  vec3 f = METAL + (1.0 - METAL) * pow(1.0 - clamp(-dot(rd, n), 0.0, 1.0), 5.0);
+  return f * (studio(reflect(rd, n), rough, 0.6) * 0.8 + lamp(n) * 0.16);
+}
+
+vec3 slotShade(vec3 p, vec3 rd, vec4 w, int what, vec4 disc, float px) {
+  float r = length(p.yz), a = p.x - slotMid;
+  vec3 out1 = vec3(0.0, p.yz / r);
+  // Light gets into a slot only as far as the slot is wide.
+  float deep = exp(-max(1.0 - r, 0.0) * 0.55 / gap);
+  float fall = pool(p.x);
+  if (what == 0) {
+    vec3 side = vec3(a < 0.0 ? 1.0 : -1.0, 0.0, 0.0);
+    float bevel = gap * 0.5 - abs(a) + EDGE;
+    if (r > 1.0 - EDGE * 1.02 && bevel > 0.0) return bare(normalize(side + out1), rd, 0.16) * fall;
+    vec3 coat = disc.z == 1.0 && drums[int(disc.w)].w > 0.5 ? accentTint : drumTint;
+    // A faced flank: rings again, so the light opens into a fan.
+    vec3 n = normalize(side + out1 * (turned(r * 1.7, px) * 0.4 + 0.05));
+    return (coat * 0.35 + spec(coat) * studio(reflect(rd, n), 0.4, 0.8) * 0.8) * deep * fall * mix(1.0, 0.5, bright);
+  }
+  vec2 e = vec2(0.0018, -0.0018);
+  vec3 n = normalize(e.xyy * slotAt(p + e.xyy, w) + e.yyx * slotAt(p + e.yyx, w) + e.yxy * slotAt(p + e.yxy, w) + e.xxx * slotAt(p + e.xxx, w));
+  if (what == 2) return bare(n, rd, 0.2) * deep * 0.7 * fall;
+  vec2 c = p.yz - (RING + PINION + 0.012) * vec2(sin(MESH), cos(MESH));
+  float l = length(c);
+  float root = r > RING + TOOTH ? mix(0.22, 1.0, smoothstep(PINION - TOOTH, PINION + TOOTH, l)) : 0.6;
+  return bare(n, rd, 0.14) * root * mix(deep, 1.0, 0.55) * fall;
 }
 
 void main() {
@@ -1827,229 +1918,108 @@ void main() {
   q /= res.y;
   // Every pixel looks at its own moment of the camera move: fine grain instead of stacked copies of bright edges.
   float when = h21(fract(gl_FragCoord.xy * vec2(0.7548777, 0.5698403) + shift) * 91.7) - 0.5;
-  vec3 from = eye + eyeGo * when;
-  vec3 f = normalize(look + lookGo * when - from), rt = normalize(cross(f, vec3(0, 1, 0))), up = cross(rt, f);
-  vec3 rd = normalize(f * fov + rt * q.x + up * q.y), ro = from;
+  vec3 ro = eye + eyeGo * when;
+  vec3 f = normalize(look + lookGo * when - ro), rt = normalize(cross(f, top)), up = cross(rt, f);
+  vec3 rd = normalize(f * fov + rt * q.x + up * q.y);
   float cone = 2.0 / res.y / fov;            // width of a pixel at distance 1
 
-  // Ground: exact colour, only ever darkened by what stands on it.
-  float tg = (BACK - ro.z) / rd.z;
-  vec3 gp = ro + rd * tg;
+  // Skin of the stack
+  float A = dot(rd.yz, rd.yz), B = dot(ro.yz, rd.yz), C = dot(ro.yz, ro.yz) - 1.0, H = B * B - A * C;
+  if (H <= 0.0) { o = vec4(groundTint, 1.0); return; }
+  float t = (-B - sqrt(H)) / A;
+  vec3 p = ro + rd * t;
 
-  // Recoil moves the instrument, not the ground: bend the ray instead.
-  float cs = cos(recoil.y), sn = sin(recoil.y);
-  ro.y -= recoil.x;
-  ro.yz = vec2(cs * ro.y - sn * ro.z, sn * ro.y + cs * ro.z);
-  rd.yz = vec2(cs * rd.y - sn * rd.z, sn * rd.y + cs * rd.z);
-
-  float best = 1e4;
-  vec3 col = vec3(0);
-  bool hit = false;
-
-  // 1. Housing
-  float t = (FRONT + 0.06 - ro.z) / rd.z;
-  vec3 pa = ro + rd * t;
-  vec3 pc = ro + rd * ((FRONT - SHEET - ro.z) / rd.z);
-  bool inWindow = rbox(pa.xy, win, 0.07) < -0.03 && rbox(pc.xy, win, 0.07) < -0.03;
-  float tEnd = (BACK - ro.z) / rd.z;
-  vec3 pe = ro + rd * tEnd;
-  bool near = min(rbox(pa.xy - body.xy, body.zw, 0.3), rbox(pe.xy - body.xy, body.zw, 0.3)) < 0.02;
-  if (!inWindow && near) {
-    for (int i = 0; i < 60; i++) {
-      float d = outside(ro + rd * t);
-      if (d < 0.0006 * t * cone * 700.0) { best = t; break; }
-      t += d;
-      if (t > tEnd) break;
-      // Past the lip, whichever way it came: the rest of the journey is inside the case.
-      vec3 q = ro + rd * t;
-      if (q.z < FRONT - SHEET - 0.004 && rbox(q.xy, win + ROOM, 0.07) < 0.0) { inWindow = true; break; }
+  // Which disc? Past either end of the number the stack goes on, plain and still, out of the picture.
+  int last = int(count) - 1;
+  vec4 disc = vec4(0.0);
+  int slot = -1;
+  float half1 = gap * 0.5;
+  if (p.x < discs[0].x - half1 || p.x >= discs[last].y + half1) {
+    bool before = p.x < discs[0].x;
+    float from = before ? discs[0].x - gap : discs[last].y + gap;
+    float k = floor(abs(p.x - from + (before ? half1 : -half1)) / (wide + gap));
+    disc.x = before ? from - wide - k * (wide + gap) : from + k * (wide + gap);
+    disc.y = disc.x + wide;
+  } else {
+    for (int i = 0; i < DISCS; i++) {
+      if (float(i) >= count) break;
+      if (p.x < discs[i].y + half1) { disc = discs[i]; slot = i; break; }
     }
   }
-  // 2. Lever
-  float xl = body.x + body.z;
-  vec3 pl = ro + rd * ((1.6 - ro.z) / rd.z);
-  // A ray that went in at the window can only meet the lever in front of it.
-  float reach = inWindow ? t : tEnd;
-  if (max(pl.x, pe.x) > xl - 0.05 && min(pl.x, pe.x) < xl + ARM + 0.22) {
-    float s = (1.6 - ro.z) / rd.z;
+  vec3 col;
+  if (p.x > disc.x + EDGE && p.x < disc.y - EDGE) col = skin(p, rd, disc, t * cone);
+  else {
+    // Into the slot. Between two walls there is only this one slot to look at.
+    bool right = p.x > (disc.x + disc.y) * 0.5;
+    slotMid = right ? disc.y + half1 : disc.x - half1;
+    int g = right ? slot : slot - 1;
+    vec4 w = slot < 0 || g < 0 ? vec4(0.0) : gears[g];
+    float s = t;
+    bool hit = false;
     for (int i = 0; i < 48; i++) {
-      vec2 h = handle(ro + rd * s);
-      if (h.x < 0.0015) {
-        if (s < min(best, reach)) {
-          best = s; hit = true;
-          vec3 p = ro + rd * s; vec2 e = vec2(0.003, -0.003);
-          vec3 n = normalize(e.xyy * handle(p + e.xyy).x + e.yyx * handle(p + e.yyx).x + e.yxy * handle(p + e.yxy).x + e.xxx * handle(p + e.xxx).x);
-          if (h.y > 0.5) {
-            col = drumTint * (keyTint * 1.05 * max(dot(n, key), 0.0) + vec3(0.32) * (0.6 + 0.4 * n.y) + groundTint * 0.14);
-            col += fresnel(vec3(0.045), dot(-rd, n)) * studio(reflect(rd, n), 0.05);
-          } else col = metal(BRASS, n, rd, 0.14, 1.0);
-        }
-        break;
-      }
-      s += h.x * 0.95;
-      if (s > reach) break;
+      float d = slotAt(ro + rd * s, w);
+      if (d < 0.0007) { hit = true; break; }
+      s += d;
+      if (s > t + 1.6) break;
     }
+    int what = part;
+    vec3 h = ro + rd * s;
+    if (hit) {
+      // The wall may belong to the neighbour.
+      if ((h.x > slotMid) == right) { if (slot >= 0) { int m = right ? slot + 1 : slot - 1; disc = m >= 0 && m <= last ? discs[m] : vec4(0.0); } }
+      col = slotShade(h, rd, w, what, disc, s * cone);
+    } else col = vec3(0.0);
+    t = s;
   }
+  // Circle of confusion of a real lens, as a share of the picture's height.
+  float z = max(t * dot(rd, f), 0.01);
+  float blur = lens * abs(z - focus) / z * fov / (4.0 * focus);
+  o = vec4(min(col, vec3(24.0)), min(blur / ${CARRY_BOKEH.toFixed(3)}, 1.0) * 0.4);
+}`;
 
-  if (best < 1e4 && !hit) {
-    hit = true;
-    vec3 p = ro + rd * best;
-    vec2 e = vec2(0.002, -0.002);
-    vec3 n = normalize(e.xyy * outside(p + e.xyy) + e.yyx * outside(p + e.yyx) + e.yxy * outside(p + e.yxy) + e.xxx * outside(p + e.xxx));
-    float dw = rbox(p.xy, win, 0.07);
-    float px = best * cone;
-    if (bead(p) < shell(p)) {
-      col = metal(BRASS, n, rd, 0.09, 1.0);
-    } else {
-      vec3 base = shellTint;
-      float gloss = 0.028, f0 = 0.045;
-      bool flatFace = n.z > 0.97 && p.z > FRONT - 0.05;
-      if (flatFace) {
-        // Paint and plates live on the front plate.
-        vec2 fuv = (p.xy - body.xy) / body.zw * vec2(0.5, -0.5) + 0.5;
-        vec2 paint = texture(face, fuv).rg;
-        base = mix(base, markTint, paint.g);
-        for (int k = 0; k < 2; k++) {
-          vec4 b = plates[k];
-          if (b.z <= 0.0) continue;
-          vec2 l = p.xy - b.xy;
-          float d = rbox(l, b.zw, 0.07);
-          if (d < 0.05) {
-            float in1 = smoothstep(px, -px, d);
-            vec2 g = vec2(rbox(l + vec2(0.004, 0), b.zw, 0.07) - d, rbox(l + vec2(0, 0.004), b.zw, 0.07) - d) / 0.004;
-            // Fired enamel: a pillow edge, a dark seam around it.
-            n = normalize(n + vec3(g, 0.0) * smoothstep(-0.05, 0.0, d) * 0.85 * in1);
-            base = mix(base * mix(0.35, 1.0, smoothstep(0.0, 0.05, d)), mix(drumTint, inkTint, paint.r), in1);
-          }
-        }
-        // Four slotted screws give the plate its scale.
-        vec2 sc = abs(p.xy - body.xy) - screws.xy;
-        float sd = length(sc) - 0.075;
-        if (sd < 0.03) {
-          vec2 sg = step(0.0, p.xy - body.xy);
-          float an = screws.z + sg.x * screws.w + sg.y * 2.3 + sg.x * sg.y * 0.8;
-          vec2 l = (p.xy - body.xy) - screws.xy * (sg * 2.0 - 1.0);
-          float sl = abs(dot(l, vec2(cos(an), sin(an))));
-          vec3 sn2 = normalize(n + vec3(l * (3.0 + 5.0 * smoothstep(-0.025, 0.0, sd)), 0.0));
-          vec3 m = metal(BRASS, sn2, rd, 0.16, 1.0) * mix(0.12, 1.0, smoothstep(0.009, 0.009 + px, sl));
-          float in1 = smoothstep(px, -px, sd);
-          if (in1 > 0.99) { col = m; base = vec3(-1.0); }
-          else base *= mix(0.3, 1.0, smoothstep(0.0, 0.03, sd));
-        }
-      }
-      if (base.x >= 0.0) {
-        // Enamel flows a little before it sets.
-        n = normalize(n + (vec3(vnoise(p.xy * 9.0), vnoise(p.xy * 9.0 + 17.0), 0.5) - 0.5) * 0.012);
-        float sh = 1.0 - 0.35 * smoothstep(0.2, 0.05, dw) * step(0.05, dw);
-        vec3 lit = base * (keyTint * 0.98 * max(dot(n, key), 0.0) + vec3(0.26) * (0.75 + 0.25 * n.y) * sh);
-        lit += base * groundTint * 0.35 * max(-n.y * 0.5 + 0.2, 0.0);
-        // The flanks mirror the wall right behind the case, and that lies in the case's own shadow.
-        vec3 r = reflect(rd, n);
-        col = lit + fresnel(vec3(f0), dot(-rd, n)) * studio(r, gloss) * mix(1.0, 0.22, smoothstep(0.05, -0.35, r.z));
-        // The cut edge of the window falls into the dark of the case.
-        col *= mix(1.0, 0.1 + 0.25 * max(n.y, 0.0), smoothstep(FRONT - 0.02, FRONT - 0.17, p.z) * step(dw, 0.04));
-      }
+/** The lens: gathers each pixel over its own circle of confusion, then rolls the highlights off. */
+const carryLens = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 uv;
+out vec4 o;
+uniform sampler2D scene;
+uniform vec2 res;
+uniform float taps, shift, opaque, limb; // limb: blur at the outline of the drums
+uniform vec3 groundTint;
+const float MAXR = ${CARRY_BOKEH.toFixed(3)};
+void main() {
+  vec4 c = texelFetch(scene, ivec2(gl_FragCoord.xy), 0);
+  float mine = c.a > 0.7 ? limb * res.y : c.a / 0.4 * MAXR * res.y;
+  vec3 sum = c.rgb;
+  float there = c.a > 0.7 ? 0.0 : 1.0;
+  if (mine > 0.8) {
+    float n = min(taps, floor(mine * mine) + 5.0);
+    float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy + shift * 57.0, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+    // Few taps over a large disc: read a coarser copy, so that thin bright edges do not break into dots.
+    float level = max(0.0, log2(mine * 1.5 / sqrt(n)));
+    vec4 all = vec4(0.0);
+    float weight = 0.0;
+    for (int i = 0; i < 64; i++) {
+      float k = float(i);
+      if (k >= n) break;
+      float r = sqrt((k + 0.5) / n) * mine, a = k * 2.3999632 + spin;
+      vec4 s = textureLod(scene, uv + vec2(cos(a), sin(a)) * r / res, level);
+      // Something sharp must not smear into something soft.
+      float w = s.a > 0.41 ? 1.0 : 0.12 + smoothstep(r * 0.35, r * 0.75, s.a / 0.4 * MAXR * res.y);
+      all += vec4(s.rgb, clamp((1.0 - s.a) / 0.6, 0.0, 1.0)) * w;
+      weight += w;
     }
+    sum = all.rgb / weight;
+    there = all.a / weight;
   }
-
-  // 3. Drums and gears, through the window
-  if (!hit && inWindow) {
-    hit = true;
-    vec3 wn;
-    float wall = wallAt(ro, rd, wn);
-    best = wall;
-    bool ok = false;
-    vec2 far = tube(ro, rd, vec2(0), 1.0), out1 = tube(ro, rd, axis(), PINION + 0.05);
-    float start = min(far.x, out1.x);
-    if (start < 1e4) {
-      float pitch = wide + gap;
-      float xh = (ro + rd * far.x).x, xs = (ro + rd * start).x;
-      float s = (xh - left) / pitch, i = floor(s), lx = (s - i) * pitch;
-      float room = lx < wide ? min(lx, wide - lx) : 0.0;
-      if (i < 0.0 || i >= count) room = 0.0;
-      if (far.x < 1e4 && room > abs(xh - xs) + 0.03) {
-        ok = true;
-        best = far.x;
-        vec3 p = ro + rd * best;
-        col = shadeDrum(p, vec3(0, p.yz), rd, int(i), best * cone, false);
-      } else {
-        float s1 = start, d = 0.0;
-        for (int k = 0; k < 80; k++) {
-          d = works(ro + rd * s1);
-          if (d < 0.0012) { ok = true; break; }
-          s1 += d;
-          if (s1 > wall) break;
-        }
-        ok = ok && s1 < wall;
-        if (ok) {
-          best = s1;
-          vec3 p = ro + rd * s1;
-          works(p);
-          int what = kind, g = slot;
-          vec2 e = vec2(0.0025, -0.0025);
-          vec3 n = normalize(e.xyy * works(p + e.xyy) + e.yyx * works(p + e.yyx) + e.yxy * works(p + e.yxy) + e.xxx * works(p + e.xxx));
-          float r = length(p.yz);
-          float a = p.x - (left + wide + gap * 0.5 + float(g) * pitch);
-          // Light gets into a slot only as far as the slot is wide.
-          float deep = exp(-max(1.0 - r, 0.0) * 5.5);
-          float vis = through(p, key, 0.2);
-          if (what == 0) {
-            int di = clamp(a < 0.0 ? g : g + 1, 0, int(count) - 1);
-            bool side = r < 0.975;
-            col = shadeDrum(p, side ? n : vec3(0, p.yz / r), rd, di, best * cone, side) * mix(1.0, deep * 0.8, float(side));
-          } else if (what == 1) {
-            vec2 c = p.yz - axis();
-            bool pin = length(c) < PINION + 0.06 && r > RING - 0.02;
-            float occ = pin ? 1.0 : 0.25 + 0.75 * smoothstep(RING - 0.05, RING + TOOTH, r);
-            col = metal(BRASS, n, rd, 0.2, (0.35 + 0.65 * vis) * (pin ? 1.0 : deep) * occ);
-            // Teeth faces: a little darker where oil collects.
-            if (pin) {
-              float q = length(c);
-              col *= 0.5 + 0.5 * smoothstep(PINION - 0.05, PINION + TOOTH, q);
-              // Turned face: a raised hub, a groove around it.
-              col *= mix(1.0, 0.35 + 0.65 * smoothstep(0.004, 0.02, abs(q - 0.1)) * (q < 0.1 ? 1.5 : 1.0), smoothstep(0.6, 0.9, abs(n.x)));
-            }
-          } else col = metal(STEEL, n, rd, 0.25, 0.15);
-        }
-      }
-    }
-    if (!ok) col = chamber(ro + rd * wall, wn, rd);
-    // The pinion shaft runs in front of the drums.
-    vec2 rod = tube(ro, rd, axis(), 0.042);
-    if (rod.x < best) {
-      vec3 p = ro + rd * rod.x;
-      vec3 n = vec3(0, (p.yz - axis()) / 0.042);
-      col = metal(STEEL, n, rd, 0.12, 0.3 + 0.7 * through(p, key, 0.2));
-    }
-  }
-
-  if (!hit) {
-    // Soft shadow: the outline of the case projected from several heights, softer the higher it is.
-    // Each height lets part of the light by, so the outlines melt into one another instead of leaving bands.
-    float pass = 1.0;
-    vec2 slide = key.xy / key.z;
-    for (int i = 0; i < 8; i++) {
-      float h = 0.03 + float(i) * 0.27;
-      float k = 0.09 + h * 0.5;
-      pass *= 1.0 - smoothstep(k, -k * 1.3, rbox(gp.xy + slide * h * 0.8 - body.xy, body.zw - 0.05, 0.3)) * (0.34 - 0.07 * h);
-    }
-    float sh = 1.0 - pass;
-    float amb = smoothstep(0.55, -0.1, rbox(gp.xy - body.xy, body.zw, 0.3)) * 0.3;
-    // Lever: a thin shadow that slides with it.
-    float x0 = xl + ARM;
-    vec2 tip = lever.yx * 1.36, bh = vec2(-BACK, tip.y - BACK);
-    vec2 A = vec2(x0, 0.0) - slide * bh.x * 0.8, B = vec2(x0, tip.x) - slide * bh.y * 0.8;
-    float u = clamp(dot(gp.xy - A, B - A) / dot(B - A, B - A), 0.0, 1.0);
-    float ld = length(gp.xy - mix(A, B, u));
-    sh = max(sh, smoothstep(0.32, 0.0, ld - 0.03) * 0.3);
-    sh = max(sh, smoothstep(0.5, -0.05, length(gp.xy - B) - 0.12) * 0.36);
-    float dark = clamp(1.0 - (1.0 - sh) * (1.0 - amb), 0.0, 1.0);
-    vec3 tint = groundTint * mix(vec3(1), vec3(0.34, 0.2, 0.2), dark);
-    o = opaque > 0.5 ? vec4(tint, 1.0) : vec4(vec3(0.05, 0.012, 0.016) * dark * 0.62, dark * 0.62);
-    return;
-  }
-  col = col / (1.0 + max(max(col.r, col.g), col.b) * 0.12);
-  o = vec4(col, 1.0);
+  if (there < 0.004) { o = opaque > 0.5 ? vec4(groundTint, 1.0) : vec4(0.0); return; }
+  // Shoulder: full tone stays what the palette says, only what is brighter is held back.
+  float m = max(max(sum.r, sum.g), max(sum.b, 1e-4));
+  float k = m < 0.92 ? m : 0.92 + 0.08 * (1.0 - exp(-(m - 0.92) / 0.2));
+  sum = mix(sum * k / m, vec3(k), smoothstep(1.2, 9.0, m) * 0.7);
+  // With a clear ground the colour is premultiplied already: outside the drums it was black.
+  o = vec4(sum, opaque > 0.5 ? 1.0 : max(there, min(k, 1.0)));
 }`;
 
 /* ==================================================================================== core/sim */
@@ -2128,284 +2098,202 @@ function linear(css) {
   return [f(r), f(g), f(b), a];
 }
 
-/* ======================================================================= pieces/carry/numerals */
-
-const canvas2d = (w, h) => {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return c.getContext('2d', { willReadFrequently: true });
-};
-
-/** Print 0–9 for a drum of a given width (in drum radii). All digits share one size and one baseline. */
-function printNumerals(font, drumWidth) {
-  const W = 288;
-  const cell = Math.round(((2 * Math.PI) / 10 / drumWidth) * W);
-  const H = cell * 10;
-  const ctx = canvas2d(W, H);
-  const probe = 200;
-  ctx.font = fontAt(font, probe);
-  const boxes = Array.from({ length: 10 }, (_, d) => ctx.measureText(String(d)));
-  const rise = Math.max(...boxes.map((m) => m.actualBoundingBoxAscent));
-  const drop = Math.max(...boxes.map((m) => m.actualBoundingBoxDescent));
-  const wide = Math.max(1, ...boxes.map((m) => m.actualBoundingBoxRight + m.actualBoundingBoxLeft));
-  const px = probe * Math.min((cell * 0.8) / Math.max(1, rise + drop), (W * 0.8) / wide);
-  ctx.font = fontAt(font, px);
-  ctx.fillStyle = '#fff';
-  boxes.forEach((m, d) => {
-    const k = px / probe;
-    const x = W / 2 - ((m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2) * k;
-    ctx.fillText(String(d), x, cell * (d + 0.5) + ((rise - drop) / 2) * k);
-  });
-  const ink = ctx.getImageData(0, 0, W, H).data;
-  let sum = 0;
-  for (let i = 3; i < ink.length; i += 4) sum += ink[i];
-  const mean = sum / 255 / (W * H);
-  // Removing the mean keeps the running sums small, which is what 32-bit floats need to stay exact.
-  const w = W + 1;
-  const data = new Float32Array(w * (H + 1));
-  const above = new Float64Array(w);
-  for (let y = 0; y < H; y++) {
-    let row = 0;
-    for (let x = 0; x < W; x++) {
-      row += ink[(y * W + x) * 4 + 3] / 255 - mean;
-      above[x + 1] += row;
-      data[(y + 1) * w + x + 1] = above[x + 1];
-    }
-  }
-  return { data, width: W, height: H, mean };
-}
-
-/** Short Chinese units are set upright, one character over the other, as on a real instrument. */
-const setsUpright = (s) => { const g = graphemes(s); return g.length > 1 && g.length <= 4 && g.every(isCjk); };
-
-/** Width / height of a unit when set on one line. */
-function plateAspect(s, font) {
-  const ctx = canvas2d(1, 1);
-  ctx.font = fontAt(font, 100);
-  return ctx.measureText(s).width / 100;
-}
-
-/** Everything printed on the front plate: red = plate lettering, green = painted separators. */
-function printFace(o) {
-  const [cx, cy, hx, hy] = o.body;
-  const k = Math.min(2048 / (hx * 2), 1024 / (hy * 2), 420);
-  const ctx = canvas2d(Math.ceil(hx * 2 * k), Math.ceil(hy * 2 * k));
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  ctx.setTransform(k, 0, 0, k, (hx - cx) * k, (hy + cy) * k); // y down from here on
-  ctx.fillStyle = '#f00';
-  for (const p of o.plates) {
-    const rows = p.stacked ? graphemes(p.text) : [p.text];
-    // Canvas fonts below 10 px are unreliable: measure and draw at 100, scale the context instead.
-    ctx.font = fontAt(o.font, 100);
-    const boxes = rows.map((r) => ctx.measureText(r));
-    const w = Math.max(1, ...boxes.map((m) => m.actualBoundingBoxLeft + m.actualBoundingBoxRight));
-    const h = Math.max(1, ...boxes.map((m) => m.actualBoundingBoxAscent + m.actualBoundingBoxDescent));
-    const lead = 116;
-    const size = Math.min((p.w * 0.68) / w, (p.h * 0.7) / (h + (rows.length - 1) * lead));
-    rows.forEach((r, i) => {
-      const m = boxes[i];
-      ctx.save();
-      ctx.translate(p.x, -p.y + (i - (rows.length - 1) / 2) * lead * size);
-      ctx.scale(size, size);
-      ctx.fillText(r, -(m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
-      ctx.restore();
-    });
-  }
-  ctx.fillStyle = '#0f0';
-  for (const m of o.marks) {
-    const r = 0.052;
-    ctx.beginPath();
-    ctx.arc(m.x, -m.y, r, 0, Math.PI * 2);
-    if (m.comma) {
-      ctx.moveTo(m.x + r, -m.y);
-      ctx.bezierCurveTo(m.x + r, -m.y + 0.08, m.x + r * 0.4, -m.y + 0.13, m.x - r * 0.75, -m.y + 0.17);
-      ctx.bezierCurveTo(m.x - r * 0.1, -m.y + 0.11, m.x, -m.y + 0.08, m.x, -m.y + r * 0.9);
-    }
-    ctx.fill();
-  }
-  return ctx.canvas;
-}
-
 /* ================================================================================ pieces/carry */
 
 /**
- * Carry: a mechanical counter. Only the lowest drum is driven; every other drum moves when the one
- * below it goes from 9 to 0 and drags it along through a pinion.
+ * Carry: a mechanical counter, seen from very close. Only the lowest drum is driven; every other drum
+ * moves when the one below it goes from 9 to 0 and drags it along through a pinion.
  *
  * Holds 12 digits before the point and 13 in all; larger numbers stop at the limit with a warning.
+ * On an upright stage the axle stands up and the number reads from top to bottom.
  * New number later: `piece.set({ to: 2500 }); piece.replay();` rolls on from the number showing.
  */
 const params = {
-  from: num(0, '起始值', { min: -999999999999, max: 999999999999, step: 1, hint: '任一端是負數時，最左邊多一輪正負號' }),
-  to: num(1000, '目標值', { min: -999999999999, max: 999999999999, step: 1, hint: '小於起始值時倒著數，最多 12 位整數' }),
-  decimals: num(1, '小數位', { min: 0, max: 3, step: 1, unit: '位', hint: '小數字輪用強調色，整數加小數最多 13 輪' }),
-  digits: num(4, '最少位數', { min: 1, max: 12, step: 1, unit: '位', hint: '不足的位數補 0' }),
-  group: flag(true, '千分位', { hint: '逗號漆在視窗下緣' }),
-  prefix: text('', '前綴牌', { max: 6, hint: '例如 $' }),
-  suffix: text('km', '單位牌', { max: 6, hint: '二到四個漢字會直排' }),
-  font: font('600 "DIN Condensed", "Bahnschrift", "Arial Narrow", "PingFang TC", "Microsoft JhengHei", sans-serif'),
-  shell: color('#5a1420', '外殼琺瑯'),
-  drum: color('#efe5d0', '字輪顏色', { hint: '數字自動取深或淺' }),
-  accent: color('#b8281f', '小數輪顏色'),
-  ground: color('#d3a59a', '背景', { clear: true }),
-  detent: num(0.7, '頓點', { min: 0, max: 1, hint: '慢速時每一格卡住與回彈的力道' }),
+  from: num(0, '起始值', { min: -999999999999, max: 999999999999, step: 1, hint: '任一端是負數時，最高位前多一輪正負號' }),
+  to: num(10000, '目標值', { min: -999999999999, max: 999999999999, step: 1, hint: '小於起始值時倒著數，最多 12 位整數' }),
+  decimals: num(0, '小數位', { min: 0, max: 3, step: 1, unit: '位', hint: '整數加小數最多 13 輪' }),
+  digits: num(5, '最少位數', { min: 1, max: 12, step: 1, unit: '位', hint: '不足的位數補 0' }),
+  group: flag(true, '千分位', { hint: '逗號刻在字輪之間不轉的薄片上' }),
+  unit: text('', '單位', { max: 8, hint: '刻在不轉的一片上；$、€、+ 這類符號排在數字前' }),
+  font: font('750 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'),
+  drum: color('#0a0a0a', '字輪顏色', { hint: '數字自動取黑或白' }),
+  accent: color('#f0240a', '主動輪顏色', { hint: '唯一被驅動的那一輪' }),
+  ground: color('#0a0a0a', '背景', { clear: true, hint: '背景越亮，攝影棚越亮' }),
+  angle: num(13, '機位角度', { min: -40, max: 40, step: 1, unit: '°', hint: '停下時從哪一側看；0 = 正面' }),
+  crop: num(1, '裁切', { min: 0.6, max: 1.6, step: 0.05, unit: '×', hint: '1 = 整個數字剛好撐滿畫面，更大就裁掉兩端' }),
+  detent: num(0.8, '頓點', { min: 0, max: 1, hint: '慢速時每一格卡住與回彈的力道' }),
   resume: flag(true, '接著數', { hidden: true, hint: '停下後只換目標值，就從目前的數字接著數；關閉、循環或含退場時一律從起始值開始' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '字輪拖影的長度，0 = 關閉' }),
 };
 
 const RAD = Math.PI / 180;
-const FOV = 3.3;
-const FRONT = 1.2;
+/** Focal length for a picture 2 high: a short telephoto. */
+const FOV = 6;
+/** Diameter of the lens opening in drum radii. */
+const LENS = 0.26;
 
-function draughtPlan(o, c, portrait) {
+function draughtPlan(o, c, upright, half, size) {
   const { drums } = c;
-  // Portrait, or a long number: unit plates go under the window so the drums can stay large.
-  const tall = portrait || drums > 6;
-  const wide = tall ? 0.46 : 0.52;
-  const gap = tall ? 0.18 : 0.2;
-  const span = drums * (wide + gap) - gap;
-  const win = [span / 2 + 0.1, 0.86];
-  const rim = 0.36;
-  const plates = [];
-  let l = -win[0] - rim;
-  let r = win[0] + rim;
-  let b = -win[1] - 0.52;
-  const texts = [o.prefix.trim(), o.suffix.trim()];
-  if (tall) {
-    const used = texts.filter(Boolean);
-    if (used.length) {
-      const h = 0.46;
-      const w = used.map((s) => clamp(plateAspect(s, o.font) * h * 0.78 + 0.26, 0.6, (win[0] * 2) / used.length - 0.1));
-      const y = -win[1] - 0.46 - h / 2;
-      const at0 = used.length === 2 ? [-win[0] + w[0] / 2, win[0] - w[1] / 2] : [0];
-      used.forEach((s, i) => plates.push({ x: at0[i], y, w: w[i], h, text: s, stacked: false }));
-      b = y - h / 2 - 0.24;
-    }
-  } else {
-    texts.forEach((s, i) => {
-      if (!s) return;
-      const upright = setsUpright(s);
-      const h = upright ? 1.3 : 0.74;
-      const w = upright ? 0.66 : clamp(plateAspect(s, o.font) * 0.62 + 0.24, 0.6, 2.2);
-      const edge = win[0] + 0.24;
-      plates.push({ x: (i ? 1 : -1) * (edge + w / 2), y: 0, w, h, text: s, stacked: upright });
-      if (i) r = edge + w + 0.28;
-      else l = -(edge + w + 0.28);
-    });
+  // Lying: as narrow as the numerals allow. Standing: as thick as a numeral is high.
+  const wide = upright ? 0.6 : 0.5;
+  const gap = 0.06;
+  const discs = [];
+  const at0 = [];
+  const engravings = [];
+  let x = 0;
+  const add = (w, kind, k = 0) => { discs.push([x, x + w, kind, k]); x += w + gap; };
+  const unit = o.unit.trim();
+  const addUnit = () => {
+    if (!unit) return;
+    const em = inkWidth(unit, o.font);
+    // Quiet type: a fifth of a numeral, smaller if it would run round the corner.
+    const s = upright ? Math.min(0.26, 0.9 / em) : Math.min(0.2, 1.4 / em);
+    const w = upright ? 0.4 : Math.max(0.34, em * s + 0.18);
+    engravings.push({ text: unit, x: x + w / 2, y: 0, size: s, baseline: false });
+    add(w, 2);
+  };
+  if (leads(unit)) addUnit();
+  for (let i = 0; i < drums; i++) {
+    at0.push(discs.length);
+    add(wide, c.signed && !i ? 3 : 1, i);
+    const rest = c.whole + +c.signed - 1 - i; // whole digits still to come
+    const mark = i < +c.signed || i === drums - 1 ? '' : rest === 0 ? '.' : o.group && rest > 0 && rest % 3 === 0 ? ',' : '';
+    if (!mark) continue;
+    const w = upright ? 0.2 : inkWidth(mark, o.font) * size + 0.05;
+    engravings.push({ text: mark, x: x + w / 2, y: upright ? 0.24 : -half, size: upright ? size * 0.62 : size, baseline: !upright });
+    add(w, 2);
   }
-  const top = win[1] + 0.36;
-  const left = -span / 2;
-  const marks = [];
-  for (let i = +c.signed; i < drums - 1; i++) {
-    const rest = c.whole + +c.signed - 1 - i; // whole digits to the right of this gap
-    const x = left + (i + 1) * (wide + gap) - gap / 2;
-    if (rest === 0) marks.push({ x, y: -win[1] - 0.2, comma: false });
-    else if (o.group && rest > 0 && rest % 3 === 0) marks.push({ x, y: -win[1] - 0.2, comma: true });
-  }
-  return { drums, low: tall && plates.length > 0, wide, gap, left, win, body: [(l + r) / 2, (top + b) / 2, (r - l) / 2, (top - b) / 2], plates, marks };
+  if (!leads(unit)) addUnit();
+  // The number sits round the origin.
+  const mid = (discs[0][0] + discs[discs.length - 1][1]) / 2;
+  for (const d of discs) { d[0] -= mid; d[1] -= mid; }
+  for (const e of engravings) e.x -= mid;
+  return { drums, upright, wide, gap, discs, at: at0, engravings };
 }
 
 function mount(host) {
   const g = new GL(host.canvas());
   const film = new Shutter(g);
   const program = g.program(quadVert, carryFrag);
+  const lens = g.program(quadVert, carryLens);
+  let scene = null;
   let table = null;
-  let sums = null;
-  let face = null;
+  let sums;
+  let sheet = null;
   let plan;
   let count;
 
-  // Only this patch swallows vertical drags; everywhere else on the stage a finger still scrolls the page.
+  // Only this patch swallows drags; everywhere else on the stage a finger still scrolls the page.
   const crank = document.createElement('div');
-  crank.style.cssText = 'position:absolute;left:0;top:0;touch-action:none;cursor:ns-resize;';
+  crank.style.cssText = 'position:absolute;left:0;top:0;touch-action:none;';
   host.root.append(crank);
-  // `touch: 'none'` below lets a vertical pull start at once; the page still scrolls from anywhere but the drum.
+  // `touch: 'none'` below lets a pull start at once; the page still scrolls from anywhere but the drum.
   if (host.opts.interactive && host.root.parentElement) host.root.parentElement.style.touchAction = 'pan-y';
 
   /* ---- camera ---- */
-  const LEVER = 0.47; // the reset lever sticks out this far
-  const view = { eye: [0, 0, 0], look: [0, 0, 0] };
-  /** Distance from which a box round the origin's plane fits the frame, seen along yaw and pitch. */
-  function fit(cx, cy, hx, hy, yaw, pitch, share) {
+  const view = { eye: [0, 0, 0], look: [0, 0, 0], focus: 1 };
+  /** Centre of drum k, counted from the lowest, fractions allowed. */
+  const centre = (k) => {
+    const i = clamp(plan.drums - 1 - k, 0, plan.drums - 1);
+    const a = plan.discs[plan.at[Math.floor(i)]], b = plan.discs[plan.at[Math.ceil(i)]];
+    return mix((a[0] + a[1]) / 2, (b[0] + b[1]) / 2, i - Math.floor(i));
+  };
+  /** Where to look and from how far, so that the stretch x0..x1 of the axle spans the picture seen from an angle. */
+  function frame(x0, x1, yaw, share) {
     const aspect = host.width / host.height;
-    const sy = Math.sin(yaw), qy = Math.cos(yaw), sp = Math.sin(pitch), qp = Math.cos(pitch);
-    let far = 0;
-    for (let k = 0; k < 4; k++) {
-      const x = (k & 1 ? hx : -hx) + cx - view.look[0], y = (k & 2 ? hy : -hy) + cy - view.look[1], z = FRONT - view.look[2];
-      const near = x * sy * qp + y * sp + z * qy * qp;
-      const across = Math.abs(x * qy - z * sy) / aspect, up = Math.abs(y * qp - (x * sy + z * qy) * sp);
-      far = Math.max(far, near + (Math.max(across, up) * FOV) / share);
-    }
-    return far;
+    const w = (plan.upright ? 1 : aspect) * share;
+    const c = Math.cos(yaw) * FOV, s = Math.sin(yaw);
+    const need = plan.upright ? 0.56 / aspect : 0.6; // a single drum: never closer than its numeral
+    const span = x1 - x0;
+    const far = Math.max((span * (c * c - w * w * s * s)) / (2 * w * c), (need * FOV) / 2 / share);
+    return [x0 + (w * far) / (c - w * s) + (span - (2 * w * far * c) / (c * c - w * w * s * s)) / 2, far];
   }
   function aim(t) {
-    const { score: s, width, height } = host;
+    const { score: s, opts: o } = host;
     const p = at(s, 'pull', t);
-    const push = at(s, 'push', t);
-    const aspect = width / height;
-    const [cx, cy, hx, hy] = plan.body;
-    const low = plan.left + (plan.drums - 1) * (plan.wide + plan.gap);
-    const k = clamp(p, 0, 1);
-    const over = p - k;
-    const swing = k * k * (3 - 2 * k);
-    const yaw = mix(0.5, 0.035, swing) - over * 3 - push * k * 0.16 + at(s, 'orbit', t) * RAD;
-    const pitch = mix(0.2, 0.075, swing);
-    const lx = mix(low - (plan.drums > 1 ? plan.gap * 0.5 : -plan.wide / 2) + 0.02, cx + LEVER / 2, k ** 1.6);
-    view.look[0] = mix(lx, 0, push * k);
-    view.look[1] = mix(mix(-0.2, cy, k), aspect > 1 && plan.low ? 0.22 : -0.06, push * k); // plates below stay out of a landscape close-up
-    view.look[2] = mix(0.8, 0.4, k);
-    const closeShot = Math.max(0.74, 0.6 / aspect) * FOV + 0.9 - 0.8;
-    // Whole instrument, lever included; and just the window, for the moment before the last carry.
-    const wideShot = fit(cx + LEVER / 2, cy, hx + LEVER / 2, hy, yaw, pitch, aspect < 1 ? 0.94 : 0.92);
-    const tightShot = Math.min(wideShot * 0.86, fit(0, 0, plan.win[0] + 0.12, plan.win[1] + 0.2, yaw, pitch, 0.97));
-    // Distances interpolate as ratios, so the pull-back feels even.
-    const z = closeShot * (wideShot / closeShot) ** k * (tightShot / wideShot) ** (push * k) * (1 - over * 0.8);
-    view.eye[0] = view.look[0] + Math.sin(yaw) * Math.cos(pitch) * z;
-    view.eye[1] = view.look[1] + Math.sin(pitch) * z;
-    view.eye[2] = view.look[2] + Math.cos(yaw) * Math.cos(pitch) * z;
+    const drift = at(s, 'orbit', t) * RAD;
+    const { discs, drums } = plan;
+    const last = discs[discs.length - 1][1];
+    const low = discs[plan.at[drums - 1]];
+    const turn = o.angle * RAD;
+    // 2: the whole number. 1: all but the highest drum. 0: the driven drum.
+    const yaw2 = turn, yaw1 = turn * 0.6 + 0.3, yaw0 = plan.upright ? 0.42 : 0.62;
+    const whole = frame(discs[0][0], last, yaw2, o.crop);
+    const most = drums > 2 ? frame(discs[plan.at[1]][0], low[1], yaw1, Math.max(1, o.crop)) : [whole[0], whole[1] * 0.93];
+    // Nearer than everything else, but with room for one whole numeral.
+    const near = Math.max((plan.upright ? 1.1 : 0.72) * FOV / 2, Math.min(((plan.upright ? 1.25 : 0.92) * FOV) / 2, most[1] * 0.86));
+    const a = clamp(p, 0, 1), b = p - a;
+    const yaw = mix(yaw0, yaw1, a) + (yaw2 - yaw1) * b + drift;
+    const pitch = mix(0.17, 0.09, a) - 0.05 * b;
+    const x = mix(low[0] + (plan.upright ? 0.26 : -0.02), most[0], a) + (whole[0] - most[0]) * b;
+    const z = near * (most[1] / near) ** a * (whole[1] / most[1]) ** b;
+    view.look[0] = x; view.look[1] = 0; view.look[2] = 1;
+    view.eye[0] = x + Math.sin(yaw) * Math.cos(pitch) * z;
+    view.eye[1] = Math.sin(pitch) * z;
+    view.eye[2] = 1 + Math.cos(yaw) * Math.cos(pitch) * z;
+    // Focus on the skin of one drum, on the reading line.
+    const fx = centre(at(s, 'focus', t)) - view.eye[0];
+    view.focus = -(fx * (view.eye[0] - x) + -view.eye[1] * view.eye[1] + (1 - view.eye[2]) * (view.eye[2] - 1)) / z;
     return view;
   }
-  /** Lowest drum's patch on the stage as fractions [x0, y0, x1, y1], and stage heights per drum radius. */
+  /** Lowest drum's patch on the stage as fractions [x0, y0, x1, y1], and its radius as a share of the way a drag goes. */
   const patch = [0, 0, 0, 0, 1];
   function locate(t) {
     const v = aim(t);
     const f = [v.look[0] - v.eye[0], v.look[1] - v.eye[1], v.look[2] - v.eye[2]];
     const fl = Math.hypot(f[0], f[1], f[2]);
     f[0] /= fl; f[1] /= fl; f[2] /= fl;
-    const rl = Math.hypot(f[2], f[0]);
-    const r = [-f[2] / rl, 0, f[0] / rl];
+    const top = plan.upright ? [-1, 0, 0] : [0, 1, 0];
+    const r = [f[1] * top[2] - f[2] * top[1], f[2] * top[0] - f[0] * top[2], f[0] * top[1] - f[1] * top[0]];
+    const rl = Math.hypot(r[0], r[1], r[2]);
+    r[0] /= rl; r[1] /= rl; r[2] /= rl;
     const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-    const x0 = plan.left + (plan.drums - 1) * (plan.wide + plan.gap);
+    const [x0, x1] = plan.discs[plan.at[plan.drums - 1]];
     const aspect = host.width / host.height;
-    const put = (x, y, k) => {
+    const box = [1, 1, 0, 0];
+    for (const x of [x0, x1]) for (const y of [-0.75, 0.75]) {
       const d = [x - v.eye[0], y - v.eye[1], 0.8 - v.eye[2]];
       const z = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
-      patch[k] = 0.5 + ((d[0] * r[0] + d[2] * r[2]) * FOV) / z / 2 / aspect;
-      patch[k + 1] = 0.5 - ((d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) * FOV) / z / 2;
-      patch[4] = FOV / z / 2;
-    };
-    put(x0 - 0.06, 0.95, 0);
-    put(x0 + plan.wide + 0.14, -0.95, 2);
+      const sx = 0.5 + ((d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) * FOV) / z / 2 / aspect;
+      const sy = 0.5 - ((d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) * FOV) / z / 2;
+      box[0] = Math.min(box[0], sx); box[1] = Math.min(box[1], sy); box[2] = Math.max(box[2], sx); box[3] = Math.max(box[3], sy);
+      patch[4] = FOV / z / 2 / (plan.upright ? aspect : 1);
+    }
+    // Easier to hit than it looks, and never outside the picture.
+    for (let i = 0; i < 4; i++) patch[i] = clamp(box[i] + (i < 2 ? -0.015 : 0.015), 0, 1);
     return patch;
   }
 
   /* ---- mechanics ---- */
   const DT = 1 / 240;
-  const now = new Float64Array(CARRY_MAX);
+  const feel = new Float64Array(CARRY_MAX);
   const soon = new Float64Array(CARRY_MAX);
   const scoreTime = (clock) => Math.min(clock, host.opts.exit && !host.input.touches.length ? host.score.end : host.score.hold);
+  let input;
+  let inputOf = [];
+  function input0(t) {
+    const { score: s, opts: o } = host;
+    const { keys } = s.tracks.count;
+    if (inputOf[0] !== keys || inputOf[1] !== count || inputOf[2] !== o.detent) {
+      input = inputCurve(s, count, o.detent);
+      inputOf = [keys, count, o.detent];
+    }
+    return input(t);
+  }
   /** Position of every drum in digits, springs left out. */
   function gearsAt(t, taken, hand, out) {
     const s = host.score;
     const n = plan.drums;
-    const p = inputAt(s, count, Math.min(t, taken), host.opts.detent) + hand;
+    const lag = s.tracks.count.each ?? 0;
+    // The carry climbs the train: the higher a drum, the later the input reaches it.
+    for (let k = 0; k < n; k++) feel[k] = input0(Math.min(t - lag * k, taken)) + hand;
     if (count.signed) {
       // Below zero the digits count up again, and the first step over the line turns the sign drum by one face.
-      gearTrain(Math.abs(p), n - 1, out);
-      out[n - 1] = smooth(0, 0.7, -p);
-    } else gearTrain(p, n, out);
+      const sign = smooth(0, 0.7, -feel[n - 1]);
+      for (let k = 0; k < n; k++) feel[k] = Math.abs(feel[k]);
+      gearTrain(feel, n - 1, out);
+      out[n - 1] = sign;
+    } else gearTrain(feel, n, out);
     for (let k = 0; k < n; k++) {
       const z = at(s, 'zero', t, n - 1 - k);
       if (z === 0) continue;
@@ -2413,79 +2301,79 @@ function mount(host) {
       out[k] -= z * (20 + ((digit - homeDigit(count, k) + 10) % 10));
     }
   }
+  const fresh = () => new Float64Array(CARRY_MAX);
   const sim = new Sim({
     dt: DT,
-    init: () => ({ hand: 0, spin: 0, held: false, grabY: 0, grab: 0, grip: 0, taken: 1e9, sway: new Float64Array(CARRY_MAX), rate: new Float64Array(CARRY_MAX), geared: new Float64Array(CARRY_MAX), drop: 0, dropV: 0, tilt: 0, tiltV: 0, lever: 0 }),
-    clone: (s) => ({ ...s, sway: s.sway.slice(), rate: s.rate.slice(), geared: s.geared.slice() }),
-    advance(s, clock, input) {
+    init: () => ({ hand: 0, spin: 0, held: false, grabAt: 0, grab: 0, grip: 0, taken: 1e9, geared: fresh().fill(NaN), sway: fresh(), rate: fresh(), speed: fresh(), jolt: 0, joltV: 0 }),
+    clone: (s) => ({ ...s, geared: s.geared.slice(), sway: s.sway.slice(), rate: s.rate.slice(), speed: s.speed.slice() }),
+    advance(s, clock, touch) {
       const n = plan.drums;
       const t = scoreTime(clock);
       const next = scoreTime(clock + DT);
-      const q = input.at(clock);
+      const q = touch.at(clock);
+      if (s.geared[0] !== s.geared[0]) gearsAt(t, s.taken, s.hand, s.geared);
       // 1. The hand
+      const pull = plan.upright ? -q.x : q.y;
       if (q.down && !s.held) {
         const b = locate(t);
         if (q.x > b[0] && q.x < b[2] && q.y > b[1] && q.y < b[3]) {
           s.held = true;
           s.taken = Math.min(s.taken, t);
-          s.grabY = q.y;
+          s.grabAt = pull;
           s.grab = s.hand;
-          s.grip = 1 / (b[4] * 0.2 * Math.PI); // digits per stage height: the numeral stays under the finger
+          s.grip = 1 / (b[4] * 0.2 * Math.PI); // digits per stage: the numeral stays under the finger
         }
       }
       if (!q.down) s.held = false;
       if (s.held) {
-        const want = s.grab - (q.y - s.grabY) * s.grip;
+        const want = s.grab - (pull - s.grabAt) * s.grip;
         s.spin += ((want - s.hand) * 2600 - s.spin * 92) * DT;
       } else if (s.spin !== 0 || s.taken < 1e9) {
         // Bearing drag, friction, and the detent that decides which digit it stops on.
-        const p = inputAt(host.score, count, Math.min(t, s.taken), host.opts.detent) + s.hand;
+        const p = input0(Math.min(t, s.taken)) + s.hand;
         s.spin += (-1.1 * s.spin - 16 * Math.tanh(s.spin * 0.6) - 190 * Math.sin(2 * Math.PI * p)) * DT;
         if (Math.abs(s.spin) < 6) s.spin -= s.spin * 9 * DT;
       }
       s.spin = clamp(s.spin, -170, 170);
       s.hand += s.spin * DT;
       // 2. Every drum is a mass on the spring of its detent, shaken by what the gears do to it.
-      gearsAt(t, s.taken, s.hand - s.spin * DT, now);
       gearsAt(next, s.taken, s.hand, soon);
-      let push = 0;
-      let twist = 0;
-      const loose = 0.25 + host.opts.detent * 1.05;
+      const loose = 0.2 + host.opts.detent * 0.95;
+      let blow = 0;
       for (let k = 0; k < n; k++) {
-        const speed = clamp((soon[k] - now[k]) / DT, -24, 24);
-        const jerk = speed - s.geared[k];
-        s.geared[k] = speed;
-        const w = 2 * Math.PI * Math.max(5.5, 14 - 2 * k); // higher drums drag more gear, so they answer slower
-        s.rate[k] += -jerk * 0.75 * loose - (w * w * s.sway[k] + 2 * 0.15 * w * s.rate[k]) * DT;
-        s.sway[k] = clamp(s.sway[k] + s.rate[k] * DT, -0.34, 0.34);
-        push += s.sway[k] * (1 + k * 0.35);
-        twist += s.sway[k];
+        const speed = clamp((soon[k] - s.geared[k]) / DT, -24, 24);
+        const jerk = speed - s.speed[k];
+        s.geared[k] = soon[k];
+        s.speed[k] = speed;
+        const w = 2 * Math.PI * Math.max(6, 11 - 1.2 * k); // higher drums drag more gear, so they answer slower
+        s.rate[k] += -jerk * 0.62 * loose - (w * w * s.sway[k] + 2 * 0.17 * w * s.rate[k]) * DT;
+        s.sway[k] = clamp(s.sway[k] + s.rate[k] * DT, -0.3, 0.3);
+        blow -= jerk;
       }
-      // 3. The case takes the reaction.
-      const lever = at(host.score, 'lever', next);
-      const slam = clamp((lever - s.lever) / DT, -8, 8);
-      s.lever = lever;
-      const wc = 2 * Math.PI * 8.5;
-      s.dropV += (-push * 210 - slam * 1.6 - wc * wc * s.drop - 2 * 0.22 * wc * s.dropV) * DT;
-      s.drop += s.dropV * DT;
-      s.tiltV += (twist * 130 + slam * 2 - wc * wc * s.tilt - 2 * 0.2 * wc * s.tiltV) * DT;
-      s.tilt += s.tiltV * DT;
+      // 3. The axle takes the reaction.
+      const wj = 2 * Math.PI * 9;
+      s.joltV += clamp(blow, -20, 20) * 0.006 * loose - (wj * wj * s.jolt + 2 * 0.2 * wj * s.joltV) * DT;
+      s.jolt += s.joltV * DT;
     },
   }, host.input);
 
-  const open = new Float64Array(CARRY_MAX);
-  const shut = new Float64Array(CARRY_MAX);
+  const open = fresh();
+  const shut = fresh();
   const drums = new Float32Array(CARRY_MAX * 4);
-  const gears = new Float32Array(CARRY_MAX * 4);
+  const gears = new Float32Array(CARRY_DISCS * 4);
+  const discs = new Float32Array(CARRY_DISCS * 4);
   const u = {
-    res: [0, 0], jitter: [0, 0], strip: [0, 0], win: [0, 0], key: [0, 0, 1], keyTint: [1.16, 1.08, 0.97], fov: FOV,
-    drums, gears, plates: new Float32Array(8), screws: [0, 0, 0, 0], lever: [1, 0, 0], recoil: [0, 0], eye: [0, 0, 0], look: [0, 0, 0], eyeGo: [0, 0, 0], lookGo: [0, 0, 0],
+    res: [0, 0], jitter: [0, 0], strip: [0, 0], sheetBox: [0, 1, 1, 1], top: [0, 1, 0], light: [1, 3.4, 0, 1], fov: FOV, lens: LENS,
+    drums, gears, discs, eye: [0, 0, 0], look: [0, 0, 0], eyeGo: [0, 0, 0], lookGo: [0, 0, 0],
   };
+  const glass = { res: u.res };
   /** The number on show once the count has come to rest, in steps of the lowest drum; null while it runs. */
   let showing = null;
   let seen = 0; // time of the frame on screen
   const rgb = (css) => linear(css).slice(0, 3);
   const luma = (css) => { const [r, gr, b] = linear(css); return r * 0.2126 + gr * 0.7152 + b * 0.0722; };
+  /** Black wherever it reads: white numerals would turn a fast red drum pink. */
+  const inkOn = (css) => rgb(luma(css) > 0.12 ? '#0a0a0a' : '#f4f4f2');
 
   return {
     layout(changed) {
@@ -2497,31 +2385,37 @@ function mount(host) {
       showing = null;
       const all = changed.has('*');
       const has = (...k) => all || k.some((x) => changed.has(x));
-      host.needFont(o.font, `0123456789${o.prefix}${o.suffix}`);
-      const wideBefore = plan?.wide;
+      const { gl } = g;
+      host.needFont(o.font, `0123456789,.${o.unit}`);
       count = readCount(o);
       if (count.cut && has('from', 'to', 'decimals')) {
         const say = (v) => (v / count.scale).toFixed(count.places);
         console.warn(`overshoot: carry has room for 12 digits before the point and 13 in all, so it counts from ${say(count.from)} to ${say(count.to)}`);
       }
-      if (has('size', 'font', 'from', 'to', 'decimals', 'digits', 'group', 'prefix', 'suffix')) {
-        plan = draughtPlan(o, count, host.height > host.width * 1.15);
-        const [cx, cy, hx, hy] = plan.body;
-        if (face) g.gl.deleteTexture(face.tex);
-        face = g.texture(printFace({ body: plan.body, plates: plan.plates, marks: plan.marks, font: o.font }), { mipmap: true });
-        u.body = [cx, cy, hx, hy];
-        u.plates.fill(0);
-        plan.plates.forEach((p, i) => u.plates.set([p.x, p.y, p.w / 2, p.h / 2], i * 4));
-        u.screws = [hx - 0.2, hy - 0.2, hash(o.seed, 1) * 3, 0.6 + hash(o.seed, 2) * 1.6];
-      }
-      if (has('font') || plan.wide !== wideBefore || !table) {
-        sums = printNumerals(o.font, plan.wide);
-        const { gl } = g;
+      const upright = host.height > host.width * 1.15;
+      const turned = !plan || plan.upright !== upright;
+      if (has('font') || turned || !table) {
+        sums = printNumerals(o.font, upright ? 0.6 : 0.5, upright);
         if (table) gl.deleteTexture(table.tex);
         table = g.texture({ data: null, width: 1, height: 1, channels: 1 }, { linear: false });
         // Full 32-bit floats, read texel by texel: half floats would lose the small differences between sums.
         gl.bindTexture(gl.TEXTURE_2D, table.tex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, sums.width + 1, sums.height + 1, 0, gl.RED, gl.FLOAT, sums.data);
+      }
+      if (turned || has('font', 'from', 'to', 'decimals', 'digits', 'group', 'unit')) {
+        plan = draughtPlan(o, count, upright, sums.half, sums.size);
+        const still = plan.discs.filter((d) => d[2] === 2);
+        const from = still.length ? still[0][0] : 0, to = still.length ? still[still.length - 1][1] : 0.1;
+        const print = engrave(plan.engravings, o.font, from, to, upright);
+        if (sheet) gl.deleteTexture(sheet.tex);
+        sheet = g.texture(print.canvas, { mipmap: true });
+        u.sheetBox = [print.x0, print.span, print.half, print.canvas.width / print.span];
+        discs.fill(0);
+        plan.discs.forEach((d, i) => discs.set(d, i * 4));
+        // Standing up, a numeral has neighbours to its left and right, and they must not read as one number.
+        u.doors = upright ? [6.5, 2.8] : [3.4, 1.1]; // in the black studio, in the white one
+        u.light[1] = upright ? 1.6 : 3.4;
+        u.top = upright ? [-1, 0, 0] : [0, 1, 0];
       }
       if (!(changed.size === 1 && changed.has('size'))) sim.forget(0);
       return plan.drums;
@@ -2535,52 +2429,51 @@ function mount(host) {
       const half = o.shutter / 360 / 24 / 2;
       gearsAt(t - half, st.taken, st.hand + st.spin * (rest - half), open);
       gearsAt(t + half, st.taken, st.hand + st.spin * (rest + half), shut);
-      const lever = at(s, 'lever', t);
       for (let i = 0; i < n; i++) {
         const k = n - 1 - i; // drawn left to right, counted right to left
-        const seat = (hash(o.seed, k, 7) - 0.5) * 0.07; // no drum sits perfectly
+        const seat = (hash(o.seed, k, 7) - 0.5) * 0.05; // no drum sits perfectly
         const sway = st.sway[k] + st.rate[k] * rest;
         const a = open[k] + sway - st.rate[k] * half + seat;
         const b = shut[k] + sway + st.rate[k] * half + seat;
         const lo = Math.min(a, b); // beyond nine turns within one exposure it is an even grey anyway
-        drums.set([((lo / 10) % 1 + 1) % 1, Math.min(9, Math.abs(b - a) / 10), (hash(o.seed, k, 8) - 0.5) * 0.02, k < count.places ? 1 : count.signed && !i ? 2 : 0], i * 4);
+        drums.set([((lo / 10) % 1 + 1) % 1, Math.min(9, Math.abs(b - a) / 10), 0, k ? 0 : 1], i * 4);
       }
       const turn = (k) => { const m = (open[k] + shut[k]) / 2 + st.sway[k]; return (m - Math.floor(m / 10) * 10) * 36 * RAD; };
       const blur = (k, teeth) => { const x = Math.abs(shut[k] - open[k]) * 36 * RAD * teeth * 0.5; return x < 1e-3 ? 1 : Math.max(0, Math.sin(Math.min(x, Math.PI)) / x); };
-      for (let i = 0; i < n - 1; i++) {
+      gears.fill(0);
+      for (let i = +count.signed; i < n - 1; i++) {
         const hi = n - 1 - i;
-        gears.set([turn(hi), blur(hi, 30), -0.86 + turn(hi - 1) - 9.5 * 36 * RAD, blur(hi - 1, 3)], i * 4);
+        // Between two drums, a still disc for the separator included, runs one pinion.
+        for (let d = plan.at[i]; d < plan.at[i + 1]; d++) gears.set([turn(hi), blur(hi, 40), 1, 0], d * 4);
       }
-      const e = at(s, 'light', t) * RAD;
-      const side = 0.18;
-      const kl = Math.hypot(side, 1);
-      u.key = [-side / kl, Math.sin(e) / kl, Math.cos(e) / kl];
-      const angle = mix(64, 4, lever) * RAD;
-      u.lever = [Math.cos(angle), Math.sin(angle), 0.13 * clamp(lever)];
-      u.recoil = [st.drop + st.dropV * rest, st.tilt + st.tiltV * rest];
-      u.table = table; u.face = face; u.strip = [sums.width, sums.height]; u.mean = sums.mean;
-      u.count = n; u.first = +count.signed; u.wide = plan.wide; u.gap = plan.gap; u.left = plan.left; u.win = plan.win;
-      const inkOn = (css) => (luma(css) > 0.22 ? [0.012, 0.01, 0.009] : luma(o.drum) > 0.22 ? rgb(o.drum) : [0.86, 0.8, 0.68]);
       const clear = rgba(o.ground)[3] < 0.01;
-      u.shellTint = rgb(o.shell); u.drumTint = rgb(o.drum); u.inkTint = inkOn(o.drum); u.accentTint = rgb(o.accent); u.accentInk = inkOn(o.accent);
-      // Separators must show on a light case as well.
-      u.markTint = Math.abs(luma(o.shell) - luma(o.drum)) > 0.18 ? rgb(o.drum) : inkOn(o.drum);
-      u.groundTint = clear ? [0.45, 0.42, 0.4] : rgb(o.ground); u.opaque = clear ? 0 : 1;
-      u.res[0] = g.canvas.width; u.res[1] = g.canvas.height;
+      u.table = table; u.sheet = sheet; u.strip = [sums.width, sums.height]; u.mean = sums.mean;
+      u.count = plan.discs.length; u.gap = plan.gap; u.wide = plan.wide;
+      u.drumTint = rgb(o.drum); u.inkTint = inkOn(o.drum); u.accentTint = rgb(o.accent); u.accentInk = inkOn(o.accent);
+      u.groundTint = clear ? [0, 0, 0] : rgb(o.ground);
+      u.bright = clear ? 0 : smooth(0.15, 0.7, luma(o.ground));
+      glass.groundTint = u.groundTint; glass.opaque = clear ? 0 : 1;
+      u.light[0] = at(s, 'light', t) * RAD;
+      const w = g.canvas.width, h = g.canvas.height;
+      u.res[0] = w; u.res[1] = h;
       // Numerals are already blurred exactly; these passes smooth edges and blur the camera move.
       const open24 = o.shutter / 360 / 24;
       const a = aim(Math.max(0, t - open24 / 2)), ax = a.eye[0], ay = a.eye[1], az = a.eye[2];
       const z = aim(t + open24 / 2);
-      const travel = (Math.hypot(z.eye[0] - ax, z.eye[1] - ay, z.eye[2] - az) / z.eye[2]) * g.canvas.width; // in px, roughly
-      const samples = still ? clamp(Math.ceil(travel / 5), 8, 24) : quality > 0.8 ? 2 : 1;
+      const travel = (Math.hypot(z.eye[0] - ax, z.eye[1] - ay, z.eye[2] - az) / z.focus) * w; // in px, roughly
+      const samples = still ? clamp(Math.ceil(travel / 5), 6, 20) : quality > 0.8 ? 2 : 1;
+      glass.taps = still ? 16 : samples > 1 ? 10 : 14;
+      const jolt = st.jolt + st.joltV * rest;
+      if (!scene) scene = g.target(w, h, { float: true });
+      g.resize(scene, w, h);
       let pass = 0;
-      film.expose(t, Math.max(o.shutter, 1e-6), samples, (tm) => {
+      film.expose(t, Math.max(o.shutter, 1e-6), samples, (tm, target) => {
         pass++;
-        // Few exposures while playing: spread each over less than its share, or bright brass turns to sand.
+        // Few exposures while playing: spread each over less than its share, or bright bevels turn to sand.
         const half = samples > 1 ? (open24 / samples / 2) * (still ? 1 : 0.35) : 0;
         u.jitter[0] = samples > 1 ? ((pass * 0.754877) % 1) - 0.5 : 0;
         u.jitter[1] = samples > 1 ? ((pass * 0.56984) % 1) - 0.5 : 0;
-        u.shift = (pass * 0.618034) % 1;
+        glass.shift = u.shift = (pass * 0.618034) % 1;
         aim(Math.max(0, tm - half));
         for (let k = 0; k < 3; k++) { u.eye[k] = view.eye[k]; u.look[k] = view.look[k]; }
         aim(Math.max(0, tm + half));
@@ -2588,12 +2481,30 @@ function mount(host) {
           u.eyeGo[k] = view.eye[k] - u.eye[k]; u.lookGo[k] = view.look[k] - u.look[k];
           u.eye[k] += u.eyeGo[k] / 2; u.look[k] += u.lookGo[k] / 2;
         }
+        u.eye[1] += jolt; u.look[1] += jolt;
+        u.focus = view.focus;
+        u.lens = LENS * Math.min(1, view.focus / 2.6); // stopped down at the closest range, or nothing would be sharp
+        // The light stays with whatever the lens is on.
+        const far = Math.hypot(u.eye[0] - u.look[0], u.eye[1] - u.look[1], u.eye[2] - u.look[2]);
+        u.light[2] = mix(centre(at(s, 'focus', tm)), u.look[0], 0.6);
+        u.light[3] = (far / FOV) * (plan.upright ? 1 : w / h) * mix(1.3, 2.2, smooth(0.6, 2, at(s, 'pull', tm)));
+        g.begin(scene);
         program.use(u);
+        g.draw();
+        const { gl } = g;
+        gl.bindTexture(gl.TEXTURE_2D, scene.tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST); // half the reads of a trilinear one
+        gl.generateMipmap(gl.TEXTURE_2D);
+        g.begin(target);
+        glass.scene = scene;
+        glass.limb = Math.min(CARRY_BOKEH, (u.lens * 0.95 * FOV) / (view.focus + 0.95) / (4 * view.focus));
+        lens.use(glass);
         g.draw();
       });
       seen = t;
-      const p = inputAt(s, count, Math.min(t, st.taken), o.detent) + st.hand;
-      const landed = t >= s.tracks.count.keys[s.tracks.count.keys.length - 1].t || st.taken < 1e9;
+      const { keys, each = 0 } = s.tracks.count;
+      const p = input0(Math.min(t, st.taken)) + st.hand;
+      const landed = t >= keys[keys.length - 1].t + each * (n - 1) || st.taken < 1e9;
       // Only a number it was seen to roll to counts: after three quick set() calls it still goes on from the last of those.
       if (!landed || t > s.hold) showing = null;
       else if (!still) showing = p;
@@ -2601,9 +2512,10 @@ function mount(host) {
       crank.style.transform = `translate(${b[0] * host.width}px, ${b[1] * host.height}px)`;
       crank.style.width = `${(b[2] - b[0]) * host.width}px`;
       crank.style.height = `${(b[3] - b[1]) * host.height}px`;
+      crank.style.cursor = plan.upright ? 'ew-resize' : 'ns-resize';
       crank.style.display = o.interactive ? 'block' : 'none';
     },
-    // Only the lowest drum has a crank, and only while the camera is not on its way out.
+    // Only the lowest drum can be turned, and only while the camera is not on its way out.
     grab(x, y) {
       if (seen > host.score.hold) return false;
       const b = locate(seen);
@@ -2618,7 +2530,7 @@ const carry = define({
   params,
   score: (o) => countScore(readCount(o)),
   mount,
-  poster: 0.88,
+  poster: 0.94,
   ratio: 0.625,
   interactive: 'press',
   touch: 'none',
@@ -2626,7 +2538,8 @@ const carry = define({
   say(o) {
     const c = readCount(o);
     const v = (c.to / c.scale).toLocaleString('en-US', { minimumFractionDigits: c.places, maximumFractionDigits: c.places, useGrouping: o.group });
-    return `${o.prefix}${v}${o.suffix}`;
+    const unit = o.unit.trim();
+    return leads(unit) ? `${unit}${v}` : `${v}${unit}`;
   },
 });
 

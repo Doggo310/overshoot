@@ -7,9 +7,9 @@ export const entry: Entry = {
   name: '改稿',
   latin: 'Redline',
   line: '給原稿與定稿兩句話，紅筆當場改給你看，鉛字再重排。',
-  options: { font: '900 "OS Serif TC", serif', hand: '"OS Hand TC", cursive' },
+  options: { before: 'Good design\nis quick, cheap.', after: 'Good design\nis never cheap.', note: 'says who?', slug: 'Headline_v3   2nd proof', font: '500 "OS Didone", serif', hand: '"OS Hand TC", cursive', paper: '#f4f4f2', ink: '#0a0a0a', pencil: '#f0240a', blue: '#0a0a0a' },
   presets: [
-    { name: '死線來了', options: {} },
+    { name: 'Never cheap', options: {} },
     {
       name: '說人話',
       options: {
@@ -32,7 +32,7 @@ export const entry: Entry = {
       },
     },
   ],
-  ground: '#eceff0',
+  ground: '#f4f4f2',
   notes: [
     '標題是真的 DOM 文字，選取複製得到定稿；報讀器只會唸一次定稿。',
     '改動三到五處、全句 30 字以內最好看；差異太大時會整行劃掉重寫。',

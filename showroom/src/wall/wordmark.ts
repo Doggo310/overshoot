@@ -9,7 +9,7 @@ export function createWordmark(onpress?: () => void) {
   const word = 'Overshoot';
   const FRAMES = 15;
   const letters = [...word].map((c) => h('i', null, c));
-  const chart = s('svg', { 'aria-hidden': 'true', height: 9 });
+  const chart = s('svg', { 'aria-hidden': 'true', height: 12 });
   const el = h('a.wordmark', { href: '#', 'aria-label': 'Overshoot' }, h('span.letters', { 'aria-hidden': 'true' }, letters), chart);
   // Out fast, well past the mark, back, rest.
   const travel = (p: number) => ease({ spring: [0.8, 0.27] }, p);
@@ -30,7 +30,7 @@ export function createWordmark(onpress?: () => void) {
       // Frames that land on top of each other share a tick; the mark itself always keeps its own.
       const free = i === FRAMES || inked.every((o) => Math.abs(o - x) >= 3);
       if (free) inked.push(x);
-      t.setAttribute('d', !free ? '' : `M${x} 0V${i === FRAMES ? 9 : i % 4 === 0 ? 6 : 4}`);
+      t.setAttribute('d', !free ? '' : `M${x} 0V${i === FRAMES ? 12 : i % 4 === 0 ? 8 : 5}`);
     });
   }
   function draw(p: number) {
@@ -57,6 +57,7 @@ export function createWordmark(onpress?: () => void) {
   el.addEventListener('pointerdown', run);
   el.addEventListener('click', (e) => { e.preventDefault(); if (!(e as PointerEvent).pointerType) run(); onpress?.(); });
   requestAnimationFrame(measure);
-  void document.fonts?.load('700 17px "OS B612"').then(() => { measure(); draw(1); }, () => {});
+  addEventListener('resize', () => { measure(); draw(1); });
+  void document.fonts?.load('600 17px "OS Grotesk"').then(() => { measure(); draw(1); }, () => {});
   return { el, run };
 }

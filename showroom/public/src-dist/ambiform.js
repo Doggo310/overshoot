@@ -1,14 +1,14 @@
 /**
  * 雙面  Ambiform
- * 同一座立體字，正面讀是一個詞，轉過去是另一個。
+ * 同一排金屬塊，正面讀是一個詞，轉過去是另一個。
  *
  * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案，沒有相依套件。
  *
- *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@900&display=swap">
+ *   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton:wght@400&display=swap">
  *   <div id="stage" style="height: 480px"></div>
  *
  *   import { ambiform } from './ambiform.js';   // 寫在 type="module" 的 script 裡
- *   const piece = ambiform('#stage', { front: '光影', side: '時間' });
+ *   const piece = ambiform('#stage', { front: 'LESS', side: 'MORE', font: '400 "Anton", sans-serif' });
  *
  * 網頁　要經過 http 伺服器（例如 npx serve）；直接點兩下 HTML 檔，瀏覽器會擋下 import。
  * React　用同一批檔案裡的 react.tsx：<Overshoot of={ambiform} style={{ height: 480 }} />，選項寫成屬性。
@@ -23,29 +23,31 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　drop 落下、sun 日出日落、slide 影子偏移、orbit 鏡頭繞行、rise 鏡頭高度、dolly 鏡頭遠近、twist 轉身、leave 升空
+ * 軌道　edge 邊光、key 主光掃過、lamp 主光繞行、turn 轉身、orbit 鏡頭繞行、rise 鏡頭高度、dolly 鏡頭遠近、frame 取景換詞
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
- * · 兩個詞都直排，一到四個字最好看；超過五個字會分成兩座，最多十個字。
- * · 字數不同時短的會重複補滿；筆畫粗的字最清楚，建議字重 700 以上。
+ * · 最多十個字；橫幅排成一行，直幅自動折成兩行以上，也可以指定橫排或直排。
+ * · 兩個詞長短不同時，缺字的位置是一片側立的薄板，轉過去才看到字。
+ * · 粗體、窄體最有份量；中文建議字重 700 以上。
  * · 每個像素都做光線步進，手機上建議高度不超過 600 px。
- * · 左右拖曳可以轉動，放開會停在讀得懂的那兩面。
+ * · 拖曳會轉動手下那一塊，旁邊的跟著轉；放開後停在讀得懂的一面。
  *
  * 選項
- *   front        '光影'                文字，最多 10 字          正面的字：直排，最多十個字；超過五個字會分成兩座
- *   side         '時間'                文字，最多 10 字          側面的字：最多十個字；字數不同時，短的一邊會重複補滿
+ *   front        'LESS'                文字，最多 10 字          正面的字：最多十個字
+ *   side         'MORE'                文字，最多 10 字          側面的字：最多十個字；較短的詞，缺的位置立一片薄板，轉過去才是字
  *   font         字重與字體名稱                                  字體
- *                '900 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'
- *   paint        '#c9405f'             顏色                      空間顏色：牆、地板與台座同一個顏色，層次全部來自光
- *   stone        '#f6e7da'             顏色                      立體字顏色
- *   sunA         '#ffdcb0'             顏色                      正面的光
- *   sunB         '#a9b4ff'             顏色                      側面的光
- *   sun          8                     4–40 °                    日照角度：越高，牆上的字越往地板滑落
- *   soft         0.3                   0–1                       影子柔邊
- *   grain        0.5                   0–1                       灰泥顆粒
- *   zoom         1                     0.6–1.3 ×                 取景
- *   shutter      180                   0–360 °                   快門角度：動態模糊的長度，0 = 關閉
- *   room         true                  true | false              牆與地板：關閉時只留下立體字，背景透明
+ *                '800 "Avenir Next Condensed", "Arial Narrow", "Roboto Condensed", sans-serif-condensed, "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'
+ *   layout       'auto'                auto | row | column       排列：自動＝挑字最大的分行方式
+ *   metal        '#d9dadb'             顏色                      正面金屬：第一個詞的面
+ *   cut          '#f0240a'             顏色                      側面陽極色：第二個詞的面，轉動時才露出來
+ *   ground       '#0a0a0a'             顏色                      攝影棚顏色：地面與背景；白色時變成白棚
+ *   finish       0.35                  0–1                       噴砂粗細：小＝倒影銳利，大＝霧面
+ *   key          -0.6                  -1–1                      主光位置：−1＝左，1＝右
+ *   floor        0.6                   0–1                       地面倒影
+ *   gap          0.05                  0.02–0.4                  字距：以字高為單位；轉動時會自己讓開
+ *   zoom         1                     0.6–2.4 ×                 取景：大於 1 時字會切出畫面
+ *   shutter      180                   0–360 °                   快門角度：動態模糊的長度，0＝關閉
+ *   stage        true                  true | false              攝影棚：關閉時只留下立體字，背景透明
  *
  * 每件作品都有的選項
  *   speed        1                     0.1–3 ×                   速度：播放速率，不影響曲線形狀
@@ -1462,6 +1464,7 @@ function stream(seed) {
 }
 
 const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+const mix = (a, b, p) => a + (b - a) * p;
 const smooth = (a, b, x) => {
   const p = clamp((x - a) / (b - a));
   return p * p * (3 - 2 * p);
@@ -1607,105 +1610,117 @@ function transform(grid, w, h) {
 /* ============================================================================= pieces/ambiform */
 
 /**
- * Ambiform: a tower of solids that reads one word from the front and another from the side.
+ * Ambiform: a row of metal blocks that reads one word from the front and another from the side.
  *
  * Every block is the intersection of two glyphs, one pushed through it along z and one along x.
  * The intersection is ray-marched from distance fields, so any two words in any font work.
- * Two suns throw both readings onto the walls at the same time, and one day passes per loop.
+ * What the first word leaves is bare metal, what the second word shows is anodised: turning is what brings the colour.
  */
 const params = {
-  front: text('光影', '正面的字', { max: 10, hint: '直排，最多十個字；超過五個字會分成兩座' }),
-  side: text('時間', '側面的字', { max: 10, hint: '最多十個字；字數不同時，短的一邊會重複補滿' }),
-  font: font('900 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif'),
-  paint: color('#c9405f', '空間顏色', { hint: '牆、地板與台座同一個顏色，層次全部來自光' }),
-  stone: color('#f6e7da', '立體字顏色'),
-  sunA: color('#ffdcb0', '正面的光'),
-  sunB: color('#a9b4ff', '側面的光'),
-  sun: num(8, '日照角度', { min: 4, max: 40, step: 1, unit: '°', hint: '越高，牆上的字越往地板滑落' }),
-  soft: num(0.3, '影子柔邊', { min: 0, max: 1 }),
-  grain: num(0.5, '灰泥顆粒', { min: 0, max: 1 }),
-  zoom: num(1, '取景', { min: 0.6, max: 1.3, unit: '×' }),
-  shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0 = 關閉' }),
-  room: flag(true, '牆與地板', { hint: '關閉時只留下立體字，背景透明' }),
+  front: text('LESS', '正面的字', { max: 10, hint: '最多十個字' }),
+  side: text('MORE', '側面的字', { max: 10, hint: '最多十個字；較短的詞，缺的位置立一片薄板，轉過去才是字' }),
+  font: font('800 "Avenir Next Condensed", "Arial Narrow", "Roboto Condensed", sans-serif-condensed, "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'),
+  layout: pick('auto', '排列', { auto: '自動', row: '橫排', column: '直排' }, { hint: '自動＝挑字最大的分行方式' }),
+  metal: color('#d9dadb', '正面金屬', { hint: '第一個詞的面' }),
+  cut: color('#f0240a', '側面陽極色', { hint: '第二個詞的面，轉動時才露出來' }),
+  ground: color('#0a0a0a', '攝影棚顏色', { hint: '地面與背景；白色時變成白棚' }),
+  finish: num(0.35, '噴砂粗細', { min: 0, max: 1, hint: '小＝倒影銳利，大＝霧面' }),
+  key: num(-0.6, '主光位置', { min: -1, max: 1, hint: '−1＝左，1＝右' }),
+  floor: num(0.6, '地面倒影', { min: 0, max: 1 }),
+  gap: num(0.05, '字距', { min: 0.02, max: 0.4, hint: '以字高為單位；轉動時會自己讓開' }),
+  zoom: num(1, '取景', { min: 0.6, max: 2.4, unit: '×', hint: '大於 1 時字會切出畫面' }),
+  shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0＝關閉' }),
+  stage: flag(true, '攝影棚', { hint: '關閉時只留下立體字，背景透明' }),
 };
 
-const ROWS = 5; // blocks in one tower
-const MAX = ROWS * 2;
-const CELL = 208; // distance-field pixels per block
-const PITCH = 1.1; // block to block; the rest is clear air, so characters stay apart in the shadow
-const FOOT = 0.34; // height of the plinth: it keeps the shadow of the lowest character off the floor
-const SPREAD = 0.64; // how far two towers stand from the middle, along the diagonal
+const MAX = 10;
+const CELL = [288, 216]; // distance-field pixels per block, across and up
+const FINE = 2; // glyphs are measured at twice that size, or curves come out lumpy
+const TALL = 1.06; // block heights covered by one cell; the ink itself is exactly 1 high
+const WIDE = (TALL * CELL[0]) / CELL[1];
+const BLADE = 0.04; // thickness of the plate that stands in for a missing character
+const FOV = 6.2; // one over the tangent of half the vertical angle: an 80 mm lens
 
-function score(_, rows) {
-  const land = 0.66;
-  const each = 0.14;
-  const a = land + (rows - 1) * each; // the top block has landed
-  const turn = 0.17;
-  const b = a + 3.75 + (rows - 1) * turn; // the top block has turned
-  const out = b + 1.75;
+function score(_, units) {
+  const n = Math.max(1, units);
+  const each = Math.min(0.21, 0.9 / Math.max(1, n - 1));
+  const span = each * (n - 1);
+  const read = 1.75; // the first word stands in full light
+  const go = read + 1.35; // the first block starts to turn
+  const mid = go + 0.8;
+  const lock = mid + 0.95;
+  const done = lock + 0.78 + span;
+  const out = done + 1.6;
   return {
     tracks: {
-      drop: { label: '落下', unit: '層', each, keys: [{ t: 0.12, v: 1, e: curves.fall }, { t: land, v: 0, e: curves.toss }, { t: land + 0.1, v: 0.03, e: curves.fall }, { t: land + 0.2, v: 0 }] },
-      sun: { label: '日出日落', keys: [{ t: 0, v: 0, e: [0.3, 0, 0.2, 1] }, { t: 0.85, v: 1 }, { t: out - 0.1, v: 1, e: [0.6, 0, 0.75, 0.8] }, { t: out + 1.15, v: 0 }] },
-      slide: { label: '影子偏移', unit: '格', keys: [{ t: 0.1, v: 1.5, e: curves.settle }, { t: a + 0.45, v: 0.38, e: 'linear' }, { t: a + 1.65, v: 0.3, e: curves.swing }, { t: a + 2.7, v: 1.06, e: 'linear' }, { t: a + 3.1, v: 1.1, e: curves.swing }, { t: b, v: 1.5, e: 'linear' }, { t: out, v: 1.6, e: curves.gather }, { t: out + 1.1, v: 1.9 }] },
-      orbit: { label: '鏡頭繞行', unit: '°', keys: [{ t: 0, v: 56, e: [0.3, 0.2, 0.3, 1] }, { t: a + 0.5, v: 47, e: 'linear' }, { t: a + 1.5, v: 43.5, e: [0.7, 0, 0.14, 1] }, { t: a + 2.6, v: 9, e: 'linear' }, { t: a + 3.1, v: 6.5, e: curves.swing }, { t: b + 0.1, v: -6, e: 'linear' }, { t: out, v: -9, e: [0.7, 0, 0.3, 1] }, { t: out + 1.35, v: 56 }] },
-      rise: { label: '鏡頭高度', keys: [{ t: 0, v: 0.3, e: curves.settle }, { t: a + 0.6, v: 0.13, e: 'linear' }, { t: a + 1.5, v: 0.11, e: curves.swing }, { t: a + 2.5, v: 0.02, e: 'linear' }, { t: out, v: 0.05, e: [0.7, 0, 0.3, 1] }, { t: out + 1.35, v: 0.3 }] },
-      dolly: { label: '鏡頭遠近', keys: [{ t: 0, v: 1.2, e: curves.settle }, { t: a + 0.7, v: 1.02, e: 'linear' }, { t: a + 1.5, v: 0.98, e: curves.swing }, { t: a + 2.6, v: 1, e: 'linear' }, { t: out, v: 0.95, e: [0.7, 0, 0.3, 1] }, { t: out + 1.35, v: 1.2 }] },
-      twist: { label: '轉身', unit: '°', each: turn, keys: [{ t: a + 2.85, v: 0, e: [0.4, 0, 0.6, 1] }, { t: a + 3.1, v: 8, e: [0.55, 0, 0.25, 1] }, { t: a + 3.55, v: -97, e: curves.swing }, { t: a + 3.8, v: -90 }] },
-      leave: { label: '升空', unit: '層', each: 0.1, keys: [{ t: out + 0.05, v: 0, e: [0.4, 0, 0.6, 1] }, { t: out + 0.25, v: -0.02, e: curves.gather }, { t: out + 0.8, v: 1 }] },
+      edge: { label: '邊光', each: Math.min(0.13, 0.5 / n), keys: [{ t: 0.08, v: 0, e: curves.snap }, { t: 0.4, v: 1, e: 'linear' }, { t: out + 0.75 - span * 0.6, v: 1, e: curves.gather }, { t: out + 1.35 - span * 0.6, v: 0 }] },
+      key: { label: '主光掃過', keys: [{ t: 0.55, v: 0, e: [0.5, 0, 0.3, 1] }, { t: 1.05, v: 0.42, e: [0.5, 0, 0.1, 1] }, { t: read, v: 1, e: 'linear' }, { t: out, v: 1, e: [0.6, 0, 0.5, 1] }, { t: out + 0.75, v: 2 }] },
+      lamp: { label: '主光繞行', unit: '°', keys: [{ t: read, v: 0, e: 'linear' }, { t: go, v: 4, e: curves.swing }, { t: mid + span * 0.7, v: 48, e: 'linear' }, { t: lock, v: 40, e: curves.swing }, { t: done, v: -12, e: 'linear' }, { t: out, v: -16 }] },
+      turn: { label: '轉身', unit: '°', each, keys: [{ t: 0.1, v: -34, e: [0.3, 0.1, 0.12, 1] }, { t: read - span, v: 0, e: 'linear' }, { t: go, v: 0, e: [0.6, 0, 0.2, 1] }, { t: mid, v: -40, e: 'linear' }, { t: lock, v: -47, e: [0.7, 0, 0.2, 1] }, { t: lock + 0.5, v: -93.5, e: curves.swing }, { t: lock + 0.78, v: -90, e: 'linear' }, { t: out + 0.1, v: -90, e: [0.7, 0, 0.2, 1] }, { t: out + 0.75, v: -34 }] },
+      orbit: { label: '鏡頭繞行', unit: '°', keys: [{ t: 0, v: 24, e: [0.2, 0.3, 0.3, 1] }, { t: read, v: 15, e: 'linear' }, { t: go, v: 12.5, e: [0.6, 0, 0.3, 1] }, { t: mid + span, v: 17, e: 'linear' }, { t: lock, v: 15, e: [0.7, 0, 0.15, 1] }, { t: done, v: -10, e: 'linear' }, { t: out, v: -13, e: [0.7, 0, 0.3, 1] }, { t: out + 1.4, v: 24 }] },
+      rise: { label: '鏡頭高度', keys: [{ t: 0, v: 0.16, e: curves.settle }, { t: read, v: 0.3, e: 'linear' }, { t: go, v: 0.32, e: curves.swing }, { t: mid + span, v: 0.16, e: 'linear' }, { t: lock, v: 0.13, e: curves.swing }, { t: done, v: 0.24, e: 'linear' }, { t: out + 1.4, v: 0.2 }] },
+      dolly: { label: '鏡頭遠近', unit: '×', keys: [{ t: 0, v: 0.9, e: curves.settle }, { t: read, v: 1.02, e: 'linear' }, { t: go, v: 1, e: curves.swing }, { t: mid + span, v: 0.74, e: 'linear' }, { t: lock, v: 0.71, e: curves.swing }, { t: done, v: 1.02, e: 'linear' }, { t: out, v: 0.97, e: [0.7, 0, 0.3, 1] }, { t: out + 1.4, v: 0.9 }] },
+      frame: { label: '取景換詞', keys: [{ t: 0, v: 0.5, e: curves.settle }, { t: read, v: 0, e: 'linear' }, { t: go, v: 0, e: curves.swing }, { t: mid + span * 0.6, v: 0.5, e: 'linear' }, { t: lock, v: 0.5, e: curves.swing }, { t: done, v: 1, e: 'linear' }, { t: out, v: 1, e: curves.swing }, { t: out + 1.4, v: 0.5 }] },
     },
-    marks: [{ t: land, label: '落地' }, { t: a + 0.55, label: '兩面影子' }, { t: a + 2.5, label: '正面' }, { t: b, label: '側面' }],
+    marks: [{ t: read, label: '第一個詞' }, { t: go, label: '開始轉' }, { t: lock, label: '鎖定' }, { t: done, label: '第二個詞' }],
     hold: out,
-    end: out + 1.35,
+    end: out + 1.4,
   };
 }
 
-/** Two versions of one shader: the pixels around the towers never pay for marching through them. */
-const ambiformFrag = (carved) => `#version 300 es
+/**
+ * Three versions of one shader, drawn in this order. 'mirror' is what the floor sees, small and with cheaper light.
+ * 'stage' is floor and backdrop with that reflection; it is soft, so half the size is enough while playing.
+ * 'metal' marches through the blocks and looks everything else up in 'stage'.
+ */
+const ambiformFrag = (kind) => `#version 300 es
 precision highp float;
-#define CARVED ${+carved}
+#define MARCH ${+(kind !== 'stage')}
+#define MIRROR ${+(kind === 'mirror')}
 #define MAX ${MAX}
 in vec2 uv;
 out vec4 o;
-uniform sampler2D glyphs;   // distances in block units. r, g: what is carved; b, a: the two glyphs as drawn
-uniform sampler2D plaster;  // r: broad unevenness, g: fine tooth, b, a: slope of the surface
+uniform sampler2D glyphs;  // distances in block heights. r, g: what is carved; b, a: the two glyphs as drawn
+uniform sampler2D blast;   // r: broad unevenness, g: fine grain, b, a: slope of the grain
+uniform sampler2D behind;  // the picture drawn before this one
 uniform vec2 res, jitter;
 uniform int count, moments;
-uniform bool moving;        // at least one block is on its way
-uniform bool quick;         // playing: shadows blur by formula, only the blocks themselves are sampled over time
-uniform float room, soft, grain, wall, foot, spread, towers, day;
+uniform bool moving;       // at least one block is on its way
+uniform bool quick;        // playing
+uniform float stage, finish, gloss, white;
 uniform vec4 from[MAX], to[MAX]; // each block as the shutter opens and closes: x, y, z, turn
 uniform vec4 turns[MAX];         // cosine and sine of both turns
-uniform vec2 fill[MAX];          // how far the front and side faces have filled in
-uniform vec3 eye, look, night;   // night: how high darkness stands for either sun, and how soft its edge is
+uniform vec4 body[MAX];          // half width, half depth, how far the front and side faces have filled in
+uniform float rim[MAX];          // edge light, block by block
+uniform vec3 eye, look;
 uniform float fov, phase;
-uniform vec3 paint, stone, dirA, dirB, sunA, sunB, sky;
+uniform vec3 metal, cut, ground;
+uniform vec4 door;               // the key light's barn doors: axis x, axis y, open up to, closed up to
+uniform vec2 middle;             // centre of the word
+uniform float reach;             // half length of the word
+uniform vec3 keyC, keyU, keyV, keyW, edgeC, edgeU, edgeV, edgeW, wingC, wingU, wingV, wingW;
+uniform vec2 keyH, edgeH, wingH;
+uniform float house, lamp;        // the glow of the room, and whether the key light is on at all
 ${glslKit}
-const float HALF = 0.497;
-const float PLATE = 0.1;  // thickness of a filled-in face
-const float BLOCK = 0.62; // half width of a plinth
-const float FAR = 60.0;
+const vec2 CELL = vec2(${WIDE.toFixed(4)}, ${TALL.toFixed(4)});
+const float PLATE = 0.09;  // thickness of a filled-in face
+const float FAR = 90.0;
+const float WALL = 7.0;    // how far behind the word the backdrop stands
 
-vec4 pose[MAX]; // x, y, z of the centre, then
+vec2 hold;      // how far the faces of the block in hand hold back
+vec4 pose[MAX]; // x, y, z of the centre
 vec2 spin[MAX]; // cosine and sine of the turn
-float blur[MAX]; // how much of its movement a shadow shows as softness instead
 
 void poseAt(float m) {
   for (int k = 0; k < count; k++) {
     pose[k] = mix(from[k], to[k], m);
     vec2 s = mix(turns[k].xy, turns[k].zw, m);
     spin[k] = s * inversesqrt(dot(s, s));
-    blur[k] = quick ? 0.4 * abs(to[k].y - from[k].y) + 0.2 * abs(to[k].w - from[k].w) : 0.0;
   }
 }
 vec2 turn(vec2 v, vec2 s) { return vec2(s.x * v.x - s.y * v.y, s.y * v.x + s.x * v.y); }
 vec2 back(vec2 v, vec2 s) { return vec2(s.x * v.x + s.y * v.y, s.x * v.y - s.y * v.x); }
 
-/* Maximum with a small worn edge that catches the light. */
-float worn(float a, float b) {
-  float e = max(0.016 - abs(a - b), 0.0) / 0.016;
-  return max(a, b) + e * e * 0.004;
-}
 /*
  One block in its own space: the front glyph pushed along z, the side glyph along x, intersected.
  A glyph's distance only shrinks as fast as a ray moves across that glyph's plane, so a ray that runs
@@ -1713,22 +1728,67 @@ float worn(float a, float b) {
  pace: one over the ray's speed across the front glyph, across the side glyph, along x, along z.
 */
 float leap;
+vec4 A, B; // the two glyphs' distances at the last point asked about
+vec2 cell(int k, vec2 p) { return vec2(0.5 + p.x / CELL.x, (float(k) + 0.5 - p.y / CELL.y) / float(count)); }
+vec2 carve() { return vec2(max(A.r, A.b - 4.0 * hold.x), max(B.g, B.a - 4.0 * hold.y)); }
 float field(int k, vec3 p, vec4 pace) {
-  vec3 q = clamp(p, -HALF, HALF);
-  float row = (float(k) + 0.5 - q.y) / float(count);
-  vec4 A = textureLod(glyphs, vec2(q.x + 0.5, row), 0.0);
-  vec4 B = textureLod(glyphs, vec2(0.5 - q.z, row), 0.0);
-  // Where a glyph has a gap, a spine holds up the other one. It draws back when that glyph faces the camera.
-  float d = worn(max(A.r, A.b - 4.0 * fill[k].x), max(B.g, B.a - 4.0 * fill[k].y));
+  vec4 b = body[k];
+  vec3 h = vec3(b.x, 0.5, b.y);
+  vec3 q = clamp(p, -h, h);
+  hold = b.zw;
+  A = textureLod(glyphs, cell(k, q.xy), 0.0);
+  B = textureLod(glyphs, cell(k, vec2(-q.z, q.y)), 0.0);
+  // The solid stays a hair behind the plates.
+  vec2 c = carve(), cap = p.zx - b.yx;
+  float d = max(max(c.x, c.y), max(cap.x, cap.y) + 0.003);
   leap = max(A.r * pace.x, B.g * pace.y);
   // A word that faces the camera fills in flush with the front plane, so its strokes read without steps.
-  vec2 face = vec2(A.b, B.a) + fill[k], deep = 0.5 - PLATE - p.zx;
-  d = min(d, min(max(face.x, deep.x), max(face.y, deep.y)));
+  vec2 face = vec2(A.b, B.a) + hold, deep = -PLATE - cap;
+  d = min(d, min(max(face.x, max(deep.x, cap.x)), max(face.y, max(deep.y, cap.y))));
   leap = min(leap, min(max(face.x * pace.x, deep.x * pace.w), max(face.y * pace.y, deep.y * pace.z)));
-  vec3 a = abs(p) - HALF;
-  return worn(d, max(a.x, max(a.y, a.z)));
+  vec3 a = abs(p) - h - 0.001;
+  return max(d, max(a.x, max(a.y, a.z)));
 }
 float field(int k, vec3 p) { return field(k, p, vec4(1)); }
+/* Slope of one glyph's outline: wide enough a step to ride over the pixels it was drawn with. */
+vec2 slope(int k, vec2 p, vec4 which) {
+  vec2 e = vec2(0.013, 0.0), h = vec2(which.r + which.b > 0.5 ? body[k].x : body[k].y, 0.5);
+  float x = dot(textureLod(glyphs, cell(k, clamp(p + e.xy, -h, h)), 0.0) - textureLod(glyphs, cell(k, clamp(p - e.xy, -h, h)), 0.0), which);
+  float y = dot(textureLod(glyphs, cell(k, clamp(p + e.yx, -h, h)), 0.0) - textureLod(glyphs, cell(k, clamp(p - e.yx, -h, h)), 0.0), which);
+  // At the very edge of the block the outline runs straight along it.
+  if (h.x - abs(p.x) < 0.004) x = sign(p.x), y = 0.0;
+  if (h.y - abs(p.y) < 0.004) x = 0.0, y = sign(p.y);
+  return normalize(vec2(x, y) + vec2(1e-6, 0.0));
+}
+/*
+ Which tool made the surface at q? Everything the first word cut is dyed, everything the second cut stays bare.
+ Normals come from that tool alone, so edges are knife sharp but for a hairline where both tools meet.
+*/
+vec3 surface(int k, vec3 q, out float dye) {
+  field(k, q);
+  vec4 b = body[k];
+  vec2 c = carve(), cap = q.zx - b.yx, face = vec2(A.b, B.a) + hold;
+  float solid = max(max(c.x, c.y), max(cap.x, cap.y) + 0.003);
+  float pa = max(face.x, max(-PLATE - cap.x, cap.x)), pb = max(face.y, max(-PLATE - cap.y, cap.y));
+  // kind: the plate that faces front, the plate that faces sideways, or the carved solid.
+  int kind = pa < solid && pa <= pb ? 0 : pb < solid ? 1 : 2;
+  float gap = kind == 0 ? face.x - cap.x : kind == 1 ? cap.y - face.y : c.x - c.y;
+  // A plate that floats a hair above metal which is there anyway, or is still growing: no step to see.
+  if (kind < 2 && (solid < 0.006 || (kind == 0 ? hold.x : hold.y) > 0.004)) gap = kind == 0 ? -1.0 : 1.0;
+  dye = step(0.0, gap);
+  vec3 n = vec3(1.0, 0.0, 0.0), m = vec3(0.0, 0.0, 1.0);
+  if (kind != 1 && gap > -0.0035) n = vec3(slope(k, q.xy, kind == 0 ? vec4(0.0, 0.0, 1.0, 0.0) : vec4(1.0, 0.0, 0.0, 0.0)), 0.0);
+  if (kind != 0 && gap < 0.0035) {
+    vec2 g = slope(k, vec2(-q.z, q.y), kind == 1 ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 0.0));
+    m = vec3(0.0, g.y, -g.x);
+  }
+  // The hairline would sparkle in a turning block, so it only shows on one at rest.
+  float edge = 0.5 * (1.0 - smoothstep(0.0, 0.0035, abs(gap))) * (1.0 - smoothstep(0.002, 0.012, abs(to[k].w - from[k].w)));
+#if MIRROR
+  edge = 0.0;
+#endif
+  return normalize(gap > 0.0 ? mix(n, m, edge) : mix(m, n, edge));
+}
 vec4 paceOf(vec3 d) { return 0.96 / max(vec4(length(d.xy), length(d.zy), abs(d.x), abs(d.z)), 0.02); }
 /* Where a ray is inside a box around the origin. Empty when x > y. */
 vec2 inside(vec3 ro, vec3 rd, vec3 h) {
@@ -1736,201 +1796,232 @@ vec2 inside(vec3 ro, vec3 rd, vec3 h) {
   vec3 lo = min(a, b), hi = max(a, b);
   return vec2(max(max(lo.x, lo.y), lo.z), min(hi.x, min(hi.y, hi.z)));
 }
-/* Light left at a point of block k, looking towards a sun through the rest of that block. */
-float selfShade(int k, vec3 q, vec3 l) {
-  float t = 0.02, lit = 1.0, end = inside(q, l, vec3(HALF)).y;
-  float hard = mix(90.0, 12.0, soft);
+/* How much of a broad light around direction l is left at a point of block k, behind the rest of that block. */
+float selfShade(int k, vec3 q, vec3 l, float hard) {
+  float t = 0.02, lit = 1.0, end = inside(q, l, vec3(body[k].x, 0.5, body[k].y)).y;
   vec4 pace = paceOf(l);
-  for (int i = 0; i < 14; i++) {
-    if (t > end) break;
+  for (int i = 0; i < 12; i++) {
+    if (t > end || (quick && i > 5)) break;
     float d = field(k, q + l * t, pace);
-    lit = min(lit, 0.5 + 0.5 * hard * d / max(t, 0.25));
+    lit = min(lit, 0.5 + 0.5 * hard * d / max(t, 0.12));
     if (lit <= 0.0) return 0.0;
-    t += max(leap, 0.028);
+    t += max(leap, 0.03);
   }
   return lit * lit * (3.0 - 2.0 * lit);
 }
-/*
- Shadow on the room. The sun shines through each block squarely and only then slants down to the wall,
- so the shadow is the exact silhouette: a real low sun would smear the strokes over the block's depth.
-*/
-float shadow(vec3 p, vec3 l, bool front) {
-  float lit = 1.0;
-  int all = int(towers);
-  for (int j = 0; j < all; j++) {
-    vec3 c = pose[j].xyz;
-    float s = front ? (c.z - p.z) / l.z : (c.x - p.x) / l.x;
-    vec3 h = p + l * s;
-    // Sideways, every tower's shadow drifts equally far by the time it meets the wall, so two columns keep their distance.
-    float u = front ? p.x + l.x * s * wall / (wall + c.z) - c.x : p.z + l.z * s * wall / (wall + c.x) - c.z;
-    float w = (0.003 + 0.045 * soft) * clamp(s / wall, 0.12, 1.3);
-    // The plinth. Beyond its width there is nothing of this tower to look for.
-    if (s > BLOCK) lit *= smoothstep(-w, w, max(abs(u) - BLOCK, h.y - foot));
-    for (int k = s > 0.0 && abs(u) < 0.8 ? j : count; k < count; k += all) {
-      float y = h.y - pose[k].y, v = w + blur[k];
-      if (abs(y) > 0.5 + v) continue;
-      vec2 ro = turn(front ? vec2(u, 0) : vec2(0, u), spin[k]);
-      vec2 rd = turn(front ? vec2(0, 1) : vec2(1, 0), spin[k]);
-      float row = (float(k) + 0.5 - clamp(y, -HALF, HALF)) / float(count);
-      // Square to the light, a block shows its word as drawn. Otherwise walk through it.
-      bool square = max(abs(rd.x), abs(rd.y)) > 0.9999;
-      vec2 i = 1.0 / (rd + vec2(equal(rd, vec2(0))) * 1e-6), a = (-HALF - ro) * i, b = (HALF - ro) * i, lo = min(a, b), hi = max(a, b);
-      float t = square ? 0.0 : max(lo.x, lo.y), end = square ? 0.0 : min(hi.x, hi.y), d = 1.0;
-      for (int m = 0; m < 20 && t <= end && d > -v; m++) {
-        vec2 q = ro + rd * t;
-        vec4 A = textureLod(glyphs, vec2(q.x + 0.5, row), 0.0), B = textureLod(glyphs, vec2(0.5 - q.y, row), 0.0);
-        if (square) { d = max(abs(u) - 0.5, abs(rd.y) > 0.5 ? A.b : B.a); break; }
-        float e = max(A.r, B.g);
-        d = min(d, e);
-        t += max(abs(e), 0.02);
-      }
-      lit *= smoothstep(-v, v, max(d, abs(y) - 0.5));
-    }
-  }
-  return lit;
-}
-/* Day comes down the walls and night climbs them. The last light is the reddest. */
-vec3 sunlight(vec3 c, float y, float line) {
-  float s = smoothstep(line, line + night.z, y);
-  return c * s * mix(vec3(1.15, 0.5, 0.28), vec3(1), s);
+/* Soft shadow of a plain box, after Inigo Quilez. */
+float boxShade(vec3 ro, vec3 rd, vec3 h, float hard) {
+  vec3 m = 1.0 / rd, n = m * ro, k = abs(m) * h, a = -n - k, b = -n + k;
+  float near = max(max(a.x, a.y), a.z), end = min(min(b.x, b.y), b.z);
+  if (end < 0.0) return 1.0;
+  float t = max(near, 0.0);
+  vec3 q = abs(ro + rd * 0.5 * (max(near, 0.0) + end)) - h;
+  float d = near < end ? -0.5 * (end - near) : min(length(max(q, 0.0)), 1.0);
+  return smoothstep(-0.35, 1.0, hard * d / max(end, 0.3));
 }
 
-vec4 render(vec3 rd) {
-  float far = FAR;
-  vec3 n = vec3(0);
-  bool onFoot = false;
-  if (room > 0.5) {
-    vec3 t = vec3(-wall - eye.x, -eye.y, -wall - eye.z) / rd;
-    if (rd.y < 0.0 && t.y < far) { far = t.y; n = vec3(0, 1, 0); }
-    if (rd.x < 0.0 && t.x < far) { far = t.x; n = vec3(1, 0, 0); }
-    if (rd.z < 0.0 && t.z < far) { far = t.z; n = vec3(0, 0, 1); }
-    vec3 h = vec3(BLOCK, foot * 0.5, BLOCK);
-    for (float k = 0.0; k < towers; k++) {
-      vec3 ro = eye - vec3(spread * (1.0 - 2.0 * k), foot * 0.5, spread * (2.0 * k - 1.0));
-      vec2 s = inside(ro, rd, h);
-      if (s.x < s.y && s.x > 0.0 && s.x < far) {
-        far = s.x;
-        onFoot = true;
-        vec3 q = (ro + rd * far) / h, a = abs(q);
-        n = a.x > a.y && a.x > a.z ? vec3(sign(q.x), 0.0, 0.0) : a.y > a.z ? vec3(0.0, sign(q.y), 0.0) : vec3(0.0, 0.0, sign(q.z));
-      }
-    }
+/* A blurred step, with the long tail of a rough reflection. */
+float ramp(float x) { return x * inversesqrt(1.0 + x * x); }
+/* What a reflection as wide as w sees of a rectangular light, from point p along d. */
+float panel(vec3 p, vec3 d, vec3 c, vec3 u, vec3 v, vec3 n, vec2 h, float w) {
+  float open = -dot(d, n);
+  if (open < 0.01) return 0.0;
+  float t = dot(p - c, n) / open;
+  vec3 q = p + d * t - c;
+  float s = max(w * t, 0.001), x = dot(q, u), y = dot(q, v);
+  return 0.25 * (ramp((x + h.x) / s) - ramp((x - h.x) / s)) * (ramp((y + h.y) / s) - ramp((y - h.y) / s)) * smoothstep(0.01, 0.3, open);
+}
+/* The barn doors draw a soft line across the word, first opening, then closing. */
+float doors(vec3 p) {
+  float x = dot(p.xy - middle, door.xy) / reach;
+  return smoothstep(-0.13, 0.13, door.z - x) * smoothstep(-0.13, 0.13, x - door.w);
+}
+/* Backdrop: a sweep of paper that takes a little light just above the floor. */
+vec3 backdrop(vec3 p) {
+  float glow = exp(-p.y * 0.55) * exp(-pow((p.x + keyC.x * 0.7) / (reach + 1.6), 2.0));
+  return ground * mix(0.25 + 3.2 * glow, 0.8 + 0.25 * glow, white) * house;
+}
+/* What the metal sees where there is no lamp. */
+vec3 around(vec3 d) {
+  float up = smoothstep(-0.25, 0.35, d.y);
+  vec3 wall = ground * mix(2.2, 0.75, white);
+  return mix(ground * mix(0.8, 0.55, white), wall, up) * house;
+}
+
+/* Light on a block. n and q in the block's space, pos and rd in the world's. */
+vec3 metalLight(int k, vec3 q, vec3 n, vec3 pos, vec3 rd, float far, float dye) {
+  vec3 m = abs(n);
+  vec2 skin = (m.x > m.y && m.x > m.z ? q.zy : m.y > m.z ? q.xz : q.xy) + float(k) * 0.37;
+  float lod = clamp(log2(far * 1300.0 / (fov * res.y)), 0.0, 7.0);
+  vec4 tooth = textureLod(blast, skin * 3.6, lod);
+  float broad = textureLod(blast, skin * 0.4, 0.0).r;
+  vec3 side = normalize(m.y > 0.9 ? vec3(1.0, 0.0, 0.0) - n * n.x : cross(n, vec3(0.0, 1.0, 0.0)));
+  vec2 slope = (tooth.ba - 0.5) * (0.02 + 0.15 * finish);
+  vec3 N = normalize(n + side * slope.x + cross(n, side) * slope.y);
+  N.xz = back(N.xz, spin[k]);
+  vec3 R = reflect(rd, N);
+  vec3 r = R, l = normalize(keyC - pos);
+  r.xz = turn(r.xz, spin[k]);
+  l.xz = turn(l.xz, spin[k]);
+
+  // Open air in front of the surface, in this block and towards its neighbours.
+  vec3 a = q + n * 0.13;
+  vec3 h = vec3(body[k].x, 0.5, body[k].y);
+  float ao = clamp(max(field(k, a), length(max(abs(a) - h, 0.0))) / 0.13, 0.0, 1.0) * 0.8 + 0.2;
+  vec3 w = pos + R * 0.22;
+  float next = 1.0;
+  for (int j = 0; j < count; j++) {
+    if (j == k || abs(pose[j].x - pose[k].x) + abs(pose[j].y - pose[k].y) > 1.6) continue;
+    vec3 e = w - pose[j].xyz;
+    e.xz = turn(e.xz, spin[j]);
+    vec3 b = abs(e) - vec3(body[j].x, 0.5, body[j].y);
+    next *= smoothstep(-0.2, 0.22, length(max(b, 0.0)) + min(max(b.x, max(b.y, b.z)), 0.0));
   }
-  int hit = -1;
-  float eps = 0.3 / (fov * res.y); // a small part of a pixel at that distance
-  vec3 q = vec3(0);
-#if CARVED
+  ao *= 0.3 + 0.7 * next;
+
+  float nv = clamp(-dot(rd, N), 0.0, 1.0), graze = pow(1.0 - nv, 5.0);
+  float rough = (0.03 + 0.12 * finish + 0.35 * finish * finish) * (1.0 + (broad - 0.5) * 0.3) * mix(1.0, 0.45, graze);
+  vec3 s = q + n * 0.006;
+  float open = doors(pos);
+  float seenL = open > 0.0 && dot(n, l) > 0.0 ? selfShade(k, s, l, 5.0) : 0.0;
+#if MIRROR
+  float seenR = seenL;
+#else
+  float seenR = quick ? mix(ao, 1.0, 0.3) : selfShade(k, s, r, 9.0);
+#endif
+  vec3 D = normalize(mix(R, N, 0.45));
+  float key = panel(pos, R, keyC, keyU, keyV, keyW, keyH, rough) * 0.8 * seenR + panel(pos, D, keyC, keyU, keyV, keyW, keyH, 0.32 + rough) * 0.42 * seenL;
+  key *= open * (0.35 + 0.65 * next);
+  float edge = panel(pos, R, edgeC, edgeU, edgeV, edgeW, edgeH, rough) * 1.5;
+  edge += panel(pos, R, wingC, wingU, wingV, wingW, wingH, rough) * 1.1 + panel(pos, D, wingC, wingU, wingV, wingW, wingH, 0.5) * 0.22;
+  edge *= rim[k] * seenR * next;
+  // Bare metal colours its reflection; dye sits under a clear skin that reflects white.
+  vec3 own = mix(metal, cut, dye);
+  float hue = 1.0 - min(min(own.r, own.g), own.b) / max(max(max(own.r, own.g), own.b), 0.001);
+  vec3 F = own + (1.0 - own) * graze * mix(0.8, 0.05, hue) + 0.006 * hue;
+  F *= 1.0 + (tooth.g - 0.5) * (0.15 + 0.6 * finish);
+  vec3 env = around(R) * ao;
+  // Red walls next to bare ones hand their colour over.
+  return F * (env + key * 1.9 + edge * 1.3);
+}
+
+/* The floor and the backdrop, without the blocks themselves. */
+vec3 studio(vec3 rd, vec2 at) {
+  float wall = (-WALL - eye.z) / min(rd.z, -1e-4);
+  float t = rd.y < 0.0 ? -eye.y / rd.y : FAR;
+  vec3 bg = backdrop(eye + rd * wall);
+  if (t >= wall) return bg;
+  vec3 p = eye + rd * t;
+  // Lamp light that reaches the floor, less what the blocks keep.
+  vec3 l = keyC - p;
+  float d2 = dot(l, l);
+  l /= sqrt(d2);
+  float lit = max(l.y, 0.0) * max(-dot(l, keyW), 0.0) * dot(keyC, keyC) / d2 * exp(-pow(p.x / (reach + 0.8), 4.0));
+  float ao = 1.0;
+  lit *= doors(vec3(p.x, middle.y, 0.0)) * lamp;
   for (int k = 0; k < count; k++) {
-    vec3 ro = eye - pose[k].xyz, d = rd;
+    if (p.z < -WALL) break; // out there the floor is already backdrop
+    vec3 e = p - pose[k].xyz, d = l;
+    vec3 h = vec3(body[k].x, 0.5, body[k].y);
+    e.xz = turn(e.xz, spin[k]);
+    d.xz = turn(d.xz, spin[k]);
+    if (lit > 0.0) lit *= boxShade(e, d, h, 1.7);
+    if (-e.y > 0.8) continue;
+    float gone = length(max(abs(e.xz) - h.xz * 0.86, 0.0));
+    ao *= 1.0 - 0.8 * exp(-gone * 13.0) - 0.18 * exp(-gone * 3.0);
+  }
+  float grain = textureLod(blast, p.xz * 0.9, clamp(log2(t * 230.0 / (fov * res.y)) + 1.0, 0.0, 7.0)).g - 0.5;
+  vec3 c = ground * ao * (mix(0.5, 0.42, white) * house + mix(4.0, 0.62, white) * lit) * (1.0 + grain * 0.5);
+  // The floor joins the backdrop in a curve, not in a line.
+  c = mix(c, bg, smoothstep(0.45, 1.0, -p.z / WALL));
+  float graze = 0.05 + 0.95 * pow(1.0 - abs(rd.y), 5.0);
+  float s = max(-p.z, 0.0) + 0.02;
+  float high = s * -rd.y / length(rd.xz); // how far up the block this point of the floor looks
+  float spread = (0.015 + 0.34 * high) * fov * 0.5 / t;
+  // A sampled blur: the further the metal is from the floor, the softer it comes back.
+  vec4 seen = vec4(0);
+  float ang = 6.2831 * fract(phase);
+  vec2 g = vec2(cos(ang), sin(ang));
+  float taps = quick ? 6.0 : 12.0;
+  for (int i = 0; i < 12 && float(i) < taps; i++) {
+    float r = sqrt((float(i) + 0.5) / taps);
+    seen += textureLod(behind, at + g * r * spread * vec2(0.6 * res.y / res.x, 1.6), 0.0);
+    g = vec2(-0.7374 * g.x - 0.6755 * g.y, 0.6755 * g.x - 0.7374 * g.y);
+  }
+  seen /= taps;
+  float power = gloss * graze * (1.0 + 0.6 * grain) * exp(-high * 4.5);
+  return c * (1.0 - seen.a * 0.5 * gloss * white) + seen.rgb * power;
+}
+
+/* A film shoulder on the brightest channel: hues stay, highlights roll off. */
+vec4 develop(vec3 c) {
+  float m = max(max(c.r, c.g), c.b), knee = 0.55;
+  return vec4(m > knee ? c * (knee + (1.0 - knee) * (1.0 - exp((knee - m) / (1.0 - knee)))) / m : c, 1.0);
+}
+
+vec4 render(vec3 rd, vec2 at) {
+  vec3 ro0 = eye;
+  float far = FAR;
+#if MIRROR
+  if (rd.y >= 0.0) return vec4(0);
+  ro0 = eye - rd * (eye.y / rd.y);
+  rd.y = -rd.y;
+#endif
+  int hit = -1;
+  vec3 q = vec3(0), n = vec3(0);
+  float dye = 0.0;
+#if MARCH
+  float eps = (quick ? 0.6 : 0.25) / (fov * res.y); // a small part of a pixel at that distance
+  for (int k = 0; k < count; k++) {
+    vec3 ro = ro0 - pose[k].xyz, d = rd;
     ro.xz = turn(ro.xz, spin[k]);
     d.xz = turn(d.xz, spin[k]);
-    vec2 s = inside(ro, d, vec3(HALF));
+    vec2 s = inside(ro, d, vec3(body[k].x, 0.5, body[k].y) + 0.001);
     float t = max(s.x, 0.0), end = min(s.y, far);
     vec4 pace = paceOf(d);
-    for (int i = 0; i < 32; i++) {
+    for (int i = 0; i < 40; i++) {
       if (t > end) break;
       float e = field(k, ro + d * t, pace);
-      if (e < eps * t) { hit = k; far = t; q = ro + d * t; break; }
-      t += max(leap, 0.0025);
+      if (e < eps * max(t, 1.0)) { hit = k; far = t; q = ro + d * t; break; }
+      t += max(leap, quick ? 0.004 : 0.002);
     }
+  }
+  if (hit >= 0) {
+    n = surface(hit, q, dye);
+    vec3 pos = ro0 + rd * far;
+    return develop(metalLight(hit, q, n, pos, rd, far, dye));
   }
 #endif
-  if (far >= FAR) return vec4(0);
-
-  vec3 pos = eye + rd * far, own = paint;
-  float ao = 1.0;
-  vec2 skin;
-  vec3 la = dirA, lb = dirB;
-  if (hit >= 0) {
-    own = stone;
-    vec2 e = vec2(0.009, -0.009);
-    n = normalize(e.xyy * field(hit, q + e.xyy) + e.yyx * field(hit, q + e.yyx) + e.yxy * field(hit, q + e.yxy) + e.xxx * field(hit, q + e.xxx));
-    // One look at how much open air there is in front of the surface.
-    vec3 a = q + n * 0.13;
-    float air = max(field(hit, a), length(max(abs(a) - HALF, 0.0)));
-    ao = clamp(air / 0.13, 0.0, 1.0) * 0.72 + 0.28;
-    la.xz = turn(la.xz, spin[hit]);
-    lb.xz = turn(lb.xz, spin[hit]);
-    vec3 m = abs(n);
-    skin = (m.x > m.y && m.x > m.z ? q.zy : m.y > m.z ? q.xz : q.xy) + float(hit) * 0.37;
-  } else {
-    skin = n.x != 0.0 ? pos.zy + 7.0 : n.y != 0.0 ? pos.xz : pos.xy + 13.0;
-    // What light is left where planes meet and around the plinths.
-    if (n.y == 0.0) ao *= 1.0 - 0.36 * exp(-pos.y * (onFoot ? 7.0 : 1.7));
-    if (!onFoot && n.x == 0.0) ao *= 1.0 - 0.34 * exp(-(pos.x + wall) * 1.5);
-    if (!onFoot && n.z == 0.0) ao *= 1.0 - 0.34 * exp(-(pos.z + wall) * 1.5);
-    if (n.y != 0.0) for (float k = 0.0; k < towers; k++) {
-      vec2 c = spread * vec2(1.0 - 2.0 * k, 2.0 * k - 1.0);
-      if (!onFoot) ao *= 1.0 - 0.55 * exp(-length(max(abs(pos.xz - c) - BLOCK, 0.0)) * 5.0);
-    }
-    // Contact shadow under the lowest block of a tower.
-    if (onFoot && n.y > 0.0) for (int k = count - int(towers); k < count; k++) {
-      vec2 p = abs(turn(pos.xz - pose[k].xz, spin[k]));
-      ao *= 1.0 - 0.5 * exp(-max(max(p.x, p.y) - 0.42, 0.0) * 8.0 - max(pose[k].y - 0.5 - foot, 0.0) * 5.0);
-    }
-  }
-
-  vec3 broad = textureLod(plaster, skin * 0.31, 0.0).rgb;
-  vec4 tooth = textureLod(plaster, skin * 1.7, clamp(log2(far * 435.0 / (fov * res.y)) , 0.0, 6.0));
-  vec3 side = normalize(abs(n.y) > 0.9 ? cross(n, vec3(0, 0, 1)) : cross(n, vec3(0, 1, 0)));
-  vec2 slope = (tooth.ba - 0.5) * grain;
-  vec3 bump = normalize(n + side * slope.x + cross(n, side) * slope.y);
-
-  // Each sun arrives as a broad beam, brightest around the towers.
-  vec3 c = pos - vec3(0, foot + 1.0, 0);
-  float a = max(dot(bump, la), 0.0) * step(0.0, dot(n, la)), b = max(dot(bump, lb), 0.0) * step(0.0, dot(n, lb));
-  a *= 1.0 - 0.6 * smoothstep(1.2, 4.6, length(c - dirA * dot(c, dirA)));
-  b *= 1.0 - 0.6 * smoothstep(1.2, 4.6, length(c - dirB * dot(c, dirB)));
-  if (hit >= 0) {
-    vec3 s = q + n * 0.006;
-    if (a > 0.0) a *= selfShade(hit, s, la);
-    if (b > 0.0) b *= selfShade(hit, s, lb);
-  } else {
-    // The side sun only grazes the back wall from behind, and the front sun the side wall.
-    for (int i = n.x == 0.0 ? 0 : 1; i < (n.z == 0.0 ? 2 : 1); i++) {
-      bool front = i == 0;
-      float x = shadow(pos, front ? dirA : dirB, front);
-      if (front) a *= x; else b *= x;
-    }
-  }
-  vec3 tint = own * (1.0 + ((broad.r - 0.5) * 0.2 + (tooth.g - 0.5) * 0.24) * grain);
-  // Light that has already bounced off painted walls comes back more saturated.
-  vec3 bounce = own * paint * (0.62 + 0.2 * n.y) * dot(sunA + sunB, vec3(0.16)) * day;
-  vec3 light = a * sunlight(sunA, pos.y, night.x) + b * sunlight(sunB, pos.y, night.y);
-  vec3 lit = tint * (light + sky * ao * (0.7 + 0.3 * n.y)) + bounce * ao;
-  // Gentle shoulder so sunlit planes keep their hue instead of clipping.
-  return vec4(lit / (1.0 + max(max(lit.r, lit.g), lit.b) * 0.2), 1.0);
+#if MIRROR
+  return vec4(0);
+#else
+#if MARCH
+  return stage > 0.5 ? textureLod(behind, at, 0.0) : vec4(0);
+#else
+  return develop(studio(rd, at));
+#endif
+#endif
 }
 
-/* Does anything that moves during this exposure touch what the pixel sees, directly or as a shadow? */
+/* Does anything that moves during this exposure touch what the pixel sees? */
 bool busy(vec3 rd) {
-#if !CARVED
-  if (quick) return false;
-#endif
-  vec3 p = vec3(0);
-  float t = FAR;
-  if (rd.y < 0.0) t = -eye.y / rd.y;
-  if (rd.x < 0.0) t = min(t, (-wall - eye.x) / rd.x);
-  if (rd.z < 0.0) t = min(t, (-wall - eye.z) / rd.z);
-  p = eye + rd * t;
+#if MARCH && !MIRROR
   for (int k = 0; moving && k < count; k++) {
     vec4 d = abs(to[k] - from[k]);
-    if (d.y < 0.002 && d.w < 0.003) continue;
+    if (d.x + d.z < (quick ? 0.005 : 0.001) && d.w < (quick ? 0.01 : 0.003)) continue; // less than a pixel or so
     vec3 c = 0.5 * (from[k] + to[k]).xyz;
-    float tall = 0.56 + 0.5 * d.y;
     vec2 e = eye.xz - c.xz;
     float near = -dot(e, rd.xz) / dot(rd.xz, rd.xz);
-    if (length(e + rd.xz * near) < 0.76 && abs(eye.y + rd.y * near - c.y) < tall + abs(rd.y)) return true;
-    if (quick || room < 0.5) continue;
-    vec3 a = p + dirA * (c.z - p.z) / dirA.z - c, b = p + dirB * (c.x - p.x) / dirB.x - c;
-    if ((abs(a.x) < 0.78 && abs(a.y) < tall) || (abs(b.z) < 0.78 && abs(b.y) < tall)) return true;
+    if (length(e + rd.xz * near) < length(body[k].xy) + d.x + 0.02 && abs(eye.y + rd.y * near - c.y) < 0.52 + abs(rd.y)) return true;
   }
+#endif
   return false;
 }
 
 void main() {
-  vec2 p = ((gl_FragCoord.xy + jitter) * 2.0 - res) / res.y;
-  vec3 f = normalize(look - eye), r = normalize(cross(f, vec3(0, 1, 0))), u = cross(r, f);
+  vec2 at = (gl_FragCoord.xy + jitter) / res;
+  vec2 p = (at * 2.0 - 1.0) * vec2(res.x / res.y, 1.0);
+  vec3 f = normalize(look - eye), r = normalize(cross(f, vec3(0.0, 1.0, 0.0))), u = cross(r, f);
   vec3 rd = normalize(f * fov + r * p.x + u * p.y);
   rd += vec3(equal(rd, vec3(0))) * 1e-6;
   // Motion blur is paid for only by the pixels that need it: they look at several moments of the open shutter.
@@ -1940,169 +2031,243 @@ void main() {
   o = vec4(0);
   for (int i = 0; i < n; i++) {
     poseAt((float(i) + start) / float(n));
-    o += render(rd);
+    vec4 c = render(rd, at);
+    o += c;
   }
   o /= float(n);
 }`;
 
-/** One glyph as a CELL-sized mask that fills its block, or nothing. */
+/** One glyph exactly one block high in the middle of its cell. A missing one becomes a blade. */
 function ambiformMask(ch, face) {
-  const S = CELL;
-  const out = new Uint8ClampedArray(S * S);
-  if (!ch) return out;
-  const px = S * 1.5;
-  const r = rasterize(ch, face, px, 0);
-  let x0 = r.width, x1 = 0, y0 = r.height, y1 = 0;
-  const img = new ImageData(r.width, r.height);
-  for (let i = 0; i < r.data.length; i++) {
-    img.data[i * 4 + 3] = r.data[i];
-    if (r.data[i] > 127) { const x = i % r.width, y = (i / r.width) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
+  const [W, H] = [CELL[0] * FINE, CELL[1] * FINE];
+  const ink = new Uint8ClampedArray(W * H);
+  const unit = H / TALL;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const done = (w) => {
+    const d = ctx.getImageData(0, 0, W, H).data;
+    for (let i = 0; i < ink.length; i++) ink[i] = d[i * 4 + 3];
+    return { ink, half: w / unit / 2 };
+  };
+  const px = unit * 1.4;
+  const r = ch ? rasterize(ch, face, px, 0) : null;
+  let x0 = Infinity, x1 = 0, y0 = Infinity, y1 = 0;
+  if (r) for (let i = 0; i < r.data.length; i++) if (r.data[i] > 127) {
+    const x = i % r.width, y = (i / r.width) | 0;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1);
   }
-  if (x1 <= x0 || y1 <= y0) return out;
+  if (!r || x1 <= x0 || y1 <= y0) {
+    const w = BLADE * unit;
+    ctx.fillRect((W - w) / 2, (H - unit) / 2, w, unit);
+    return done(w);
+  }
+  const img = new ImageData(r.width, r.height);
+  for (let i = 0; i < r.data.length; i++) img.data[i * 4 + 3] = r.data[i];
   const src = document.createElement('canvas');
   src.width = r.width;
   src.height = r.height;
   src.getContext('2d').putImageData(img, 0, 0);
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-  const room = S * 0.96;
   // Tall enough characters fill the block. A dash or a comma keeps the size it has in the line.
   const tall = y1 - y0 > px * 0.45;
-  const k = tall ? room / (y1 - y0) : room / (px * 0.92);
-  const w = Math.min(room, (x1 - x0) * k * (tall ? 1.08 : 1));
+  const k = tall ? unit / (y1 - y0) : unit / (px * 0.92);
+  const w = Math.min(unit * 1.28, (x1 - x0) * k);
   const h = (y1 - y0) * k;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(src, x0, y0, x1 - x0, y1 - y0, (S - w) / 2, (S - h) / 2, w, h);
-  const d = ctx.getImageData(0, 0, S, S).data;
-  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3];
-  return out;
+  ctx.drawImage(src, x0, y0, x1 - x0, y1 - y0, (W - w) / 2, (H - h) / 2, w, h);
+  return done(w);
 }
 
-/** Binomial blur of a square field along one direction: 1 4 6 4 1. */
-function ambiformBlur(d, S, step) {
-  const out = new Float32Array(S * S);
-  const last = S - 1;
+/** Binomial blur along one direction: 1 2 1. Takes the pixel staircase out of slanted strokes. */
+function ambiformBlur(d, W, step) {
+  const out = new Float32Array(d.length);
+  const last = step === 1 ? W - 1 : d.length / W - 1;
   for (let i = 0; i < out.length; i++) {
-    const p = step === 1 ? i % S : (i / S) | 0;
-    const q = (o) => d[i + (clamp(p + o, 0, last) - p) * step];
-    out[i] = (q(-2) + q(2) + 4 * (q(-1) + q(1)) + 6 * d[i]) / 16;
+    const p = step === 1 ? i % W : (i / W) | 0;
+    out[i] = (d[p > 0 ? i - step : i] + d[p < last ? i + step : i] + 2 * d[i]) / 4;
   }
   return out;
 }
-
-/** Stack two words into one distance field. Characters run down a tower, then on to the next one. */
-function ambiformCarve(o) {
-  const letters = (s) => graphemes(s.replace(/\s/g, '')).slice(0, MAX);
-  const a = letters(o.front);
-  const b = letters(o.side);
-  const long = Math.max(a.length, b.length, 1);
-  const towers = long > ROWS ? 2 : 1;
-  const rows = Math.ceil(long / towers);
-  // Blocks are stored row by row; the shorter word starts over until every block has a character.
-  const order = Array.from({ length: rows * towers }, (_, k) => ((k % towers) * rows + ((k / towers) | 0)));
-  const S = CELL;
-  const n = order.length;
-  const data = new Float32Array(S * S * n * 4).fill(1);
-  order.forEach((i, k) => {
-    // An odd word leaves the last place of the second tower empty.
-    const pick = (w) => (i < long && w.length ? w[i % w.length] : undefined);
-    const A = ambiformMask(pick(a), o.font);
-    const B = ambiformMask(pick(b), o.font);
-    const inked = (m) => Array.from({ length: S }, (_, y) => m.subarray(y * S, y * S + S).some((v) => v > 127));
-    const ia = inked(A);
-    const ib = inked(B);
-    // Where one glyph has a gap and the other has ink, nothing would be left standing.
-    // Give the empty one a thin spine there, unless the gap is too small to notice.
-    const mend = (mask, own, other) => {
-      const m = mask.slice();
-      for (let y = 0; y < S; y++) {
-        let end = y;
-        while (end < S && !own[end] && other[end]) end++;
-        if (end - y > S * 0.03) for (let r = Math.max(0, y - 1); r < Math.min(S, end + 1); r++) m.fill(255, r * S + ((S * 0.46) | 0), r * S + ((S * 0.54) | 0));
-        y = Math.max(y, end);
-      }
-      return m;
-    };
-    [mend(A, ia, ib), mend(B, ib, ia), A, B].forEach((m, c) => {
-      const d = distanceField({ data: m, width: S, height: S });
-      // A light blur takes the pixel staircase out of slanted strokes without moving their edges.
-      const e = ambiformBlur(ambiformBlur(d, S, 1), S, S);
-      for (let i = 0; i < S * S; i++) data[(k * S * S + i) * 4 + c] = Math.min(e[i] / S, 1);
-    });
-  });
-  // Half the width of the boldest stroke.
-  const thick = -data.reduce((m, v) => Math.min(m, v), 0);
-  // Chinese columns run from right to left, Latin ones from left to right.
-  return { data, thick, rows, towers, blocks: n, right: !a.length || isCjk(a[0]) };
+function ambiformField(ink) {
+  const [W, H] = CELL;
+  const w = W * FINE;
+  const d = distanceField({ data: ink, width: w, height: H * FINE });
+  const out = new Float32Array(W * H);
+  for (let y = 0; y < H * FINE; y++) for (let x = 0; x < w; x++) out[((y / FINE) | 0) * W + ((x / FINE) | 0)] += d[y * w + x];
+  const k = TALL / (H * FINE) / (FINE * FINE);
+  for (let i = 0; i < out.length; i++) out[i] = Math.min(out[i] * k, 1);
+  return ambiformBlur(ambiformBlur(out, W, 1), W, W);
+}
+function ambiformCut(ch, face) {
+  const { ink, half } = ambiformMask(ch, face);
+  const w = CELL[0] * FINE;
+  const rows = Array.from({ length: CELL[1] * FINE }, (_, y) => ink.subarray(y * w, y * w + w).some((v) => v > 127));
+  return { ink, half, rows, field: ambiformField(ink) };
 }
 
-/** A tile of plaster: broad unevenness, fine tooth and the slope of the tooth. */
-function ambiformPlaster(seed) {
+/** Both words as one tall distance field, one cell per block. */
+function ambiformCarve(o, known) {
+  const letters = (s) => graphemes(s.replace(/\s/g, '')).slice(0, MAX);
+  const words = [letters(o.front), letters(o.side)];
+  const n = Math.max(words[0].length, words[1].length, 1);
+  const [w, H] = [CELL[0] * FINE, CELL[1] * FINE];
+  const size = CELL[0] * CELL[1];
+  const data = new Float32Array(size * n * 4);
+  const wide = [new Float32Array(n), new Float32Array(n)];
+  let thick = 0;
+  for (let k = 0; k < n; k++) {
+    const pair = words.map((word) => {
+      const name = word[k] ?? '';
+      if (!known.has(name)) known.set(name, ambiformCut(word[k], o.font));
+      return known.get(name);
+    });
+    pair.forEach((own, c) => {
+      const other = pair[1 - c];
+      wide[c][k] = own.half;
+      for (let i = 0; i < size; i++) thick = Math.max(thick, -own.field[i]);
+      // Where one glyph has a gap and the other has ink, nothing would be left standing.
+      // Give the empty one a thin spine there, unless the gap is too small to notice.
+      let mended = null;
+      for (let y = 0; y < H; y++) {
+        let end = y;
+        while (end < H && !own.rows[end] && other.rows[end]) end++;
+        if (end - y > H * 0.03) {
+          mended ??= own.ink.slice();
+          for (let r = Math.max(0, y - 1); r < Math.min(H, end + 1); r++) mended.fill(255, r * w + ((w * 0.47) | 0), r * w + ((w * 0.53) | 0));
+        }
+        y = Math.max(y, end);
+      }
+      const carved = mended ? ambiformField(mended) : own.field;
+      for (let i = 0; i < size; i++) {
+        data[(k * size + i) * 4 + c] = carved[i];
+        data[(k * size + i) * 4 + 3 - (1 - c)] = own.field[i];
+      }
+    });
+  }
+  return { data, thick, n, wide };
+}
+
+/** A tile of blasted metal: broad unevenness, fine grain and the slope of the grain. */
+function ambiformBlast(seed) {
   const S = 256;
   const rnd = stream(seed + 11);
   const layer = (cells) => {
     const g = Float32Array.from({ length: cells * cells }, rnd);
     const f = S / cells;
     const out = new Float32Array(S * S);
-    for (let y = 0; y < S; y++) {
-      for (let x = 0; x < S; x++) {
-        const cx = (x / f) | 0, cy = (y / f) | 0;
-        const u = smooth(0, 1, x / f - cx), v = smooth(0, 1, y / f - cy);
-        const q = (i, j) => g[((cy + j) % cells) * cells + ((cx + i) % cells)];
-        out[y * S + x] = (q(0, 0) * (1 - u) + q(1, 0) * u) * (1 - v) + (q(0, 1) * (1 - u) + q(1, 1) * u) * v;
-      }
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const cx = (x / f) | 0, cy = (y / f) | 0;
+      const u = smooth(0, 1, x / f - cx), v = smooth(0, 1, y / f - cy);
+      const q = (i, j) => g[((cy + j) % cells) * cells + ((cx + i) % cells)];
+      out[y * S + x] = (q(0, 0) * (1 - u) + q(1, 0) * u) * (1 - v) + (q(0, 1) * (1 - u) + q(1, 1) * u) * v;
     }
     return out;
   };
-  const [b0, b1, f0, f1] = [6, 15, 64, 128].map(layer);
+  const [b0, b1, f0, f1] = [5, 13, 128, 256].map(layer);
+  const high = Float32Array.from(f0, (v, i) => v * 0.4 + f1[i] * 0.6);
   const data = new Uint8Array(S * S * 4);
-  for (let y = 0; y < S; y++) {
-    for (let x = 0; x < S; x++) {
-      const i = y * S + x;
-      const high = (k) => f0[k] * 0.6 + f1[k] * 0.4;
-      const dx = high(y * S + ((x + 1) % S)) - high(i);
-      const dy = high(((y + 1) % S) * S + x) - high(i);
-      data.set([(b0[i] * 0.6 + b1[i] * 0.4) * 255, high(i) * 255, clamp(0.5 + dx * 0.6) * 255, clamp(0.5 + dy * 0.6) * 255], i * 4);
-    }
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = y * S + x;
+    const dx = high[y * S + ((x + 1) % S)] - high[i];
+    const dy = high[((y + 1) % S) * S + x] - high[i];
+    data.set([(b0[i] * 0.6 + b1[i] * 0.4) * 255, high[i] * 255, clamp(0.5 + dx * 0.6) * 255, clamp(0.5 + dy * 0.6) * 255], i * 4);
   }
   return { data, width: S, height: S, channels: 4 };
 }
-
-/** When a falling block first touches down, or never if the track has been flattened. */
-const landing = (drop) => drop.keys.find((k, i) => i > 0 && k.v <= 0 && drop.keys[i - 1].v > 0)?.t ?? Infinity;
+/** A rectangular lamp at c that faces p: position, two axes, and the way it shines. */
+function ambiformLamp(c, p, roll = 0) {
+  const unit = (v) => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const w = unit([p[0] - c[0], p[1] - c[1], p[2] - c[2]]);
+  const a = unit(cross([0, 1, 0], w));
+  const b = cross(w, a);
+  const tilt = (p, q, s) => [0, 1, 2].map((i) => p[i] * Math.cos(roll) + s * q[i] * Math.sin(roll));
+  return { c, u: tilt(a, b, 1), v: tilt(b, a, -1), w };
+}
 
 function mount(host) {
   const g = new GL(host.canvas());
   const film = new Shutter(g);
-  const open = g.program(quadVert, ambiformFrag(false));
-  const carved = g.program(quadVert, ambiformFrag(true));
+  const open = g.program(quadVert, ambiformFrag('stage'));
+  const solid = g.program(quadVert, ambiformFrag('metal'));
+  const below = g.program(quadVert, ambiformFrag('mirror'));
+  const copy = g.program(quadVert, '#version 300 es\nprecision highp float; in vec2 uv; uniform sampler2D behind; uniform vec2 shift; out vec4 o; void main() { o = texture(behind, uv + shift); }');
+  const pond = g.target(4, 4, { float: true });
+  const set = g.target(4, 4, { float: true });
   const rad = Math.PI / 180;
   const quarter = Math.PI / 2;
   let glyphs = null;
-  let plaster = null;
-  let form = { rows: 1, towers: 1, blocks: 1, right: true, thick: 0 };
+  let blast = null;
+  let form = { n: 1, thick: 0, wide: [new Float32Array(1), new Float32Array(1)] };
+  let rows = [[0]];
+  const cuts = new Map();
+  let face = '';
   const from = new Float32Array(MAX * 4);
   const to = new Float32Array(MAX * 4);
   const turns = new Float32Array(MAX * 4);
-  const fill = new Float32Array(MAX * 2);
+  const body = new Float32Array(MAX * 4);
+  const rim = new Float32Array(MAX);
+  const yaws = new Float64Array(MAX);
 
-  /** The part of the picture, in pixels, that the blocks can touch while the shutter is open. */
-  const around = (eye, look, fov, blocks, w, h) => {
+  /** Split the word into the number of lines that lets the letters grow largest. */
+  const arrange = (aspect, o) => {
+    const { n, wide } = form;
+    const split = (lines) => {
+      const per = Math.ceil(n / lines);
+      return Array.from({ length: lines }, (_, r) => Array.from({ length: Math.min(per, n - r * per) }, (_, c) => r * per + c)).filter((r) => r.length);
+    };
+    const across = (r, w) => r.reduce((s, k) => s + w[k] * 2 + o.gap, -o.gap);
+    let best = split(1);
+    if (o.layout === 'column') best = split(n);
+    if (o.layout === 'auto') {
+      let size = 0;
+      for (let lines = 1; lines <= n; lines++) {
+        const r = split(lines);
+        const s = Math.min((aspect * 0.9) / Math.max(...r.map((q) => Math.max(across(q, wide[0]), across(q, wide[1])))), 0.76 / (r.length * (1 + LEAD)));
+        if (s > size * 1.08) { size = s; best = r; }
+      }
+    }
+    rows = best;
+  };
+  const LEAD = 0.045; // air between two rows
+
+  /** Set the blocks like type: every row closes up around whatever its blocks show at this moment. */
+  const place = (out, yaw, gap) => {
+    let widest = 0;
+    rows.forEach((row, r) => {
+      let x = 0;
+      for (const k of row) {
+        const [c, s] = [Math.abs(Math.cos(yaw[k])), Math.abs(Math.sin(yaw[k]))];
+        const [hx, hz] = [form.wide[0][k], form.wide[1][k]];
+        const half = hx * c + hz * s;
+        // The nearest corner always stands on the same line, so the word stays flat to the camera.
+        out.set([x + half, 0.5 + (rows.length - 1 - r) * (1 + LEAD), -(hz * c + hx * s), yaw[k]], k * 4);
+        x += half * 2 + gap;
+      }
+      x -= gap;
+      for (const k of row) out[k * 4] -= x / 2;
+      widest = Math.max(widest, x);
+    });
+    return widest;
+  };
+
+  /** The part of the picture, in pixels, that the blocks can touch while the shutter is open. flip: their reflections. */
+  const around = (eye, look, w, h, flip) => {
     const f = [0, 1, 2].map((i) => look[i] - eye[i]);
     const far = Math.hypot(f[0], f[1], f[2]);
     const flat = Math.hypot(f[0], f[2]);
     const box = [w, h, 0, 0];
-    for (let k = 0; k < blocks; k++) for (const p of [from, to]) for (let c = 0; c < 8; c++) {
+    for (let k = 0; k < form.n; k++) for (const p of [from, to]) for (let c = 0; c < 8; c++) {
       const yaw = p[k * 4 + 3];
-      const u = c & 1 ? 0.52 : -0.52;
-      const v = c & 4 ? 0.52 : -0.52;
+      const u = (c & 1 ? 1 : -1) * (form.wide[0][k] + 0.01);
+      const v = (c & 4 ? 1 : -1) * (form.wide[1][k] + 0.01);
       const x = p[k * 4] + Math.cos(yaw) * u + Math.sin(yaw) * v - eye[0];
-      const y = p[k * 4 + 1] + (c & 2 ? 0.51 : -0.51) - eye[1];
+      const y = flip * (p[k * 4 + 1] + (c & 2 ? 0.51 : -0.51)) - eye[1];
       const z = p[k * 4 + 2] - Math.sin(yaw) * u + Math.cos(yaw) * v - eye[2];
       const deep = Math.max(0.1, (x * f[0] + y * f[1] + z * f[2]) / far);
-      const px = (((z * f[0] - x * f[2]) / flat) * fov * h) / deep / 2 + w / 2;
-      const py = (((y * flat * flat - (x * f[0] + z * f[2]) * f[1]) / flat / far) * fov * h) / deep / 2 + h / 2;
+      const px = (((z * f[0] - x * f[2]) / flat) * FOV * h) / deep / 2 + w / 2;
+      const py = (((y * flat * flat - (x * f[0] + z * f[2]) * f[1]) / flat / far) * FOV * h) / deep / 2 + h / 2;
       box[0] = Math.min(box[0], px - 2);
       box[1] = Math.min(box[1], py - 2);
       box[2] = Math.max(box[2], px + 2);
@@ -2112,38 +2277,46 @@ function mount(host) {
     return [x0, y0, clamp(Math.ceil(box[2]), x0, w), clamp(Math.ceil(box[3]), y0, h)];
   };
 
-  const twist = (t, row) => at(host.score, 'twist', Math.min(t, host.score.hold), row) * rad;
+  // Heavy things do not start in step: each block is a little early or late.
+  const late = (k) => (k ? k + (hash(k, host.opts.seed) - 0.5) * 0.7 : 0);
+  const scripted = (t, k) => at(host.score, 'turn', t, late(k)) * rad;
   // Two of the four sides show their word the right way round: 0 and -90 degrees.
   const readable = (yaw) => {
     const near = (q) => Math.round((yaw - q) / (4 * quarter)) * 4 * quarter + q;
     return Math.abs(near(0) - yaw) <= Math.abs(near(-quarter) - yaw) ? near(0) : near(-quarter);
   };
-  // Dragging turns the lowest row; each row above follows the one below, a little late.
+  // Dragging turns the block under the hand; its neighbours follow like a chain, each a little late.
   // From the first touch on the visitor's hand replaces the scripted turn.
   const sim = new Sim({
     dt: 1 / 240,
-    init: () => ({ owned: false, yaw: 0, grabX: 0, grabYaw: 0, held: false, a: new Float64Array(ROWS), v: new Float64Array(ROWS) }),
+    init: () => ({ owned: false, since: 0, lead: 0, yaw: 0, grabX: 0, grabYaw: 0, held: false, a: new Float64Array(MAX), v: new Float64Array(MAX) }),
     clone: (s) => ({ ...s, a: s.a.slice(), v: s.v.slice() }),
     advance(s, t, input) {
       const q = input.at(t);
       if (!s.owned && !q.down) return;
       if (!s.owned) {
-        for (let r = 0; r < ROWS; r++) s.a[r] = twist(t, r);
-        s.yaw = s.a[0];
+        for (let k = 0; k < form.n; k++) s.a[k] = scripted(Math.min(t, host.score.hold), k);
         s.owned = true;
+        s.since = t;
       }
-      if (q.down && !s.held) { s.grabX = q.x; s.grabYaw = s.yaw; }
+      if (q.down && !s.held) {
+        const row = rows[clamp(Math.floor(q.y * rows.length), 0, rows.length - 1)];
+        s.lead = row[clamp(Math.floor(((q.x - 0.5) / 0.9 + 0.5) * row.length), 0, row.length - 1)];
+        s.grabX = q.x;
+        s.grabYaw = s.a[s.lead];
+      }
       if (q.down) s.yaw = s.grabYaw + (q.x - s.grabX) * Math.PI * 1.6;
-      else if (s.held) s.yaw = readable(s.yaw + s.v[0] * 0.12);
+      else if (s.held) s.yaw = readable(s.yaw + s.v[s.lead] * 0.12);
       s.held = q.down;
-      let lead = s.yaw;
-      for (let r = 0; r < ROWS; r++) {
-        const stiff = q.down ? 420 : 150;
-        const drag = q.down ? 34 : 11;
-        s.v[r] += (stiff * (lead - s.a[r]) - drag * s.v[r]) / 240;
-        s.a[r] += s.v[r] / 240;
-        lead = s.a[r];
-      }
+      const stiff = q.down ? 420 : 170;
+      const drag = q.down ? 34 : 15;
+      const step = (k, goal) => {
+        s.v[k] += (stiff * (goal - s.a[k]) - drag * s.v[k]) / 240;
+        s.a[k] += s.v[k] / 240;
+      };
+      step(s.lead, s.yaw);
+      for (let k = s.lead + 1; k < form.n; k++) step(k, s.a[k - 1]);
+      for (let k = s.lead - 1; k >= 0; k--) step(k, s.a[k + 1]);
     },
   }, host.input);
 
@@ -2152,124 +2325,128 @@ function mount(host) {
       const o = host.opts;
       host.needFont(o.font, o.front + o.side);
       if (['*', 'font', 'front', 'side'].some((k) => changed.has(k))) {
-        const c = ambiformCarve(o);
+        if (o.font !== face || changed.has('*') || changed.has('font') || cuts.size > 60) cuts.clear();
+        face = o.font;
+        const c = ambiformCarve(o, cuts);
         form = c;
         if (glyphs) g.gl.deleteTexture(glyphs.tex);
-        glyphs = g.texture({ data: c.data, width: CELL, height: CELL * c.blocks, channels: 4 });
+        glyphs = g.texture({ data: c.data, width: CELL[0], height: CELL[1] * c.n, channels: 4 });
       }
       if (changed.has('*') || changed.has('seed')) {
-        if (plaster) g.gl.deleteTexture(plaster.tex);
-        plaster = g.texture(ambiformPlaster(o.seed), { repeat: true, mipmap: true });
-        g.gl.texParameteri(g.gl.TEXTURE_2D, g.gl.TEXTURE_MIN_FILTER, g.gl.LINEAR_MIPMAP_NEAREST);
+        if (blast) g.gl.deleteTexture(blast.tex);
+        blast = g.texture(ambiformBlast(o.seed), { repeat: true, mipmap: true });
       }
+      arrange(host.width / host.height, o);
       if (changed.has('score')) sim.forget(0);
-      return form.rows;
+      return form.n;
     },
     onInput: (t) => sim.forget(t),
     draw({ t, clock, still, quality }) {
       const { opts: o, score: s, width, height } = host;
-      const { rows, towers, blocks } = form;
+      const { n, wide } = form;
       const aspect = width / height;
       const spin = sim.at(Math.max(0, clock));
-      const touch = landing(s.tracks.drop);
-      const top = FOOT + rows * PITCH;
-      const spread = towers > 1 ? SPREAD : 0;
-      // Walls come closer on a narrow stage, so that both shadows still fit beside the tower.
-      const wall = clamp(0.62 + 0.8 * aspect, 1.15, 1.9) + spread * 1.3;
+      const tall = rows.length * (1 + LEAD) - LEAD;
+      const widest = [0, -quarter / 2, -quarter].map((q) => place(from, yaws.fill(q), o.gap));
+      const lamps = { m: linear(o.metal), c: linear(o.cut), g: linear(o.ground) };
+      const white = smooth(0.05, 0.6, lamps.g[1]);
 
-      const place = (out, m, dt) => {
-        for (let k = 0; k < blocks; k++) {
-          const col = k % towers;
-          const up = rows - 1 - ((k / towers) | 0); // 0 = lowest row
-          const late = up + col * 0.5; // the second tower answers the first
-          const high = at(s, 'drop', m, late) * (rows * PITCH + 2.4) + at(s, 'leave', m, rows - 1 - up + col * 0.5) * (rows * PITCH + 2.6);
-          // Stone never lands quite square: it rocks straight after the impact.
-          const since = m - touch - late * (s.tracks.drop.each ?? 0);
-          const askew = (hash(k, o.seed) - 0.5) * 0.3 * (since < 0 ? 1 : Math.exp(-since * 9) * Math.cos(since * 21));
-          const yaw = (spin.owned ? spin.a[up] + spin.v[up] * dt : twist(m, late)) + askew;
-          const x = spread * (col ? -1 : 1) * (form.right ? 1 : -1);
-          out.set([x, FOOT + 0.5 + up * PITCH + high, -x, yaw], k * 4);
-        }
+      const pose = (out, m, dt) => {
+        for (let k = 0; k < n; k++) yaws[k] = spin.owned ? spin.a[k] + spin.v[k] * dt : scripted(m, k);
+        place(out, yaws, o.gap);
       };
-
-      const sun = at(s, 'sun', t);
-      const night = top + 1.6 - sun * (top + 2.6);
-      const el = o.sun * (0.25 + 0.75 * sun) * rad;
-
+      // The camera looks from the side the key light is not on, or the metal would have nothing to mirror.
+      const other = o.key < 0 ? 1 : -1;
+      // Once a hand has taken over, camera and lamp leave the script and follow what the blocks show.
+      const free = spin.owned ? smooth(0, 0.8, clock - spin.since) : 0;
+      const turned = spin.a.slice(0, n).reduce((q, a) => q + Math.sin(a) ** 2, 0) / n;
+      const crew = (track, m, first, second) => mix(at(s, track, m), mix(first, second, turned), free);
+      const orbit = (m) => crew('orbit', m, 13, -11) * other * rad;
       const view = (m) => {
-        const yaw = at(s, 'orbit', m) * rad;
-        const pitch = at(s, 'rise', m);
-        const thud = Array.from({ length: rows }, (_, r) => m - touch - r * (s.tracks.drop.each ?? 0))
-          .reduce((sum, q) => sum + (q > 0 ? Math.exp(-q * 15) * Math.sin(q * 80) : 0), 0);
-        // Fit the towers, and beside a corner view both shadows too.
-        const fov = 3.4;
-        const wide = smooth(0.3, 0.62, Math.abs(yaw));
-        const tower = (0.5 + spread) * Math.cos(yaw) + (0.5 + spread) * Math.abs(Math.sin(yaw));
-        const shadow = 0.78 * (wall * Math.SQRT1_2 + (0.36 + spread + 0.5) * Math.SQRT1_2) + 0.1;
-        const tall = (top + 0.46) / 2;
-        const front = tower * 1.12 + (o.room ? 0.4 : 0); // the word and some of its shadow
-        const need = Math.max(tall, (front + (Math.max(front, shadow) - front) * wide + 0.06) / aspect);
-        const dist = ((need * fov) / o.zoom) * at(s, 'dolly', m) + 0.5 + spread;
-        const mid = top / 2 - 0.04;
-        const cp = Math.cos(pitch);
-        // Once the word has turned, only the back wall repeats it: frame the pair, let the other wall go.
-        const aside = !o.room ? 0 : smooth(15 * rad, -7 * rad, yaw) * clamp(need * aspect - tower - 0.2, 0, 0.36);
-        return {
-          fov, yaw,
-          look: [aside, mid + thud * 0.018, 0],
-          eye: [aside + Math.sin(yaw) * cp * dist, mid + Math.sin(pitch) * dist, Math.cos(yaw) * cp * dist],
-        };
+        const yaw = orbit(m);
+        const shown = 2 * crew('frame', m, 0, 1);
+        const across = shown < 1 ? mix(widest[0], widest[1], shown) : mix(widest[1], widest[2], shown - 1);
+        const need = Math.max(tall / 0.76, (across * Math.cos(yaw) + 0.12) / 0.93 / aspect) / 2;
+        const dist = ((need * FOV) / o.zoom) * crew('dolly', m, 1, 1) + 0.3;
+        const eyeY = crew('rise', m, 0.3, 0.24);
+        // The word stands a little above the middle: the floor needs room for what it gives back.
+        const mid = tall / 2 - (o.stage ? 0.07 * need : 0);
+        return { look: [0, mid, -0.3], eye: [Math.sin(yaw) * dist, mid + (eyeY - 0.5) * Math.min(1, need), Math.cos(yaw) * dist - 0.3] };
       };
+
+      // Lamps are placed in proportion to the word, as a crew would.
+      const size = Math.max(widest[0], widest[2], tall * 1.4) / 2;
+      const az = Math.atan(o.key * 0.82) - other * crew('lamp', t, 3, -14) * rad;
+      const key = ambiformLamp([Math.sin(az) * size * 2.45, tall * 0.45 + size * 0.95, Math.cos(az) * size * 2.45], [0, tall * 0.45, 0], other * 0.3);
+      // The edge light stays where the sides of the blocks mirror it to the camera.
+      const edge = ambiformLamp([Math.tan(orbit(t)) * size * 2.6, tall * 0.5 + size * 0.25, -size * 2.2], [0, tall * 0.5, 0]);
+      const wing = ambiformLamp([other * size * 2.3, tall * 0.5 + size * 0.45, size * 0.15], [other * size * 0.3, tall * 0.5, 0]);
+      const v = at(s, 'key', t);
+      const sweep = (x) => mix(-1.6, 1.6, clamp(x));
+      const upright = tall > Math.max(widest[0], widest[2]) * 1.05;
+      for (let k = 0; k < n; k++) rim[k] = at(s, 'edge', t, k);
+
       // How far a face plate holds back from its outline: not there at an angle, complete when it faces the camera.
-      const shy = (facing) => (facing < 0.84 ? 1 : form.thick * (1 - smooth(0.84, 0.97, facing)));
-      const scale = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+      // It starts as a visible line and grows quickly: anything finer would flicker.
+      const shy = (facing) => (facing < 0.8 ? 1 : form.thick * 0.88 * clamp((0.965 - facing) / 0.165) ** 1.6);
       const samples = still ? 8 : quality > 0.8 ? 2 : 1;
       const exposure = o.shutter / 360 / 24;
-      const slide = Math.min(at(s, 'slide', t), 0.74 + 0.6 * aspect) + spread * 1.2; // stay inside a narrow picture
-      // A turned tower shows the side wall the back of its front word: that shadow walks out of the picture.
-      const turned = clamp(-Math.sin(spin.owned ? spin.a[0] : twist(t, 0)));
-      const dir = (az) => [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
+      const W = g.canvas.width;
+      const H = g.canvas.height;
+      const part = still ? 2 : 3; // the floor's view is soft, so it is drawn small
+      g.resize(pond, Math.ceil(W / part), Math.ceil(H / part));
+      g.resize(set, still ? W : W >> 1, still ? H : H >> 1);
       let pass = 0;
       // Even with a closed shutter the passes average edges, hence the hair's breadth.
-      film.expose(t, samples > 1 ? Math.max(o.shutter, 1e-6) : 0, samples, (m) => {
+      film.expose(t, samples > 1 ? Math.max(o.shutter, 1e-6) : 0, samples, (m, target) => {
         pass++;
         const cam = view(m);
         const half = exposure / samples / 2;
-        place(from, m - half, m - half - t);
-        place(to, m + half, m + half - t);
+        pose(from, m - half, m - half - t);
+        pose(to, m + half, m + half - t);
         let moving = false;
-        for (let k = 0; k < blocks; k++) {
+        for (let k = 0; k < n; k++) {
           const [a, b] = [from[k * 4 + 3], to[k * 4 + 3]];
-          moving ||= Math.abs(b - a) > 0.003 || Math.abs(to[k * 4 + 1] - from[k * 4 + 1]) > 0.002;
+          moving ||= Math.abs(b - a) > 0.003 || Math.abs(to[k * 4] - from[k * 4]) > 0.001;
           turns.set([Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b)], k * 4);
-          const yaw = (a + b) / 2 - cam.yaw;
-          fill[k * 2] = shy(Math.cos(yaw));
-          fill[k * 2 + 1] = shy(-Math.sin(yaw));
+          const yaw = (a + b) / 2;
+          body.set([wide[0][k], wide[1][k], shy(Math.cos(yaw)), shy(-Math.sin(yaw))], k * 4);
         }
         const uniforms = {
-          glyphs: glyphs, plaster: plaster, res: [g.canvas.width, g.canvas.height],
+          glyphs: glyphs, blast: blast, behind: set, res: [W, H],
           jitter: samples > 1 ? [((pass * 0.754877) % 1) - 0.5, ((pass * 0.56984) % 1) - 0.5] : [0, 0],
-          phase: (pass * 0.618034 + t * 60 * 0.381966) % 1, count: blocks, moments: still || quality > 0.8 ? 2 : 1, quick: still ? 0 : 1, moving: moving ? 1 : 0,
-          room: o.room ? 1 : 0, soft: o.soft, grain: o.grain, wall, foot: FOOT, spread: spread * (form.right ? 1 : -1), towers, day: sun,
-          from, to, turns, fill, eye: cam.eye, look: cam.look, fov: cam.fov,
-          night: [night, night - 0.5, 1 + 0.2 * rows],
-          paint: linear(o.paint).slice(0, 3), stone: linear(o.stone).slice(0, 3), dirA: dir(-Math.atan(slide / wall)), dirB: dir(quarter + Math.atan((slide + 4.5 * turned) / wall)),
-          sunA: scale(linear(o.sunA), 1.4), sunB: scale(linear(o.sunB), 1.25),
-          sky: scale([1, 0.86, 0.95], 0.03 + 0.19 * sun),
+          phase: (pass * 0.618034 + (still ? 0 : t * 60 * 0.381966)) % 1, count: n, moments: still ? 2 : 1, quick: still ? 0 : 1, moving: moving ? 1 : 0,
+          stage: o.stage ? 1 : 0, finish: o.finish, gloss: o.floor, white,
+          from, to, turns, body, rim, eye: cam.eye, look: cam.look, fov: FOV,
+          metal: lamps.m.slice(0, 3), cut: lamps.c.slice(0, 3), ground: lamps.g.slice(0, 3),
+          door: [upright ? 0 : 1, upright ? -1 : 0, sweep(v), v > 1 ? sweep(v - 1) : -9], middle: [0, tall / 2], reach: upright ? tall / 2 : Math.max(widest[0], widest[2]) / 2,
+          keyC: key.c, keyU: key.u, keyV: key.v, keyW: key.w, keyH: [size * 1.42, size * 0.8],
+          wingC: wing.c, wingU: wing.u, wingV: wing.v, wingW: wing.w, wingH: [size * 0.38, size * 0.9], house: clamp(v) * (1 - clamp(v - 1)), lamp: clamp(v * 8) * clamp((2 - v) * 8),
+          edgeC: edge.c, edgeU: edge.u, edgeV: edge.v, edgeW: edge.w, edgeH: [size * 0.13, size * 0.75],
         };
-        const w = g.canvas.width;
-        const h = g.canvas.height;
-        const [x0, y0, x1, y1] = around(cam.eye, cam.look, cam.fov, blocks, w, h);
-        const paint = (x, y, wide, tall) => { if (wide > 0 && tall > 0) { g.gl.scissor(x, y, wide, tall); g.draw(); } };
+        const paint = (x, y, w, h) => { if (w > 0 && h > 0) { g.gl.scissor(x, y, w, h); g.draw(); } };
+        if (o.stage && (still || pass === 1)) {
+          g.begin(pond);
+          g.gl.enable(g.gl.SCISSOR_TEST);
+          below.use({ ...uniforms, behind: blast, res: [pond.width, pond.height], jitter: [0, 0] });
+          const [x0, y0, x1, y1] = around(cam.eye, cam.look, pond.width, pond.height, -1);
+          if (o.floor > 0) paint(x0, y0, x1 - x0, y1 - y0);
+          g.gl.disable(g.gl.SCISSOR_TEST);
+          g.begin(set, null);
+          open.use({ ...uniforms, behind: pond, res: [set.width, set.height], jitter: [0, 0] });
+          g.draw();
+          g.begin(target, null);
+        }
+        const [x0, y0, x1, y1] = around(cam.eye, cam.look, W, H, 1);
         g.gl.enable(g.gl.SCISSOR_TEST);
-        carved.use(uniforms);
+        solid.use(uniforms);
         paint(x0, y0, x1 - x0, y1 - y0);
-        if (o.room) {
-          open.use(uniforms);
-          paint(0, 0, x0, h);
-          paint(x1, 0, w - x1, h);
+        if (o.stage) {
+          copy.use({ behind: set, shift: [uniforms.jitter[0] / W, uniforms.jitter[1] / H] });
+          paint(0, 0, x0, H);
+          paint(x1, 0, W - x1, H);
           paint(x0, 0, x1 - x0, y0);
-          paint(x0, y1, x1 - x0, h - y1);
+          paint(x0, y1, x1 - x0, H - y1);
         }
         g.gl.disable(g.gl.SCISSOR_TEST);
       });
@@ -2283,7 +2460,7 @@ const ambiform = define({
   params,
   score,
   mount,
-  poster: 0.285,
+  poster: 0.95,
   ratio: 0.625,
   interactive: 'press',
   settle: 2.2,

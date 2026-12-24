@@ -11,20 +11,23 @@ const row = (weight: number, ...kids: Node[]): Group => ({ dir: 'row', weight, k
 const col = (weight: number, ...kids: Node[]): Group => ({ dir: 'col', weight, kids });
 const isLeaf = (n: Node): n is Leaf => Array.isArray(n);
 
-/** Hung by eye. The big ones carry the wall, the narrow ones keep it from becoming a grid. */
-const wide = row(1,
-  col(26, ['ambiform', 66], ['carry', 34]),
-  col(43, ['bokeh', 52], row(48, ['mochi', 56], ['slitscan', 44])),
-  col(31, ['stretch', 35], ['stitch', 35], ['redline', 30]));
+/** Hung by eye: one large picture opens, the rest change size and side so that no two rows rhyme. */
+const wide = col(1,
+  row(33, ['ambiform', 65], ['stretch', 35]),
+  row(23, ['slitscan', 42], ['carry', 58]),
+  row(28, ['mochi', 36], ['bokeh', 64]),
+  row(22, ['redline', 50], ['stitch', 50]));
 
-/** Taller than the screen on purpose: eight prints squeezed into one tablet page would all be letterboxes. */
 const tall = col(1,
-  row(54, col(42, ['ambiform', 64], ['carry', 36]), col(58, ['bokeh', 56], ['redline', 44])),
-  row(46, col(58, ['stitch', 45], ['mochi', 55]), col(42, ['stretch', 36], ['slitscan', 64])));
+  ['ambiform', 27],
+  row(25, ['stretch', 42], ['carry', 58]),
+  ['slitscan', 18],
+  row(22, ['bokeh', 62], ['mochi', 38]),
+  row(16, ['redline', 50], ['stitch', 50]));
 
 /** Height over width on a phone, where the wall is one column. */
 const phone: Record<string, number> = {
-  ambiform: 1.06, bokeh: 0.6, stitch: 0.86, stretch: 0.52, slitscan: 1.12, mochi: 0.78, carry: 0.46, redline: 0.74,
+  ambiform: 1.1, bokeh: 0.62, stitch: 0.56, stretch: 1.14, slitscan: 0.62, mochi: 0.86, carry: 0.68, redline: 0.62,
 };
 
 const prune = (n: Node, has: (id: string) => boolean): Node | null => {
@@ -65,7 +68,7 @@ export function compose(ids: string[], width: number, room: number, gap: number,
     }
     tree = col(1, ...rows);
   }
-  const least = (landscape ? 640 : 1300) + Math.ceil(rest.length / 2) * 300;
+  const least = width * (landscape ? 1.62 : 2.35) * (tree && hung.size ? 1 : 0) + Math.ceil(rest.length / 2) * 420;
   const height = Math.max(room, least);
 
   const solve = (interest: (id: string) => number = () => 0) => {

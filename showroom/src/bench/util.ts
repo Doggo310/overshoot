@@ -239,8 +239,8 @@ export const fade = (hex: string, a: number) => {
   return `rgb(${n >> 16} ${(n >> 8) & 255} ${n & 255} / ${a.toFixed(3)})`;
 };
 
-/** B612's figures all share one width, so numbers need no monospace. */
-export const UI = '"OS B612", "OS Sans TC", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
+/** The interface face; set `font-variant-numeric: tabular-nums` where figures change. */
+export const UI = '"OS Grotesk", "OS Sans TC", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
 
 /** Match a canvas to its box at device resolution; returns a context scaled to CSS pixels. */
 export function fitCanvas(canvas: HTMLCanvasElement, w: number, h: number) {

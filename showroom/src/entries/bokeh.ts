@@ -7,9 +7,9 @@ export const entry: Entry = {
   name: '散景',
   latin: 'Bokeh',
   line: '長鏡頭裡的夜城，燈一直都在，只有對焦在移動。',
-  options: { font: '700 "OS Sans TC", sans-serif' },
+  options: { text: 'OPEN\nLATE', font: '800 "OS Grotesk", sans-serif', lay: 'edge', pitch: 0.045, bulb: '#ffe9cf', tin: '#1a1a1a', street: '#ffb066', night: '#07080a' },
   presets: [
-    { name: '深夜', options: {} },
+    { name: 'OPEN LATE', options: {} },
     {
       name: 'LATE SHOW',
       options: {
@@ -25,7 +25,7 @@ export const entry: Entry = {
       },
     },
   ],
-  ground: '#120a06',
+  ground: '#07080a',
   notes: [
     '畫面是一整個場景，沒有透明底；要疊在影片上，用「濾色」混合。',
     '一到四個字最好看。燈泡排不下時會自動減少，筆畫多的字建議調大舞台。',

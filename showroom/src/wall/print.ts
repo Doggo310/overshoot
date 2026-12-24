@@ -3,7 +3,6 @@ import type { Entry } from '../entry';
 import { h, spring } from '../lib/dom';
 import { backed, Reel, reelOf } from '../lib/reel';
 import type { Work } from '../panel/link';
-import { icons } from '../panel/icons';
 import { Session } from '../session';
 import type { Rect } from './compose';
 
@@ -69,7 +68,7 @@ export class Print {
     const { id, name, line, ground } = entry;
     this.window.style.background = ground;
     this.window.append(this.art, h('a.open', { href: `#${id}`, 'aria-label': `${name}：${line}`, draggable: 'false' }));
-    this.caption = h('p.caption', { 'aria-hidden': 'true' }, h('b', null, name), h('span', null, line), icons.arrow());
+    this.caption = h('p.caption', { 'aria-hidden': 'true' }, h('b', null, entry.latin), h('b', null, name), h('span', null, line));
     this.el = h('article.print', { 'data-piece': id }, this.window, this.tick, this.caption);
     // A first guess at the loop, so the master ruler is complete before every piece has been built.
     const { def } = entry.create;
@@ -121,7 +120,7 @@ export class Print {
       this.piece = entry.create(this.art, { ...entry.options, loop: true, exit: true, ...saved.options, score: saved.edit } as never);
     } catch (e) {
       console.error(`overshoot: ${entry.id} could not start`, e);
-      this.caption.children[1].textContent = '這件作品在這個瀏覽器開不起來。';
+      this.caption.children[2].textContent = '這件作品在這個瀏覽器開不起來。';
       return;
     }
     const piece = this.piece;
