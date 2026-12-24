@@ -23,7 +23,7 @@ const category = (name: string, slug: string, ids: string[] = []): Category => (
 export const categories: Category[] = [
   category('文字動態', 'type', ['ambiform', 'bokeh', 'stitch', 'stretch', 'slitscan', 'press', 'carry', 'redline']),
   category('轉場', 'transitions', ['whip', 'burn', 'tear', 'leaf', 'yank', 'shatter', 'halftone', 'miura']),
-  category('光與材質', 'light', ['sequin', 'mirror', 'polar', 'temper', 'litho', 'vacuum', 'grain', 'caustic']),
+  category('光與材質', 'light', ['sequin', 'mirror', 'polar', 'ferro', 'litho', 'vacuum', 'grain', 'caustic']),
   category('粒子與物理', 'physics'),
   category('圖形動態', 'graphics'),
   category('UI 組件', 'ui'),

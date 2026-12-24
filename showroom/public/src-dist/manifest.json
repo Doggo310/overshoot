@@ -174,6 +174,41 @@
     "color"
    ]
   },
+  "ferro": {
+   "export": "ferro",
+   "name": "磁流體",
+   "latin": "Ferro",
+   "line": "磁鐵在白板底下走，黑色液體立起尖刺追過去，留下一個字。",
+   "webgl2": true,
+   "ts": {
+    "file": "ferro.ts",
+    "bytes": 158532,
+    "gzip": 53850,
+    "lines": 3264
+   },
+   "js": {
+    "file": "ferro.js",
+    "bytes": 137385,
+    "gzip": 47475,
+    "lines": 2861
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sim",
+    "sdf",
+    "color"
+   ]
+  },
   "grain": {
    "export": "grain",
    "name": "刷紋",
@@ -691,41 +726,6 @@
     "piece",
     "media",
     "gl",
-    "rand",
-    "sim",
-    "color"
-   ]
-  },
-  "temper": {
-   "export": "temper",
-   "name": "熾鐵",
-   "latin": "Temper",
-   "line": "整塊鍛鐵只有字是燒紅的；一道水線劈過，黑色鐵皮崩落，露出亮鋼。",
-   "webgl2": true,
-   "ts": {
-    "file": "temper.ts",
-    "bytes": 151698,
-    "gzip": 52050,
-    "lines": 3135
-   },
-   "js": {
-    "file": "temper.js",
-    "bytes": 132337,
-    "gzip": 45991,
-    "lines": 2757
-   },
-   "core": [
-    "params",
-    "input",
-    "font",
-    "gpu",
-    "glyph",
-    "understudy",
-    "ease",
-    "score",
-    "piece",
-    "gl",
-    "sdf",
     "rand",
     "sim",
     "color"

@@ -12,8 +12,8 @@ import { mirrorFieldFrag, mirrorFrag, mirrorToothFrag } from './shaders';
 const params = {
   text: text('ONLY HERE', '文字', { max: 30, multiline: true, hint: '一到三個短詞最好，會自動分行；可自己換行' }),
   font: font('900 "Helvetica Neue", "Arial Black", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'),
-  first: color('#0a0a0a', '第一色'),
-  second: color('#f0240a', '第二色'),
+  first: color('#f0240a', '第一色'),
+  second: color('#0a0a0a', '第二色'),
   split: pick('last', '第二色印在', { last: '最後一行', first: '第一行', all: '整個詞', none: '不印' }),
   paper: color('#f4f4f2', '紙色'),
   angle: num(26, '閱讀俯角', { min: 22, max: 52, step: 1, unit: '°', hint: '字在這個高度才會正；越低，紙上拖得越長' }),

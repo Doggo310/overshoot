@@ -41,11 +41,11 @@ const transitions: Hanging = { opener: 'whip', wide: col(1,
 const light: Hanging = { opener: 'sequin', wide: col(1,
   ['sequin', 24],
   row(28, ['mirror', 57], ['polar', 43]),
-  row(23, ['litho', 42], ['temper', 58]),
+  row(23, ['litho', 42], ['ferro', 58]),
   row(37, ['caustic', 39], col(61, ['vacuum', 55], ['grain', 45]))), tall: col(1,
   ['sequin', 20],
   row(23, ['mirror', 55], ['polar', 45]),
-  ['temper', 19],
+  ['ferro', 19],
   row(22, ['litho', 52], ['caustic', 48]),
   ['grain', 18],
   ['vacuum', 22]) };
@@ -55,7 +55,7 @@ const hangings = [type, transitions, light];
 const phone: Record<string, number> = {
   ambiform: 0.74, bokeh: 0.72, stitch: 0.8, stretch: 1.14, slitscan: 0.72, press: 1, carry: 0.72, redline: 0.72,
   whip: 0.72, burn: 0.8, tear: 1, yank: 0.8, leaf: 0.8, shatter: 0.9, miura: 0.8, halftone: 1.1,
-  sequin: 0.8, mirror: 0.8, polar: 1, temper: 0.8, litho: 0.8, vacuum: 0.72, grain: 0.72, caustic: 1,
+  sequin: 0.8, mirror: 0.8, polar: 1, ferro: 0.8, litho: 0.8, vacuum: 0.72, grain: 0.72, caustic: 1,
 };
 
 const prune = (n: Node, has: (id: string) => boolean): Node | null => {

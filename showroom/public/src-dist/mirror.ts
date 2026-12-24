@@ -35,8 +35,8 @@
  *   text         'ONLY HERE'           文字，最多 30 字          文字：一到三個短詞最好，會自動分行；可自己換行
  *   font         字重與字體名稱                                  字體
  *                '900 "Helvetica Neue", "Arial Black", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'
- *   first        '#0a0a0a'             顏色                      第一色
- *   second       '#f0240a'             顏色                      第二色
+ *   first        '#f0240a'             顏色                      第一色
+ *   second       '#0a0a0a'             顏色                      第二色
  *   split        'last'                last | first | all | none  第二色印在
  *   paper        '#f4f4f2'             顏色                      紙色
  *   angle        26                    22–52 °                   閱讀俯角：字在這個高度才會正；越低，紙上拖得越長
@@ -2325,8 +2325,8 @@ function linear(css: string): [number, number, number, number] {
 const params = {
   text: text('ONLY HERE', '文字', { max: 30, multiline: true, hint: '一到三個短詞最好，會自動分行；可自己換行' }),
   font: font('900 "Helvetica Neue", "Arial Black", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'),
-  first: color('#0a0a0a', '第一色'),
-  second: color('#f0240a', '第二色'),
+  first: color('#f0240a', '第一色'),
+  second: color('#0a0a0a', '第二色'),
   split: pick('last', '第二色印在', { last: '最後一行', first: '第一行', all: '整個詞', none: '不印' }),
   paper: color('#f4f4f2', '紙色'),
   angle: num(26, '閱讀俯角', { min: 22, max: 52, step: 1, unit: '°', hint: '字在這個高度才會正；越低，紙上拖得越長' }),
