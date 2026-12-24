@@ -175,7 +175,7 @@
 .media { padding-top: 12px; padding-bottom: 12px; }
 .media .drop { margin-left: auto; position: relative; padding: 0; line-height: 0; overflow: hidden; }
 .media .shot { display: block; }
-.media .shot canvas { display: block; height: 132px; width: auto; }
+.media .shot canvas { display: block; height: 105px; width: 168px; }
 .media .drop > span:last-child { position: absolute; left: 0; bottom: 0; min-height: 28px; padding: 0 10px; line-height: 28px; font-size: 13px; background: var(--ink); color: var(--ground); }
 .media .drop:is(:hover, .over) > span:last-child { background: var(--now); color: #0a0a0a; }
 

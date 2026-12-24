@@ -64,7 +64,7 @@ export class Clock {
 
   private step = (now: number) => {
     this.raf = requestAnimationFrame(this.step);
-    const dt = Math.min(0.05, (now - this.last) / 1000);
+    const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000)); // a frame's own time may lie before start() was called
     this.last = now;
     if (this.resting) return;
     if (this.held) return this.onstep('scrub');
