@@ -10,8 +10,8 @@ export const entry: Entry = {
   options: { font: '900 "OS Didone", "OS Serif TC", serif' },
   presets: [
     { name: 'LATER / NOW', options: {} },
-    { name: 'AM / PM', options: { front: 'AM', back: 'PM', font: '900 "OS Wide", "OS Sans TC", sans-serif', ground: '#f4f4f2', ink: '#0a0a0a', reverse: '#0a0a0a', inkBack: '#f4f4f2', map: 'ring', lag: 0.9, depth: 0.3, tall: 1.2, heft: 0, size: 1.1, lens: 0.7 } },
-    { name: 'TOO SOON / TOO LATE', options: { front: 'TOO\nSOON', back: 'TOO\nLATE', font: '900 "OS Grotesk", "OS Sans TC", sans-serif', ground: '#0a0a0a', ink: '#f4f4f2', reverse: '#0a0a0a', inkBack: '#f4f4f2', map: 'slant', steps: 22, lag: 1, depth: 0.5, tall: 1.5, heft: 0 } },
+    { name: 'AM / PM', options: { front: 'AM', back: 'PM', font: '900 "OS Wide", "OS Sans TC", sans-serif', ground: '#f4f4f2', ink: '#0a0a0a', reverse: '#0a0a0a', inkBack: '#f4f4f2', map: 'ring', lag: 0.9, depth: 0.3, tall: 1.6, heft: 0, lens: 0.7 } },
+    { name: 'TOO SOON / TOO LATE', options: { front: 'TOO\nSOON', back: 'TOO\nLATE', font: '900 "OS Grotesk", "OS Sans TC", sans-serif', ground: '#f4f4f2', ink: '#0a0a0a', reverse: '#f4f4f2', inkBack: '#0a0a0a', map: 'slant', steps: 22, lag: 0.8, depth: 0.5, tall: 1.5, heft: 0 } },
   ],
   ground: '#0a0a0a',
   notes: [

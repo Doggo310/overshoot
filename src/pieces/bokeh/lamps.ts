@@ -1,18 +1,28 @@
-import { distanceField, fitText, hash, rasterize, stream, trace, type Raster, type TextBlock } from '../../core';
+import { clamp, distanceField, fitText, hash, rasterize, trace, type Raster, type TextBlock } from '../../core';
 
-/** A word hung in the dark: lamps in px from the middle of the frame, y up. */
-export interface BokehCurtain {
-  /** x, y, depth inside the curtain (-1..1), power of every lamp. The bright ones come first. */
+/** A word built as a sign: open metal letters with rows of bulbs in them. In px from the middle of the frame, y up. */
+export interface BokehSign {
+  /** x, y, depth (always 0: a sign is flat), brightness of every bulb. The strong ones come first. */
   lamps: Float32Array;
-  /** How warm it burns, 0..1. */
-  warm: Float32Array;
+  /** Colour temperature 0..1 and size of every bulb. */
+  kind: Float32Array;
   count: number;
-  bright: number;
+  strong: number;
+  /** Bulb to bulb, and the radius of one. */
+  pitch: number;
+  globe: number;
+  /** Left, bottom, right, top of the letters. */
+  ink: number[];
+  /** Distance to the edge of the letters in px, negative inside, over `rect` (left, bottom, right, top). First row on top. */
+  field: Float32Array;
+  across: number;
+  down: number;
+  rect: number[];
 }
 const EM = 220; // bitmap em the letters are measured at
-const PAD = 3;
-const MOST = 3600; // lamps in one word
-const FEW = 27; // bright ones among them
+const PAD = 8;
+const MOST = 1500; // bulbs in one word
+export const BOKEH_DEEP = 0.022; // how much nearer the lens the open front of a letter is than its back
 
 /** Keeps points at least `gap` apart without comparing every pair. */
 class Spread {
@@ -37,7 +47,7 @@ class Spread {
   }
 }
 
-/** Points along the outline just inside the edge: every corner gets one, the runs between are even. */
+/** Points along the outline a little inside the edge: every corner gets one, the runs between are even. */
 function rim(field: Float32Array, r: Raster, inset: number, step: number): number[] {
   const data = new Uint8ClampedArray(field.length);
   for (let i = 0; i < data.length; i++) data[i] = 127.5 - (field[i] + inset) * 80;
@@ -69,6 +79,17 @@ function rim(field: Float32Array, r: Raster, inset: number, step: number): numbe
   return out;
 }
 
+/** An edge read from an antialiased bitmap wavers by a fraction of a pixel. A thin lit lip would show it. */
+function even(field: Float32Array, width: number): Float32Array {
+  let from = field;
+  for (const step of [1, width, 1, width]) {
+    const to = from.slice();
+    for (let i = step; i < from.length - step; i++) to[i] = (from[i - step] + 2 * from[i] + from[i + step]) / 4;
+    from = to;
+  }
+  return from;
+}
+
 const inkOf = (block: TextBlock, rasters: Raster[]) => {
   const e = block.size / EM;
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
@@ -81,110 +102,139 @@ const inkOf = (block: TextBlock, rasters: Raster[]) => {
 };
 
 /**
- * Set a word as large as its box allows, and hang it. `box` is [left, bottom, right, top] in px;
+ * Set a word as large as its box allows, and wire it. `box` is [left, bottom, right, top] in px;
+ * `disc` is how large a bulb gets out of focus: a small word gets fewer strong ones, or their discs would close up.
  * `ax`, `ay` say which way the word leans when it does not fill it (-1 left / bottom … 1 right / top).
- * `welcome` is the chance, 0..1, that a bright lamp may hang at a place.
- * With `turn`, a Latin word that would grow a good deal larger lying on its side is turned a quarter clockwise.
  */
-export function hangBokehWord(source: string, font: string, box: number[], ax: number, ay: number, turn: boolean, spacing: number, least: number, loose: number, seed: number, welcome: (x: number, y: number) => number): BokehCurtain {
-  const none: BokehCurtain = { lamps: new Float32Array(4), warm: new Float32Array(1), count: 0, bright: 0 };
+export function buildBokehSign(source: string, font: string, box: number[], ax: number, ay: number, spacing: number, least: number, wear: number, disc: number, seed: number): BokehSign {
   const text = source.trim();
-  if (!text) return none;
   const cjk = /[\u2e80-\uffff]/.test(text);
   const leading = cjk ? 1.04 : /[a-z]/.test(text) ? 0.96 : 0.8;
-  const trial = (turned: boolean, wrap: boolean) => {
-    const b = turned ? [-box[3], box[0], -box[1], box[2]] : box;
-    const width = b[2] - b[0];
-    const height = b[3] - b[1];
-    const block = fitText(text, { font, leading, align: ax < 0 ? 'left' : ax > 0 ? 'right' : 'center', tracking: -0.012 }, { width, height: height * 1.3, wrap });
+  const width = box[2] - box[0];
+  const height = box[3] - box[1];
+  const trial = (wrap: boolean) => {
+    const block = fitText(text, { font, leading, align: ax < 0 ? 'left' : ax > 0 ? 'right' : 'center', tracking: 0.03 }, { width, height: height * 1.3, wrap });
     const rasters = block.glyphs.map((q) => rasterize(q.ch, font, EM, PAD));
     const ink = inkOf(block, rasters);
     const grow = Math.min(width / Math.max(1, ink[2] - ink[0]), height / Math.max(1, ink[3] - ink[1]));
-    return { turned, b, width, height, block, rasters, ink, grow, size: block.size * grow };
+    return { block, rasters, ink, grow, size: block.size * grow };
   };
-  // One line, several, or on its side: whichever lets the letters grow larger.
-  let best = trial(false, false);
-  const wrapped = trial(false, true);
+  // One line or several: whichever lets the letters grow larger.
+  let best = trial(false);
+  const wrapped = trial(true);
   if (wrapped.size * 0.9 > best.size) best = wrapped;
-  if (turn && !cjk) {
-    const side = trial(true, false);
-    if (side.size > best.size * 1.25) best = side;
-  }
-  const { turned, b, width, height, block, rasters, ink, grow, size } = best;
-  if (!block.glyphs.length) return none;
-  const k = size / EM;
+  const { block, rasters, ink, grow, size } = best;
+  if (!text || !block.glyphs.length) return { lamps: new Float32Array(4), kind: new Float32Array(2), count: 0, strong: 0, pitch: 1, globe: 1, ink: [0, 0, 0, 0], field: new Float32Array([1]), across: 1, down: 1, rect: [0, 0, 1, 1] };
+  const k = size / EM; // px of the frame in one px of a letter's bitmap
   const wide = (ink[2] - ink[0]) * grow;
   const high = (ink[3] - ink[1]) * grow;
-  const slack = width - wide;
-  // A word that fills the width runs off both edges. One that does not keeps clear of its own.
-  const left = b[0] + slack * (ax + 1) * 0.5 - (turned ? 0 : ax * Math.min(slack * 0.5, width * 0.05));
-  const top = b[3] - (height - high) * (1 - ay) * 0.5;
+  const left = box[0] + (width - wide) * (ax + 1) * 0.5;
+  const top = box[3] - (height - high) * (1 - ay) * 0.5;
   const fields = new Map<string, Float32Array>();
-  block.glyphs.forEach((q, u) => { if (!fields.has(q.ch)) fields.set(q.ch, distanceField(rasters[u])); });
+  block.glyphs.forEach((q, u) => { if (!fields.has(q.ch)) fields.set(q.ch, even(distanceField(rasters[u]), rasters[u].width)); });
+  /** Where a letter's bitmap begins in the frame. */
+  const origin = (u: number) => [left + (block.glyphs[u].x - ink[0]) * grow - rasters[u].ox * k, top - (block.glyphs[u].y - ink[1]) * grow + rasters[u].oy * k];
 
-  // Small letters get their lamps closer together, or a stem would be a single row.
-  let pitch = Math.max(least, Math.min(spacing, spacing * (size / least) * 0.021));
+  // Small letters get their bulbs closer together, or a stem would be a single row.
+  let pitch = Math.max(least, Math.min(spacing, size * 0.075));
+  // The rows must fill a stem exactly, so the step gives way a little to the width of the strokes.
+  const stems: number[] = [];
+  fields.forEach((field, ch) => {
+    const { width: w, height: h } = rasters[block.glyphs.findIndex((q) => q.ch === ch)];
+    for (let y = 4; y < h - 4; y += 3) for (let x = 2; x < w - 2; x++) {
+      const i = y * w + x;
+      if (field[i] < -2 && field[i] <= field[i - 1] && field[i] < field[i + 1]) stems.push(-2 * field[i] * k);
+    }
+  });
+  const stem = stems.sort((a, b) => a - b)[stems.length >> 1] ?? pitch;
+  const fitted = (p: number) => clamp(stem / Math.max(1, Math.round(stem / p)), p * 0.8, p * 1.25);
+  let spots: number[] = [];
   for (;;) {
-    const spots: number[] = []; // x, y, depth, 1 on the outline
+    pitch = fitted(pitch);
+    spots = [];
     const p = pitch / k;
-    const step = p * 0.5;
-    const outlines = new Map<string, number[]>();
+    const drawn = new Map<string, number[]>();
     block.glyphs.forEach((q, u) => {
       const r = rasters[u];
       const field = fields.get(q.ch)!;
-      const next = stream(seed * 131 + u * 17 + 3);
-      const near = new Spread(p);
-      const put = (x: number, y: number, edge: number) => {
-        near.add(x, y);
-        const sx = left + (q.x - ink[0]) * grow + (x - r.ox) * k;
-        const sy = top - ((q.y - ink[1]) * grow + (y - r.oy) * k);
-        spots.push(turned ? sy : sx, turned ? -sx : sy, (next() * 2 - 1) * (edge ? 0.25 : 1), edge);
-      };
-      // The outline is ordered, so the letter keeps its drawing. Everything inside hangs as it likes.
-      let line = outlines.get(q.ch);
-      if (!line) outlines.set(q.ch, (line = rim(field, r, Math.min(p * 0.16, 2.4), step)));
-      const wobble = loose * step * 0.8;
-      for (let i = 0; i < line.length; i += 2) {
-        const x = line[i] + (next() - 0.5) * wobble;
-        const y = line[i + 1] + (next() - 0.5) * wobble;
-        if (near.free(x, y, step * 0.6)) put(x, y, 1);
+      let own = drawn.get(q.ch);
+      if (!own) {
+        drawn.set(q.ch, (own = []));
+        const taken = new Spread(p);
+        const put = (x: number, y: number, need: number) => { if (taken.free(x, y, need * p)) { taken.add(x, y); own!.push(x, y); } };
+        // Rows follow the edge of the letter, the way a sign maker drills them, until the stem is full.
+        for (let n = 0; n < 40; n++) {
+          const row = rim(field, r, p * (0.52 + n), p);
+          if (!row.length) break;
+          for (let i = 0; i < row.length; i += 2) put(row[i], row[i + 1], 0.84);
+        }
+        // Strokes too thin for a row of their own, and what the rows left open, are wired down the middle.
+        for (let y = 2; y < r.height - 2; y++) for (let x = 2; x < r.width - 2; x++) {
+          const i = y * r.width + x;
+          const d = field[i];
+          if (d > -Math.min(p * 0.3, 2)) continue;
+          if ((d <= field[i - 2] && d < field[i + 2]) || (d <= field[i - 2 * r.width] && d < field[i + 2 * r.width])) put(x, y, 0.97);
+        }
       }
-      const gap = p * (1 - 0.22 * loose);
-      const tries = Math.min(40000, Math.round(((r.width * r.height) / (gap * gap)) * 22));
-      for (let i = 0; i < tries; i++) {
-        const x = next() * r.width;
-        const y = next() * r.height;
-        // Closer together towards the edge, thinner in the middle of a stem.
-        const deep = -field[(y | 0) * r.width + (x | 0)] / gap;
-        if (deep > 0.45 && near.free(x, y, gap * (0.5 + 0.28 * Math.min(1, deep / 2.2) + 0.3 * loose * next()))) put(x, y, 0);
-      }
+      const [x0, y0] = origin(u);
+      for (let i = 0; i < own.length; i += 2) spots.push(x0 + own[i] * k, y0 - own[i + 1] * k);
     });
-    const count = spots.length / 4;
-    if (count > MOST) { pitch *= Math.max(1.05, Math.sqrt(count / MOST)); continue; }
-    if (!count) return none;
-
-    // Most lamps are small, a few are far brighter. In focus those few carry the stars; out of focus they
-    // draw the picture. They keep some distance from each other, so their discs overlap without piling up.
-    const share = Math.min(1.1, Math.sqrt((wide * high) / (least * least * 5000)));
-    const few = Math.max(1, Math.min(count * 0.3, FEW * share));
-    const order = Array.from({ length: count }, (_, i) => i).sort((a, c) => hash(a, 14, seed) - hash(c, 14, seed));
-    const room = Math.sqrt((wide * high) / few) * 0.42;
-    const apart = new Spread(room);
-    const chosen: number[] = [];
-    const rest: number[] = [];
-    for (const i of order) {
-      if (chosen.length < few && hash(i, 16, seed) < welcome(spots[i * 4], spots[i * 4 + 1]) && apart.free(spots[i * 4], spots[i * 4 + 1], room)) { apart.add(spots[i * 4], spots[i * 4 + 1]); chosen.push(i); }
-      else rest.push(i);
-    }
-    const lamps = new Float32Array(count * 4);
-    const warm = new Float32Array(count);
-    [...chosen, ...rest].forEach((i, n) => {
-      const u = hash(i, 15, seed);
-      const strong = 1 - n / Math.max(1, chosen.length);
-      const w = n < chosen.length ? share * (24 + 380 * strong ** 2.4) : spots[i * 4 + 3] ? 0.45 + 8 * u ** 6 : 0.2 + 15 * u ** 7;
-      lamps.set([spots[i * 4], spots[i * 4 + 1], spots[i * 4 + 2], w], n * 4);
-      warm[n] = hash(i, 17, seed);
-    });
-    return { lamps, warm, count, bright: chosen.length };
+    if (spots.length / 2 <= MOST) break;
+    pitch *= Math.max(1.3, Math.sqrt(spots.length / 2 / MOST));
   }
+  const count = spots.length / 2;
+
+  // One bulb in a dozen is far stronger than the rest. In focus they all burn white; out of focus
+  // those few draw the picture, and the others are the glow around them.
+  const few = Math.max(1, Math.min(count * 0.2, 30, ((wide * high) / (disc * disc)) * 1.15));
+  const order = Array.from({ length: count }, (_, i) => i).sort((a, c) => hash(a, 14, seed) - hash(c, 14, seed));
+  const room = Math.max(pitch, Math.sqrt((count * pitch * pitch) / few) * 0.86);
+  const apart = new Spread(room);
+  const chosen: number[] = [];
+  const rest: number[] = [];
+  for (const i of order) {
+    if (chosen.length < few && apart.free(spots[i * 2], spots[i * 2 + 1], room)) { apart.add(spots[i * 2], spots[i * 2 + 1]); chosen.push(i); }
+    else rest.push(i);
+  }
+  // Small bulbs, close together, still have to draw discs as bright as large ones do.
+  const globe = pitch * 0.235;
+  const boost = clamp(((disc * 0.047) / globe) ** 2, 0.5, 6);
+  const lamps = new Float32Array(Math.max(1, count) * 4);
+  const kind = new Float32Array(Math.max(1, count) * 2);
+  [...chosen, ...rest].forEach((i, n) => {
+    const u = hash(i, 15, seed);
+    const old = hash(i, 16, seed);
+    const power = n < chosen.length ? boost * (4 + 34 * (1 - n / chosen.length) ** 1.7) : old < wear * 0.16 ? 0.012 : old < wear * 0.4 ? 0.12 + 0.3 * u : 0.75 + 0.5 * u;
+    const out = 1 + BOKEH_DEEP * 0.5;
+    lamps.set([spots[i * 2] * out, spots[i * 2 + 1] * out, 0, power], n * 4);
+    kind.set([hash(i, 17, seed), 0.94 + 0.12 * hash(i, 18, seed)], n * 2);
+  });
+
+  // The letters themselves, as one field for the whole word.
+  const far = Math.max(Math.abs(left), Math.abs(left + wide), Math.abs(top), Math.abs(top - high)) * BOKEH_DEEP;
+  const m = far + pitch * 0.6;
+  const rect = [left - m, top - high - m, left + wide + m, top + m];
+  const fine = Math.min(1 / k, 1800 / (wide + 2 * m), 1800 / (high + 2 * m));
+  const across = Math.max(2, Math.ceil((wide + 2 * m) * fine));
+  const down = Math.max(2, Math.ceil((high + 2 * m) * fine));
+  const field = new Float32Array(across * down).fill(PAD * k);
+  const sx = (rect[2] - rect[0]) / across;
+  const sy = (rect[3] - rect[1]) / down;
+  block.glyphs.forEach((q, u) => {
+    const r = rasters[u];
+    const from = fields.get(q.ch)!;
+    const [x0, y0] = origin(u);
+    const i0 = Math.max(0, Math.ceil((x0 - rect[0]) / sx)), i1 = Math.min(across, Math.floor((x0 + r.width * k - rect[0]) / sx));
+    const j0 = Math.max(0, Math.ceil((rect[3] - y0) / sy)), j1 = Math.min(down, Math.floor((rect[3] - y0 + r.height * k) / sy));
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+      const x = clamp((rect[0] + (i + 0.5) * sx - x0) / k - 0.5, 0, r.width - 1.001);
+      const y = clamp((y0 - rect[3] + (j + 0.5) * sy) / k - 0.5, 0, r.height - 1.001);
+      const n = (y | 0) * r.width + (x | 0);
+      const fx = x % 1;
+      const fy = y % 1;
+      const d = ((from[n] * (1 - fx) + from[n + 1] * fx) * (1 - fy) + (from[n + r.width] * (1 - fx) + from[n + r.width + 1] * fx) * fy) * k;
+      if (d < field[j * across + i]) field[j * across + i] = d;
+    }
+  });
+  return { lamps, kind, count, strong: chosen.length, pitch, globe, ink: [left, top - high, left + wide, top], field, across, down, rect };
 }

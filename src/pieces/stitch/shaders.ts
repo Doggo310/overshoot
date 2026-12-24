@@ -52,7 +52,7 @@ export const stitchVert = `#version 300 es
 layout(location = 0) in vec2 corner;   // along 0..1, across -1..1
 layout(location = 1) in vec4 ends;
 layout(location = 2) in vec4 bed;      // layers under start, middle, end; thread width
-layout(location = 3) in vec2 tag;      // random, loft
+layout(location = 3) in vec4 tag;      // random, loft, holes at either end
 uniform mat4 vp;
 uniform float ages[12];                // stitch number the needle had reached, PAST[k] seconds ago
 uniform float loosen[6];               // stitch number the pull will have reached, k steps ahead
@@ -65,8 +65,8 @@ float rise(float s, float len, float slack) {
   float up = 1.0 - exp(-d * 1.9);
   float lay = mix(mix(bed.x, bed.y, smoothstep(0.1, 0.5, s)), bed.z, smoothstep(0.5, 0.9, s));
   float dome = 4.0 * s * (1.0 - s);
-  float dig = tag.y > 0.9 || tag.y < 0.35 ? 0.42 : -0.3;   // joints inside a broad fill stay on the surface
-  return bed.w * (up * (0.5 + min(lay, 5.0) * 0.5 + tag.x * 0.12) - dig * (1.0 - up)) + len * dome * (0.10 * tag.y + slack);
+  float dig = tag.y > 0.5 || tag.y < 0.35 ? 0.42 : -0.3;   // joints inside a broad fill stay on the surface
+  return bed.w * (up * (0.5 + min(lay, 5.0) * 0.5 + tag.x * 0.12) - (dig - min(lay, 2.0) * 0.5) * (1.0 - up)) + len * dome * (0.10 * tag.y + slack);
 }
 void main() {
   float id = float(gl_InstanceID);
@@ -75,7 +75,7 @@ void main() {
   if (id >= ages[11]) for (int k = 0; k < 11; k++) if (ages[k] >= id && ages[k + 1] < id) { age = mix(PAST[k], PAST[k + 1], clamp((ages[k] - id) / max(ages[k] - ages[k + 1], 1e-4), 0.0, 1.0)); break; }
   float ahead = 9.0;
   if (id >= loosen[5]) for (int k = 0; k < 5; k++) if (loosen[k] >= id && loosen[k + 1] < id) { ahead = float(k) + clamp((loosen[k] - id) / max(loosen[k] - loosen[k + 1], 1e-4), 0.0, 1.0); break; }
-  float slack = 0.42 * exp(-age * 37.0) * step(age, 8.9) + 0.5 * exp(-ahead * 1.1) * step(ahead, 5.1);
+  float slack = 0.09 * exp(-age * 22.0) * step(age, 8.9) + 0.5 * exp(-ahead * 1.1) * step(ahead, 5.1);
   // What moves is red, and stays warm for a moment.
   warm = max(1.0 - smoothstep(0.05, 0.52, age), (1.0 - smoothstep(1.0, 5.0, ahead)));
   vec2 a = ends.xy, b = ends.zw;
@@ -108,7 +108,7 @@ in vec2 q;
 in float warm, seed, high;
 in vec3 fwd, side;
 layout(location = 0) out vec4 g0;      // normal xy, height, coverage
-layout(location = 1) out vec4 g1;      // fibre xy, how recently it moved, shade; on bare cloth: -, -, pressed, needle hole
+layout(location = 1) out vec4 g1;      // fibre xy, how recently it moved, shade; on bare cloth: which way a hole pushes the yarns, pressed, needle hole
 ${stitchNoise}
 void main() {
   if (high < -0.6) discard;
@@ -128,39 +128,61 @@ void main() {
   g1 = vec4(F.xy, warm, ply.z * crease * (0.93 + 0.14 * fract(seed * 13.0)));
 }`;
 
-/** What sewing leaves in the cloth: a hole at either end of every stitch, and a crease where the thread lay. */
+/** What sewing leaves in the cloth: here and there an opened hole, and a crease where the thread lay. */
 export const stitchHoleVert = `#version 300 es
 layout(location = 0) in vec3 corner;   // corner of a square, and which: 0 crease, 1 first hole, 2 second hole
 layout(location = 1) in vec4 ends;
 layout(location = 2) in vec4 bed;
-layout(location = 3) in vec2 tag;
+layout(location = 3) in vec4 tag;
 uniform mat4 vp;
-uniform float left;                    // stitches from this number on have been pulled out
+uniform float left, weave;             // stitches from this number on have been pulled out; width of a yarn
 out vec2 q;
-out float kind;
+out float kind, size, odd, loft;
+const float SPREAD = 2.6;              // the yarns are disturbed this far out, in holes
 void main() {
-  q = corner.xy; kind = corner.z;
+  q = corner.xy; kind = corner.z; size = 1.0; odd = tag.x; loft = tag.y;
   vec2 p;
-  if (float(gl_InstanceID) < left) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }   // still sewn: the thread hides it
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (float(gl_InstanceID) < left) return;             // still sewn: the thread hides it
   if (kind < 0.5) {
+    if (tag.y < 0.01) return;                          // running stitches lay under the satin and never touched the light
     vec2 dir = normalize(ends.zw - ends.xy + 1e-5);
     p = mix(ends.xy, ends.zw, corner.x * 0.5 + 0.5) + vec2(-dir.y, dir.x) * corner.y * bed.w * 0.62;
-  } else p = (kind < 1.5 ? ends.xy : ends.zw) + corner.xy * bed.w * (0.55 + 0.3 * tag.x);
+    size = length(ends.zw - ends.xy) / bed.w;
+  } else {
+    float r = kind < 1.5 ? tag.z : tag.w;
+    if (r < 0.01) return;
+    p = kind < 1.5 ? ends.xy : ends.zw;
+    // A needle slips between the yarns: the hole opens at the nearest crossing.
+    p = mix(p, floor(p / weave + 0.5) * weave, 0.8) + corner.xy * bed.w * r * SPREAD;
+    odd = fract(tag.x * 17.0 + kind * 0.37);
+  }
   gl_Position = vp * vec4(p, 0.0, 1.0);
 }`;
 export const stitchHoleFrag = `#version 300 es
 precision highp float;
 in vec2 q;
-in float kind;
+in float kind, size, odd, loft;
 uniform float heal;
 layout(location = 0) out vec4 g0;
 layout(location = 1) out vec4 g1;
 void main() {
   g0 = vec4(0.0);
-  if (kind < 0.5) { g1 = vec4(0.0, 0.0, (0.55 + 0.45 * sqrt(max(1.0 - q.y * q.y, 0.0))) * smoothstep(1.0, 0.94, abs(q.x)) * heal, 0.0); return; }
-  float d = length(q);
-  if (d > 1.0) discard;
-  g1 = vec4(0.0, 0.0, 0.0, (1.0 - smoothstep(0.3, 1.0, d)) * heal);
+  if (kind < 0.5) {
+    // Pressed deepest under the crown of the satin, fading before the edge: a memory, not an outline.
+    float in_ = (1.0 - abs(q.x)) * 0.5 * size;
+    float deep = smoothstep(0.0, min(3.2, size * 0.4), in_) * (0.62 + 0.26 * odd) * smoothstep(0.1, 1.0, loft);
+    g1 = vec4(0.0, 0.0, deep * (0.5 + 0.5 * sqrt(max(1.0 - q.y * q.y, 0.0))) * heal, 0.0);
+    return;
+  }
+  float d = length(q) * 2.6, a = atan(q.y, q.x + 1e-5);
+  if (d > 2.6) discard;
+  // Never a drilled circle: longer one way, with a yarn or two hanging in.
+  float edge = 1.0 + 0.24 * cos(2.0 * a + odd * 6.28) + 0.12 * sin(3.0 * a + odd * 40.0);
+  float core = (1.0 - smoothstep(0.45, 1.1, d / edge)) * (0.62 + 0.38 * fract(odd * 9.0));
+  float push = smoothstep(0.3, 0.9, d) * (1.0 - smoothstep(1.0, 2.6, d));
+  vec2 away = q / max(length(q), 1e-3) * push;
+  g1 = vec4((away * 0.5 + 0.5) * step(0.002, push) * step(0.05, heal), 0.0, core * heal);
 }`;
 
 /** Lights the G-buffer: thread where there is thread, canvas everywhere else. Few steps are enough: stills average eight jittered passes. */
@@ -174,7 +196,7 @@ uniform mat4 vp;
 uniform vec3 eye, camR, camU, camF;
 uniform float fov, thread, head, sewn, total, clear, press, weave, pucker, unit, touched;
 uniform float steps;                   // samples towards the light, two more than around the pixel
-uniform vec3 cloth, poke;              // poke: where the needle goes through, and how hard
+uniform vec3 cloth, poke, root;        // poke: where the needle goes through, and how hard; root: where the working thread comes out
 uniform vec3 yarn, live;               // thread at rest, thread that moves
 ${stitchNoise}${stitchLight}
 void main() {
@@ -198,13 +220,13 @@ void main() {
 
   // Canvas gives way under the needle.
   vec2 dp = P.xy - poke.xy;
-  float rr = thread * 5.5;
+  float rr = thread * (3.4 + 2.4 * step(poke.z, 0.0));
   float dent = exp(-dot(dp, dp) / (rr * rr)) * poke.z;
-  vec2 tiltP = -dp / rr * dent * 1.5;
+  vec2 tiltP = -dp / rr * dent * 3.4;
 
   // Shadows thrown by stitches on stitches and on the cloth: walk towards the light over the height map.
   float h1 = h21(gl_FragCoord.xy + jitter * 91.0);
-  float block = 0.0, occ = 0.0;
+  float block = 0.0, occ = 0.0, contact = 0.0;
   vec2 run = L.xy / max(L.z, 0.12);
   float reach = thread * 3.4, walk = isThread ? steps - 1.0 : steps;   // black thread hides a coarser shadow
   bool near = isThread || min(f.a, texture(field, (P.xy + run * reach * 0.8) / stage + 0.5).a) * total <= sewn;
@@ -214,7 +236,9 @@ void main() {
     float up = reach * k * k + thread * (isThread ? 0.3 : 0.05);
     vec4 c = vp * vec4(P.xy + run * up, z + up, 1.0);
     vec4 g = textureLod(g0, c.xy / c.w * 0.5 + 0.5, 0.0);
-    block = max(block, g.w * smoothstep(0.0, thread * (0.22 + 0.5 * k), g.z - z - up));
+    float hit = g.w * smoothstep(0.0, thread * (0.22 + (isThread ? 0.5 : 1.3) * k), g.z - z - up);
+    block = max(block, hit);
+    contact = max(contact, hit * (1.0 - k * k));       // close to what throws it, a shadow is cut off from the sky as well
   }
   float lit = 1.0 - block * (isThread ? 0.72 : 0.94);
   float loose = texture(shadows, uv).r;
@@ -230,7 +254,7 @@ void main() {
     vec4 g = textureLod(g0, uv + vec2(cos(an), sin(an)) * pxw * (i % 2 == 0 ? 1.1 : 2.4), 0.0);
     occ += g.w * clamp((g.z - z) / thread * 1.3, 0.0, 1.0);
   }
-  float open = 1.0 - occ / around * 0.85;
+  float open = (1.0 - occ / around * 0.85) * (1.0 - contact * (isThread ? 0.0 : 0.82));
   float fall = min(pow(lampRef / far, 1.5), 1.65);
   vec2 br = touched > 0.5 ? texture(brush, P.xy / stage + 0.5).rg * 2.0 - 1.0 : vec2(0.0);
   vec3 col;
@@ -243,7 +267,7 @@ void main() {
     float hot = clamp(b.z, 0.0, 1.0);
     col = threadLight(mix(yarn, live, hot) * b.w, N, T, V, L, lit * fall, open * mix(0.55, 1.0, b.w));
   } else {
-    vec2 w = P.xy / weave;                         // in yarns of the cloth
+    vec2 w = (P.xy + dp * dent * 0.32) / weave;    // in yarns of the cloth, drawn towards the needle
     vec4 fold = texture(drape, w / 210.0);         // height, unevenness, slope both ways
     vec2 tilt = (fold.ba - 0.5) * 0.55;
     // The cloth is drawn in around dense sewing: its yarns bend towards the edge, and small tucks run away from it.
@@ -261,6 +285,8 @@ void main() {
     w -= br * 1.8;
     float px = max(length(dFdx(w)), length(dFdy(w)));   // yarns per pixel
     float dirt = b.z * press, hole = b.w;
+    // Yarns shoved aside by the needle: crowded into a lip around the hole, and the lip catches the light.
+    if (b.x > 0.0) { vec2 shove = (b.xy * 2.0 - 1.0) * press; w -= shove * 0.55; tilt -= shove * 0.5; }
     vec4 t = texture(canvas, w / 48.0, -0.6);
     vec2 g = (t.ba * 2.0 - 1.0) * 2.4;
     float hgt = t.r, tone = t.g;
@@ -284,19 +310,22 @@ void main() {
     if (dirt > 0.02) {
       vec2 to = normalize(vec2(dot(vec3(L.xy, 0.0), camR), dot(vec3(L.xy, 0.0), camU)) + 1e-5) * pxw;
       crease = texture(g1, uv + to * 0.8).b * press - texture(g1, uv - to * 0.8).b * press;
-      g *= 1.0 - 0.45 * dirt;                        // yarns pressed flat where thread lay
+      g *= 1.0 - 0.5 * dirt;                         // yarns pressed flat where thread lay
     }
     vec3 N = normalize(vec3(-g + tilt + tiltP + br * 0.25, 1.0));
     vec3 own = cloth * (0.80 + 0.40 * tone) * mix(0.5, 1.02, smoothstep(0.10, 0.70, hgt)) * (1.0 + (fold.g - 0.5) * 0.10);
-    own *= 1.0 - 0.12 * dirt;
+    own *= 1.0 - 0.10 * dirt;
     float nl = dot(N, L), up = max(L.z, 0.12);
     float diff = max((nl + 0.10) / (up + 0.10), 0.0);  // the lamp is metered on flat cloth, whatever its angle
     diff = diff * (1.0 + 0.10) / (1.0 + diff * 0.10);
-    diff += crease * 0.75;
+    diff += crease * 0.5;
     col = own * lampCol * 0.30 * max(diff, 0.0) * lit * fall;
     col += own * sky * open * (0.75 + 0.35 * hgt + 0.25 * N.y);
-    col *= 1.0 - 0.2 * dent;
-    col *= 1.0 - 0.82 * hole;
+    // At the bottom of the dimple the needle has parted the yarns.
+    float near_ = length(dp) / thread;
+    col *= 1.0 - max(dent, 0.0) * (0.42 + 0.5 * (1.0 - smoothstep(0.8, 2.4, near_)));
+    col *= 1.0 - root.z * 0.78 * (1.0 - smoothstep(0.6, 2.1, length((P.xy - root.xy) * vec2(1.0, 1.25)) / thread));
+    col *= 1.0 - 0.86 * hole;
     if (clear > 0.5) { alpha = clamp((1.0 - lit) * 0.42 + (1.0 - open) * 0.3 + hole * 0.5, 0.0, 1.0); col = vec3(0.0); }
   }
   o = vec4(max(col, 0.0), alpha);
@@ -378,7 +407,7 @@ uniform float focus, aperture, resY, fov, shadow, smear;
 out vec2 q;
 out vec3 P, T, S;
 out float part, soft, weight, fray;
-const vec2 shape[12] = vec2[12](vec2(0.0, 0.02), vec2(0.012, 0.13), vec2(0.035, 0.27), vec2(0.065, 0.39), vec2(0.1, 0.48), vec2(0.14, 0.48), vec2(0.3, 0.5), vec2(0.6, 0.53), vec2(0.76, 0.56), vec2(0.8, 0.9), vec2(0.985, 0.9), vec2(1.0, 0.75));
+const vec2 shape[12] = vec2[12](vec2(0.0, 0.0), vec2(0.02, 0.045), vec2(0.06, 0.12), vec2(0.115, 0.215), vec2(0.17, 0.32), vec2(0.21, 0.43), vec2(0.25, 0.46), vec2(0.3, 0.42), vec2(0.42, 0.44), vec2(0.7, 0.5), vec2(0.78, 0.86), vec2(1.0, 0.86));   // a long point, the eye, the blade, the shank
 void main() {
   vec3 p;
   float r = thread * 0.66, run;                  // under tension nothing hides it: drawn a little heavier than when sewn
@@ -420,7 +449,7 @@ void main() {
     float coc = aperture * abs(depth - focus) / depth * unit + smear;
     float edge = coc + unit * 0.75;
     soft = min(edge / (r + edge * 0.5), 1.0);
-    weight *= r / (r + coc * 0.5);
+    weight *= min(1.0, 2.0 * r / (r + edge * 0.5));                  // a soft edge takes nothing from the core until the core is gone
     r += edge * 0.5;
   }
   q = vec2(corner.y, run / thread);
@@ -433,7 +462,7 @@ in vec3 P, T, S;
 in float part, soft, weight, fray;
 out vec4 o;
 uniform vec3 eye, live;
-uniform float thread, steel, shadow, unit;
+uniform float thread, steel, shadow, unit, smear;
 ${stitchNoise}${stitchLight}
 void main() {
   // Both are round: the cloth cuts them along a curve, not a straight line.
@@ -462,9 +491,15 @@ void main() {
     float turn = dot(normalize(reflect(-V, N).xy + 1e-4), normalize(L.xy));
     vec3 room = vec3(0.016) + vec3(2.1) * smoothstep(0.80, 0.87, turn) + vec3(0.15, 0.147, 0.142) * smoothstep(-0.35, -0.95, turn);
     room *= 0.9 + 0.1 * vnoise(vec2(q.x * 9.0, part * 3.0));
-    float groove = smoothstep(0.34, 0.12, abs(x + 0.05)) * smoothstep(0.13, 0.2, part) * (1.0 - smoothstep(0.72, 0.8, part));
-    float eyeHole = 1.0 - smoothstep(0.75, 1.0, length(vec2(x * 1.9, (part - 0.105) / 0.022)));
-    col = room * (1.0 - 0.45 * groove) * (1.0 - 0.8 * eyeHole);
+    float groove = smoothstep(0.34, 0.12, abs(x + 0.05)) * smoothstep(0.27, 0.33, part) * (1.0 - smoothstep(0.7, 0.76, part));
+    // The eye: a slot with polished lips, dark inside, and the thread running through it.
+    float slot = length(vec2(x * 1.75, (part - 0.232) / 0.036));
+    float lip = smoothstep(1.35, 1.1, slot) * smoothstep(0.85, 1.0, slot), eyeHole = 1.0 - smoothstep(0.85, 1.0, slot);
+    float strand = 1.0 - smoothstep(0.7, 1.1, abs((part - 0.226) / 0.024 + x * 0.5));
+    float clearly = 1.0 - smoothstep(0.12, 0.6, smear / thread);   // details drown before the shape does
+    lip *= clearly; eyeHole *= clearly;
+    col = room * (1.0 - 0.45 * groove) + vec3(0.42) * lip;
+    col = mix(col, mix(vec3(0.012), live * lampCol * (0.30 - 0.22 * x), strand), eyeHole);
   } else {
     float px = fwidth(q.y) + fwidth(q.x) * 0.5;
     float fine = 1.0 - smoothstep(0.12, 0.42, px);
@@ -474,5 +509,7 @@ void main() {
     vec3 F = normalize(t + s * 0.25 * sqrt(1.0 - x * x));
     col = threadLight(live * ply.z * (1.0 - 0.45 * pow(abs(x), 3.0)), N, F, V, L, fall * mix(1.0, window(P.xy, unit), 0.8), 1.0);
   }
+  // Where it goes into the cloth, the walls of the hole keep the light off it.
+  col *= mix(0.16, 1.0, smoothstep(-0.2, 1.9, P.z / thread));
   o = vec4(max(col, 0.0) * w, w);
 }`;

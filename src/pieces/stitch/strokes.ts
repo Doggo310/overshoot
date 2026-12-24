@@ -14,6 +14,8 @@ export interface StitchStroke {
   left: number[];
   right: number[];
   closed: boolean;
+  /** Does it end in the open, at the first point and at the last, or under a neighbour? */
+  open: [boolean, boolean];
   /** Strokes (by index) this one tucks an end under. They should be sewn later. */
   under: number[];
   /** Strokes that cross this one and should lie on top. */
@@ -21,10 +23,10 @@ export interface StitchStroke {
 }
 interface StitchArm { a: number; b: number; pts: number[] }
 interface StitchNode { x: number; y: number; r: number; arms: StitchArm[] }
-/** tip: runs out to the edge of the ink. butt: slides under another stroke. */
-type StitchEnd = { kind: 'tip' | 'butt'; node: number };
+/** tip: runs out to the edge of the ink. butt: slides under another stroke. corner: runs square through a corner that another stroke slides under. */
+type StitchEnd = { kind: 'tip' | 'butt' | 'corner'; node: number };
 /** One column to be: raw centre line, how each end is finished, and which chain it came from. */
-interface StitchPiece { pts: number[]; from: StitchEnd; to: StitchEnd; chain: number; closed: boolean; own: number[]; wide: number; hosts: [number[], number[]]; beneath: number[] }
+interface StitchPiece { pts: number[]; from: StitchEnd; to: StitchEnd; chain: number; closed: boolean; own: number[]; wide: number; hosts: [number[], number[]]; beneath: number[]; dead?: boolean; straight?: boolean }
 interface StitchZone { x: number; y: number; r: number }
 type StitchDepth = (x: number, y: number) => number;
 
@@ -67,14 +69,15 @@ export function findStrokes(data: Uint8ClampedArray, w: number, h: number): { st
       const more = k < cut.parts.length - 1;
       pieces.push({ pts: p, from: k || (cut.closed === false && closed) ? tipEnd : from, to: more || (cut.closed === false && closed) ? tipEnd : to, chain, closed: cut.closed, own: [], wide: stitchMedian(radiiAlong(p, depth)), hosts: [[], []], beneath: [] });
     });
-    // At a cut corner one column runs right through to the outer edge and the other slides under it.
+    // At a cut corner one column runs square through to the outer edge and the other slides under it: the heavier one, or else the upright.
     const n = cut.parts.length;
+    const rank = (i: number) => { const p = pieces[i].pts, dy = Math.abs(p[p.length - 1] - p[1]), dx = Math.abs(p[p.length - 2] - p[0]), len = armLength(p); return pieces[i].wide ** 1.5 * len * (Math.hypot(dx, dy) < len * 0.93 ? 0.3 : dy > dx * 1.5 ? 1.7 : 1); };
     for (let k = 0; k < (closed && !cut.closed ? n : n - 1); k++) {
       const a = first + k, b = first + ((k + 1) % n);
       const p = pieces[b].pts;
       zones.push({ x: p[0], y: p[1], r: Math.max(pieces[a].wide, pieces[b].wide) });
-      if (pieces[a].wide > pieces[b].wide * 1.35) { pieces[b].from = { kind: 'butt', node: -1 }; pieces[b].hosts[0].push(a); }
-      else { pieces[a].to = { kind: 'butt', node: -1 }; pieces[a].hosts[1].push(b); }
+      if (rank(a) > rank(b)) { pieces[a].to = { kind: 'corner', node: -1 }; pieces[b].from = { kind: 'butt', node: -1 }; pieces[b].hosts[0].push(a); }
+      else { pieces[b].from = { kind: 'corner', node: -1 }; pieces[a].to = { kind: 'butt', node: -1 }; pieces[a].hosts[1].push(b); }
     }
     chain++;
   };
@@ -82,12 +85,31 @@ export function findStrokes(data: Uint8ClampedArray, w: number, h: number): { st
   for (const pts of loops) add(pts, tipEnd, tipEnd, true);
   for (const [x, y] of blobs) add(blobLine(x, y, sd, w, h), tipEnd, tipEnd);
 
+  /* ---- a stem that a bowl sets out from and comes back to is one stroke, though the graph saw a loop with a tail ---- */
+  nodes.forEach((n, id) => {
+    const ends: [number, 0 | 1][] = [];
+    pieces.forEach((p, i) => { if (p.from.node === id) ends.push([i, 0]); if (p.to.node === id) ends.push([i, 1]); });
+    for (const [i, si] of ends) for (const [j, sj] of ends) {
+      if (i >= j || pieces[i].dead || pieces[j].dead || nodes[id].arms.every((q) => q.a !== q.b)) continue;
+      const a = si ? pieces[i].pts : backwards(pieces[i].pts), b = sj ? backwards(pieces[j].pts) : pieces[j].pts;
+      const la = armLength(a), lb = armLength(b), ca = Math.min(n.r * 1.4, la * 0.44), cb = Math.min(n.r * 1.4, lb * 0.44);
+      const [ax, ay] = pointAlong(a, la - ca), [bx, by] = pointAlong(b, cb), [px, py] = pointAlong(a, Math.max(0, la - ca - n.r * 1.5)), [qx, qy] = pointAlong(b, Math.min(lb, cb + n.r * 1.5));
+      const ux = ax - px, uy = ay - py, vx = qx - bx, vy = qy - by;
+      if (ux * vx + uy * vy < 0.95 * Math.hypot(ux, uy) * Math.hypot(vx, vy) || Math.abs(Math.log(pieces[i].wide / pieces[j].wide)) > 0.35) continue;
+      const p = pieces[i], q = pieces[j];
+      const start = si ? [p.from, p.hosts[0]] as const : [p.to, p.hosts[1]] as const, stop = sj ? [q.from, q.hosts[0]] as const : [q.to, q.hosts[1]] as const;
+      pieces[i] = { ...p, pts: [...slicePath(a, 0, la - ca), ...slicePath(b, cb, lb)], from: start[0], to: stop[0], hosts: [[...start[1]], [...stop[1]]] };
+      q.dead = true;
+      for (const o of pieces) o.hosts = o.hosts.map((list) => list.map((k) => (k === j ? i : k))) as [number[], number[]];
+    }
+  });
+
   /* ---- who meets whom ---- */
   nodes.forEach((n, id) => {
     if (n.arms.length < 3) return;
     const ends: [number, 0 | 1][] = [];
-    pieces.forEach((p, i) => { if (p.from.node === id) ends.push([i, 0]); if (p.to.node === id) ends.push([i, 1]); });
-    let hosts = pieces.flatMap((p, i) => (ends.some(([e]) => e === i) || nearestOn(p.pts, n.x, n.y).d > Math.max(2, n.r * 0.6) ? [] : [i]));
+    pieces.forEach((p, i) => { if (p.dead) return; if (p.from.node === id) ends.push([i, 0]); if (p.to.node === id) ends.push([i, 1]); });
+    let hosts = pieces.flatMap((p, i) => (p.dead || ends.some(([e]) => e === i) || nearestOn(p.pts, n.x, n.y).d > Math.max(2, n.r * 0.6) ? [] : [i]));
     // The bar of an R comes back to the stem it set out from: that end goes under its own column.
     const own = ends.length === 1 ? pieces[ends[0][0]] : null, away = own ? Math.round(n.r * 3) * 2 : 0;
     if (!hosts.length && own && own.pts.length > away * 2 && nearestOn(ends[0][1] ? own.pts.slice(0, -away) : own.pts.slice(away), n.x, n.y).d < n.r * 0.6) own.hosts[ends[0][1]].push(ends[0][0]);
@@ -102,13 +124,18 @@ export function findStrokes(data: Uint8ClampedArray, w: number, h: number): { st
 
   /* ---- each column's own width, blind to the bulges where others join ---- */
   for (const p of pieces) {
-    p.pts = p.closed ? p.pts : resamplePath(p.pts, STEP);
+    if (!p.closed) {
+      const pts = resamplePath(p.pts, STEP), line = ruled(pts, depth);
+      p.straight = line !== pts;
+      p.pts = line;
+    }
     p.own = ownWidth(p, zones, depth);
   }
   const claim = claims(pieces, w, h);
   const strokes: StitchStroke[] = [];
   const index = new Map<number, number>();
   pieces.forEach((p, i) => {
+    if (p.dead) return;
     const mid = p.closed ? closeLoop(p, depth) : finishEnds(p, pieces, depth);
     const s = mid && measure(mid, p, i, zones, claim, w, h, depth);
     if (!s) return;
@@ -496,6 +523,15 @@ function splitCorners(raw: number[], depth: StitchDepth, closed: boolean): { par
   for (let i = lo; i < hi; i++) {
     const wide = turnAt(i, a0, a1);
     if (wide < 0.7) continue;
+    // A square corner of the ink wants two columns lapped square; a round one wants the stitches to fan.
+    if (wide > 1.15) {
+      let ox = X(i - a0) - X(i - a1) - X(i + a1) + X(i + a0), oy = Y(i - a0) - Y(i - a1) - Y(i + a1) + Y(i + a0);
+      const ol = Math.hypot(ox, oy) || 1, own = radii[at(i)];
+      ox /= ol; oy /= ol;
+      let out = own * 0.8;
+      while (out < own * 3 && depth(X(i) + ox * out, Y(i) + oy * out) > 0) out += 0.5;
+      if (out > own * 1.27) { bend[i] = wide; continue; }
+    }
     // Thin into thick, or a turn sharper than a right angle, cannot be sewn in one go.
     const side = (d: number) => { const o: number[] = []; for (let q = a1; q <= a1 * 2.2; q++) o.push(radii[at(i + d * q)]); return stitchMedian(o); };
     const uneven = Math.abs(Math.log(side(1) / side(-1))) > 0.42;
@@ -535,6 +571,36 @@ function blobLine(x0: number, y0: number, sd: Float32Array, w: number, h: number
   return [mx - Math.cos(a) * l, my - Math.sin(a) * l, mx, my, mx + Math.cos(a) * l, my + Math.sin(a) * l];
 }
 
+/** Skeletons lean towards whatever joins them. A stroke that is straight wherever it is alone is straight all the way. */
+function ruled(p: number[], depth: StitchDepth): number[] {
+  const r = radiiAlong(p, depth), n = r.length;
+  if (n < 8) return p;
+  const thin = r.slice().sort((a, b) => a - b)[Math.floor(n * 0.3)], wide = stitchMedian(r);
+  let use = r.flatMap((v, i) => (v <= thin * 1.05 + 0.4 ? [i] : []));
+  if (use.length < n * 0.25) return p;
+  let mx = 0, my = 0, ux = 0, uy = 0;
+  const off = (i: number) => Math.abs((p[i * 2] - mx) * uy - (p[i * 2 + 1] - my) * ux);
+  for (let turn = 0; turn < 3; turn++) {
+    mx = 0; my = 0;
+    for (const i of use) { mx += p[i * 2] / use.length; my += p[i * 2 + 1] / use.length; }
+    let xx = 0, xy = 0, yy = 0;
+    for (const i of use) { const x = p[i * 2] - mx, y = p[i * 2 + 1] - my; xx += x * x; xy += x * y; yy += y * y; }
+    const a = 0.5 * Math.atan2(2 * xy, xx - yy);
+    ux = Math.cos(a); uy = Math.sin(a);
+    // Within a degree or so of upright or level, that is what was meant.
+    if (Math.abs(ux) < 0.022) { ux = 0; uy = 1; } else if (Math.abs(uy) < 0.022) { ux = 1; uy = 0; }
+    const near = use.filter((i) => off(i) < wide * 0.05 + 0.5);
+    if (near.length < use.length * 0.6 || near.length < n * 0.2) return p;
+    use = near;
+  }
+  const along = (i: number) => (p[i * 2] - mx) * ux + (p[i * 2 + 1] - my) * uy;
+  const a = along(0), b = along(n - 1);
+  if (Math.abs(along(use[use.length - 1]) - along(use[0])) < Math.abs(b - a) * 0.35) return p;
+  // Where it strays further, the straight way has to lie in the ink as well: a hook is not a leaning stem.
+  for (let i = 0; i < n; i++) if (off(i) > wide * 0.4 && depth(mx + ux * along(i), my + uy * along(i)) < thin * 0.8) return p;
+  return resamplePath([mx + ux * a, my + uy * a, mx + ux * b, my + uy * b], STEP);
+}
+
 /** Half width along a piece. Inside a meeting place the value is carried over from outside it. */
 function ownWidth(p: StitchPiece, zones: StitchZone[], depth: StitchDepth): number[] {
   const r = radiiAlong(p.pts, depth), n = r.length;
@@ -552,19 +618,21 @@ function ownWidth(p: StitchPiece, zones: StitchZone[], depth: StitchDepth): numb
   return out;
 }
 
-/** Which piece each ink pixel belongs to: the one whose brush covers it deepest. -1 where no brush went. */
-function claims(pieces: StitchPiece[], w: number, h: number): Int16Array {
-  const owner = new Int16Array(w * h).fill(-1), best = new Float32Array(w * h);
+/** Which piece each ink pixel belongs to, and where along it: the one whose brush covers it deepest. -1 where no brush went. */
+interface StitchClaim { owner: Int16Array; at: Int32Array }
+function claims(pieces: StitchPiece[], w: number, h: number): StitchClaim {
+  const owner = new Int16Array(w * h).fill(-1), at = new Int32Array(w * h), best = new Float32Array(w * h);
   pieces.forEach((p, id) => {
+    if (p.dead) return;
     for (let i = 0; i < p.own.length; i++) {
       const x = p.pts[i * 2], y = p.pts[i * 2 + 1], r = p.own[i];
       for (let v = Math.max(0, Math.ceil(y - r)); v <= Math.min(h - 1, y + r); v++) for (let u = Math.max(0, Math.ceil(x - r)); u <= Math.min(w - 1, x + r); u++) {
         const d = r - Math.hypot(u - x, v - y);
-        if (d > best[v * w + u]) { best[v * w + u] = d; owner[v * w + u] = id; }
+        if (d > best[v * w + u]) { best[v * w + u] = d; owner[v * w + u] = id; at[v * w + u] = i; }
       }
     }
   });
-  return owner;
+  return { owner, at };
 }
 
 /** Run a free end out to the edge of the ink, and a meeting end just far enough under its neighbour. */
@@ -574,20 +642,38 @@ function finishEnds(piece: StitchPiece, pieces: StitchPiece[], depth: StitchDept
     // q runs towards the end that is being finished.
     const len = armLength(q);
     const last = Math.max(0.6, depth(q[q.length - 2], q[q.length - 1]));
-    const trim = end.kind === 'butt' ? Math.min(len * 0.45, Math.max(last, r) * 1.1) : Math.min(len * 0.3, last * 0.3);
+    const lap = end.kind !== 'tip';
+    const trim = lap ? Math.min(len * 0.45, Math.max(last, r) * 1.1) : Math.min(len * 0.3, last * 0.3);
     q = slicePath(q, 0, len - trim);
     const rest = len - trim;
-    const a = pointAlong(q, Math.max(0, rest - Math.max(6, r * 2.2)));
+    const a = pointAlong(q, Math.max(0, rest - Math.max(6, r * (lap ? 1.3 : 2.2))));
     const x = q[q.length - 2], y = q[q.length - 1];
     let dx = x - a[0], dy = y - a[1];
     const d = Math.hypot(dx, dy) || 1;
     dx /= d; dy /= d;
     let go = 0;
-    const most = end.kind === 'butt' ? trim + Math.max(last, r) * 2.8 : 1e4;
-    const reached = () => hosts.some((i) => { const near = nearestOn(pieces[i].pts, x + dx * go, y + dy * go); return near.d < pieces[i].own[near.i] * 0.45; });
-    while (go < most && depth(x + dx * (go + 0.5), y + dy * (go + 0.5)) > 0.35 && !(end.kind === 'butt' && reached())) go += 0.5;
-    // An end is seldom square: go on beyond the edge and let measure() take what ink there is to either side.
-    if (end.kind === 'tip') go += Math.max(last, r) * 1.1;
+    if (end.kind === 'butt') {
+      // Slide under until the whole width of this column is hidden: at a slant that takes longer on one side.
+      const most = trim + Math.max(last, r) * 7;
+      const hidden = () => {
+        const cx = x + dx * go, cy = y + dy * go;
+        for (const i of hosts) {
+          const near = nearestOn(pieces[i].pts, cx, cy), p = pieces[i].pts, k = clamp(near.i, 1, p.length / 2 - 2) * 2;
+          const hx = p[k + 2] - p[k - 2], hy = p[k + 3] - p[k - 1];
+          if (near.d < pieces[i].own[near.i] * 0.3 && Math.abs(hx * dx + hy * dy) < 0.75 * Math.hypot(hx, hy)) return true;
+        }
+        for (let q = -r; q <= r; q += Math.max(1, r / 5)) {
+          const u = cx - dy * q, v = cy + dx * q;
+          if (depth(u, v) > 0 && !hosts.some((i) => { const near = nearestOn(pieces[i].pts, u, v); return near.d < pieces[i].own[near.i] * 0.85; })) return false;
+        }
+        return true;
+      };
+      while (go < most && !hidden()) go += 1;
+    } else {
+      while (depth(x + dx * (go + 0.5), y + dy * (go + 0.5)) > 0.35) go += 0.5;
+      // An end is seldom square: go on beyond the edge and let measure() take what ink there is to either side.
+      go += Math.max(last, r) * 1.1;
+    }
     return go > 0.2 ? [...q, x + dx * go, y + dy * go] : q;
   };
   let p = finish(piece.pts, piece.to, piece.hosts[1]);
@@ -609,7 +695,7 @@ function closeLoop(piece: StitchPiece, depth: StitchDepth): number[] {
 }
 
 /** Normals and widths along a finished centre line. */
-function measure(p: number[], piece: StitchPiece, id: number, zones: StitchZone[], claim: Int16Array, w: number, h: number, depth: StitchDepth): StitchStroke | null {
+function measure(p: number[], piece: StitchPiece, id: number, zones: StitchZone[], claim: StitchClaim, w: number, h: number, depth: StitchDepth): StitchStroke | null {
   const n = p.length / 2, closed = piece.closed;
   if (n < 3) return null;
   const get = (i: number) => (closed ? ((i % n) + n) % n : clamp(i, 0, n - 1));
@@ -622,55 +708,76 @@ function measure(p: number[], piece: StitchPiece, id: number, zones: StitchZone[
   }
   nor = smoothPath(nor, 2, piece.wide * 0.8, closed);
   for (let i = 0; i < n; i++) { const d = Math.hypot(nor[i * 2], nor[i * 2 + 1]) || 1; nor[i * 2] /= d; nor[i * 2 + 1] /= d; }
-  const left: number[] = [], right: number[] = [], past: boolean[] = [];
-  const free = (x: number, y: number) => {
-    const u = Math.round(x), v = Math.round(y);
-    if (u < 0 || v < 0 || u >= w || v >= h || depth(x, y) <= 0) return false;
-    const c = claim[v * w + u];
-    return c < 0 || c === id;
+  const past = new Array<boolean>(n).fill(false);
+  const lapped = [piece.from.kind !== 'tip', piece.to.kind !== 'tip'];
+  const seat = Array.from({ length: n }, (_, i) => nearestOn(piece.pts, p[i * 2], p[i * 2 + 1]).i), size = piece.pts.length / 2;
+  /** Is this spot another stroke's, or a far part of this one that comes back? */
+  const theirs = (x: number, y: number, i: number) => {
+    const u = Math.round(x), v = Math.round(y), k = v * w + u, c = u >= 0 && v >= 0 && u < w && v < h ? claim.owner[k] : -1;
+    if (c < 0) return false;
+    if (c !== id) return true;
+    const gap = Math.abs(claim.at[k] - seat[i]);
+    return Math.min(gap, closed ? size - gap : gap) > piece.wide * 5;
   };
+  /* Distance to the edge of the ink on one side, and whether that edge is this stroke's own. */
+  const far = [new Array<number>(n).fill(0), new Array<number>(n).fill(0)], mine = [new Array<boolean>(n).fill(false), new Array<boolean>(n).fill(false)], cap = [new Array<number>(n).fill(1e9), new Array<number>(n).fill(1e9)];
+  const own = seat.map((k) => piece.own[k]);
   for (let i = 0; i < n; i++) {
     const x = p[i * 2], y = p[i * 2 + 1];
-    const own = piece.own[nearestOn(piece.pts, x, y).i];
-    let most = 1e9;
-    for (const z of zones) if (Math.hypot(x - z.x, y - z.y) < z.r * 1.6 + own * 0.5) {
-      // Where strokes meet, an edge much further away than usual is somebody else's. A stroke that ends there may swell more.
-      const ends = !closed && Math.min(Math.hypot(p[0] - z.x, p[1] - z.y), Math.hypot(p[n * 2 - 2] - z.x, p[n * 2 - 1] - z.y)) < z.r * 1.6;
-      // A thin line may carry a serif's head there; its neighbours are kept out by their claims.
-      most = Math.min(most, own > z.r * 0.45 ? own * (ends ? 2 : 1.55) : z.r * 1.1);
-    }
+    if (!closed && depth(x, y) <= 0) { past[i] = true; continue; }
+    const meets = zones.some((z) => Math.hypot(x - z.x, y - z.y) < z.r * 1.6 + own[i] * 0.5);
     // How fast the stitches turn here, and to which side: on the inside they may not cross.
     const a = get(i - 2), b = get(i + 2);
     const turn = (nor[a * 2] * nor[b * 2 + 1] - nor[a * 2 + 1] * nor[b * 2]) / 4;
-    if (!closed && depth(x, y) <= 0) {
-      // Past the end of the line: the nearest run of ink across it, if any.
-      const nx = nor[i * 2], ny = nor[i * 2 + 1];
-      let from = Infinity;
-      const room = Math.max(own, piece.wide);
-      for (let s = 0; s < room * 1.5 && from === Infinity; s += 0.4) for (const q of [s, -s]) if (free(x + nx * q, y + ny * q)) from = q;
-      past.push(true);
-      let a = from === Infinity ? 1e6 : from, b = a;
-      while (from !== Infinity && b < room * 1.8 && free(x + nx * (b + 0.4), y + ny * (b + 0.4))) b += 0.4;
-      while (from !== Infinity && a > -room * 1.8 && free(x + nx * (a - 0.4), y + ny * (a - 0.4))) a -= 0.4;
-      left.push(b);
-      right.push(-a);
+    for (const c of [0, 1]) {
+      const side = c ? -1 : 1, nx = nor[i * 2] * side, ny = nor[i * 2 + 1] * side;
+      if (turn * side > 0.004) cap[c][i] = 1 / (turn * side);
+      let s = 0, met = false;
+      while (s < cap[c][i] && depth(x + nx * (s + 0.4), y + ny * (s + 0.4)) > 0) {
+        s += 0.4;
+        met ||= s > own[i] * 0.8 && theirs(x + nx * s, y + ny * s, i);
+      }
+      far[c][i] = s;
+      // Where strokes meet, an edge much further away than usual is somebody else's.
+      mine[c][i] = !met && !(meets && s > own[i] * 1.22);
+    }
+  }
+  // Edges run straight on through a meeting place, from where they are last seen before it to where they are seen again.
+  const edges = far.map((s, c) => {
+    const ok = mine[c].map((v, i) => v && [-3, -2, -1, 1, 2, 3].every((q) => { const j = closed ? get(i + q) : i + q; return j < 0 || j >= n || past[j] || mine[c][j]; }));
+    if (!ok.some(Boolean)) return own.slice();
+    if (piece.straight) {
+      // A straight stroke with parallel sides has one width, whatever leans on it.
+      const list = s.filter((_, i) => ok[i]), usual = stitchMedian(list);
+      if (list.filter((v) => Math.abs(v - usual) < usual * 0.06 + 0.6).length > list.length * 0.7) return s.map((v, i) => (ok[i] && Math.abs(v - usual) > usual * 0.2 + 0.6 ? v : usual));
+    }
+    const seen = (i: number, d: number) => { let sum = 0, k = 0; for (let q = 0; q < 6; q++) { const j = closed ? get(i + d * q) : i + d * q; if (j < 0 || j >= n || !ok[j]) break; sum += s[j]; k++; } return sum / k; };
+    return s.map((v, i) => {
+      if (ok[i]) return v;
+      let a = 1, b = 1;
+      while (a < n && (closed || i - a >= 0) && !ok[get(i - a)]) a++;
+      while (b < n && (closed || i + b < n) && !ok[get(i + b)]) b++;
+      const ha = a < n && (closed || i - a >= 0), hb = b < n && (closed || i + b < n);
+      const va = ha ? seen(get(i - a), -1) : 0, vb = hb ? seen(get(i + b), 1) : 0;
+      return ha && hb ? va + ((vb - va) * a) / (a + b) : ha ? va : vb;
+    });
+  });
+  const left: number[] = [], right: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!past[i]) {
+      left.push(Math.max(0.5, Math.min(edges[0][i], far[0][i], cap[0][i])));
+      right.push(Math.max(0.5, Math.min(edges[1][i], far[1][i], cap[1][i])));
       continue;
     }
-    past.push(false);
-    const cast = (side: number) => {
-      const nx = nor[i * 2] * side, ny = nor[i * 2 + 1] * side;
-      const limit = turn * side > 0.004 ? 1 / (turn * side) : 1e9;
-      let s = 0;
-      while (s < limit && depth(x + nx * (s + 0.4), y + ny * (s + 0.4)) > 0) {
-        const u = Math.round(x + nx * (s + 0.4)), v = Math.round(y + ny * (s + 0.4));
-        const c = u >= 0 && v >= 0 && u < w && v < h ? claim[v * w + u] : -1;
-        if (c >= 0 && c !== id && s > own * 0.8) break;
-        s += 0.4;
-      }
-            return Math.max(0.5, Math.min(s > most ? own * 1.06 : s, limit));
-    };
-    left.push(cast(1));
-    right.push(cast(-1));
+    // Past the end of the line: the nearest run of ink across it, if any, no wider than the stroke was.
+    const x = p[i * 2], y = p[i * 2 + 1], nx = nor[i * 2], ny = nor[i * 2 + 1], lap = lapped[i < n / 2 ? 0 : 1];
+    const free = (q: number) => q <= edges[0][i] + 1 && q >= -edges[1][i] - 1 && depth(x + nx * q, y + ny * q) > 0 && (lap || !theirs(x + nx * q, y + ny * q, i));
+    let from = Infinity;
+    for (let s = 0; s < Math.max(edges[0][i], edges[1][i]) && from === Infinity; s += 0.4) for (const q of [s, -s]) if (free(q)) from = q;
+    let a = from === Infinity ? 1e6 : from, b = a;
+    if (from !== Infinity) { while (free(b + 0.4)) b += 0.4; while (free(a - 0.4)) a -= 0.4; }
+    left.push(b);
+    right.push(-a);
   }
   // That ink has to hang together with the stroke, or the end would jump over to a neighbour.
   let a = n >> 1, b = a;
@@ -683,5 +790,5 @@ function measure(p: number[], piece: StitchPiece, id: number, zones: StitchZone[
   b++;
   if (b - a < 3) return null;
   const cut = (q: number[], size: number) => (closed ? q : q.slice(a * size, b * size));
-  return { mid: cut(p, 2), nor: cut(nor, 2), left: smoothPath(cut(left, 1), 1, 1.2, closed), right: smoothPath(cut(right, 1), 1, 1.2, closed), closed, under: [], beneath: [] };
+  return { mid: cut(p, 2), nor: cut(nor, 2), left: smoothPath(cut(left, 1), 1, 1.2, closed), right: smoothPath(cut(right, 1), 1, 1.2, closed), closed, open: [piece.from.kind !== 'butt', piece.to.kind !== 'butt'], under: [], beneath: [] };
 }

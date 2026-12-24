@@ -1,12 +1,12 @@
-import { GL, clamp, glslKit, linear, quadVert, type Tex } from '../../core';
+import { GL, clamp, glslKit, linear, quadVert, type Target, type Tex } from '../../core';
 import { redlineTooth } from './brush';
 
 /**
  * The photograph: a pile of proofs on a dark desk, one lamp, one pencil, a lens with a real aperture.
  *
  * World units are those of the sheet: x to the right, y down the page, z up towards the lamp.
- * Every sample of a pixel starts at another point of the lens and at another moment of the shutter, so
- * depth of field, motion blur and smooth edges all come out of the same few rays.
+ * Everything but the pencil is flat, so the blur of lens and shutter is known beforehand at every point:
+ * print is averaged over that blur before it is lit, and edges are drawn as wide as the blur makes them.
  */
 export type Vec3 = [number, number, number];
 export interface RedlineCamera { eye: Vec3; fwd: Vec3; right: Vec3; up: Vec3; /** Tangent of half the height of the picture. */ tan: number; aspect: number }
@@ -50,144 +50,53 @@ export function redlineCamera(box: [number, number, number, number], aspect: num
   return c;
 }
 
-const redlineFrag = `#version 300 es
+/** What both programs know: the camera, the lamp and where the pencil is. */
+const redlineCommon = `#version 300 es
 precision highp float;
 in vec2 uv;
 out vec4 o;
-uniform sampler2D print, wax, under, grit, stamp;
 uniform vec2 res;
 uniform vec3 eye, fwd, right, up;
-uniform float tanY, lens, focus, samples, settle;
-uniform vec2 sheet;             // size of a proof
-uniform float texel, gritScale; // texels per unit
-uniform vec3 pullA, pullB, next, pile; // where a sheet lies: shift and turn
+uniform float tanY;
 uniform vec3 lamp, aim;
-uniform float lampSize, power;
-uniform vec3 paper, desk, red;
-uniform vec3 tipA, tipB, dirA, dirB;
-uniform vec4 zone;              // the pencil's place in the picture: from, to
-uniform vec2 zoneWide;          // and half its width at both ends, blur included
+uniform float power;
+uniform vec3 paper, red;
+uniform vec3 tip, dir;
 uniform float girth, reach;     // radius and length of the pencil; no girth, no pencil
 ${glslKit}
 const vec3 WARM = vec3(1.0, 0.905, 0.79);
 const vec3 FILL = vec3(0.052, 0.056, 0.062);
 const float SHARP = 0.205;      // how steeply the pencil is sharpened
 
-float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-
-/* Page coordinates of a point of the desk, for a sheet that was moved and turned about its middle. */
-vec2 page(vec2 p, vec3 pose) {
-  vec2 q = p - pose.xy - sheet * 0.5;
-  float c = cos(pose.z), s = sin(pose.z);
-  return vec2(c * q.x + s * q.y, c * q.y - s * q.x) + sheet * 0.5;
-}
-float rim(vec2 q) { vec2 d = abs(q - sheet * 0.5) - sheet * 0.5; return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0); }
-
 /* Light of the lamp at a point, before the surface has its say. */
 vec3 shine(vec3 p, vec3 n, float wrap) {
-  vec3 l = lamp - p;
-  float d2 = dot(l, l);
+  vec3 l = lamp - p, axis = lamp - aim;
+  float d2 = dot(l, l), a2 = dot(axis, axis);
   l *= inversesqrt(d2);
-  float cone = smoothstep(0.70, 0.985, dot(l, normalize(lamp - aim)));
-  return WARM * (power * (0.10 + 0.90 * cone) * dot(lamp - aim, lamp - aim) / max(d2, 0.55 * dot(lamp - aim, lamp - aim)) * max((dot(n, l) + wrap) / (1.0 + wrap), 0.0));
+  float cone = smoothstep(0.70, 0.985, dot(l, axis) * inversesqrt(a2));
+  return WARM * (power * (0.10 + 0.90 * cone) * a2 / max(d2, 0.55 * a2) * max((dot(n, l) + wrap) / (1.0 + wrap), 0.0));
 }
+`;
 
-/* How much of the lamp the pencil hides from a point on the paper. */
-float shade(vec3 p, vec3 tip, vec3 dir) {
-  if (girth <= 0.0) return 0.0;
-  vec3 l = lamp - p, w = tip - p;
-  float far = length(l);
-  l /= far;
-  float b = dot(dir, l), d = dot(dir, w), e = dot(l, w);
-  float q = clamp((b * e - d) / max(1.0 - b * b, 1e-4), 0.0, reach);
-  vec3 a = tip + dir * q;
-  float s = max(dot(a - p, l), 0.0);
-  float gap = length(a - p - l * s);
-  float r = min(girth * 0.95, 0.06 * girth + q * SHARP);
-  float soft = lampSize * s / far + 0.6;
-  return smoothstep(r + soft, r - soft, gap) * min(1.0, r / soft);
-}
-
-vec3 sheetLight(vec3 p, vec2 q, vec3 tooth, vec3 tip, vec3 dir) {
-  // A sheet is never quite flat: it bellies, and its corners rise.
-  vec2 u = q / sheet;
-  vec2 belly = vec2(cos(u.x * 5.1 + u.y * 2.3), cos(u.y * 4.3 - u.x * 1.7)) * 0.016;
-  vec3 n = normalize(vec3(tooth.xy * 0.22 + belly, 1.0));
-  return shine(p, n, 0.0) * (1.0 - 0.93 * shade(p, tip, dir)) + FILL;
-}
-
-/* What is printed and written at one spot of a sheet, on paper of this tooth. a: how much of it is ink. */
-vec4 stuff(vec4 ink, vec4 mark, float lod, float tooth) {
-  // Ink spreads a little and misses the deepest pits. A blurred letter has no edge to spread.
-  float crisp = 1.0 - clamp(lod - 0.6, 0.0, 1.0);
-  float cover = mix(ink.a, smoothstep(0.26, 0.70, ink.a + (tooth - 0.5) * 0.2), crisp);
-  vec3 base = mix(paper * (0.985 + 0.03 * tooth), toLinear(ink.rgb / max(ink.a, 0.004)), cover * (0.998 - 0.012 * smoothstep(0.75, 1.0, tooth)));
-  return vec4(mix(base, toLinear(mark.rgb / max(mark.a, 0.004)), pow(mark.a, 0.75) * (1.0 - 0.35 * cover)), cover);
-}
-/* Wet black and wax catch a trace of the lamp. */
-vec3 gloss(vec3 p, vec3 tooth) {
-  vec3 h = normalize(normalize(lamp - p) + normalize(eye - p));
-  return WARM * power * pow(max(dot(h, normalize(vec3(tooth.xy * 0.25, 1.0))), 0.0), 40.0) * 0.008;
-}
-
-vec3 ground(vec2 at, float lod, float fine, vec3 tip, vec3 dir, vec3 pull) {
-  vec3 p = vec3(at, 0.0);
-  vec2 q = page(at, pull), q2 = page(at, next), q3 = page(at, pile);
-  float d = rim(q), d2 = rim(q2), d3 = rim(q3);
-  vec3 g = textureLod(grit, at * gritScale, fine).xyz;
-  vec3 tooth = vec3(g.xy * 2.0 - 1.0, g.z);
-  vec3 toLamp = lamp - p;
-  vec2 lean = toLamp.xy / toLamp.z;
-
-  bool first = d < 0.0, second = d2 < 0.0;
-  if (first || second || d3 < 0.0) {
-    vec2 s = first ? q : second ? q2 : q3;
-    float e = first ? d : second ? d2 : d3;
-    vec4 ink = first ? textureLod(print, s / sheet, lod) : second ? textureLod(under, s / sheet, lod) : vec4(0.0);
-    vec4 top = stuff(ink, first ? textureLod(wax, s / sheet, lod) : vec4(0.0), lod, tooth.z);
-    vec3 base = top.rgb;
-    vec3 light = sheetLight(p, s, tooth, tip, dir);
-    if (!first) {
-      // The sheet above throws its shadow on this one, wider while it is being pulled away.
-      float h = 5.0 + 0.05 * length(pull.xy);
-      float w = 3.0 + h * 0.55;
-      light = mix(light, FILL * 0.8, 0.8 * smoothstep(w, -w, rim(page(at + lean * h * 0.8, pull))));
-    }
-    // The cut edge: bright where it faces the lamp.
-    vec2 off = s - sheet * 0.5, near = sheet * 0.5 - abs(off);
-    vec2 face = near.x < near.y ? vec2(off.x > 0.0 ? 1.0 : -1.0, 0.0) : vec2(0.0, off.y > 0.0 ? 1.0 : -1.0);
-    base *= 1.0 + smoothstep(-1.8, -0.6, e) * (dot(face, normalize(lean)) > 0.0 ? 0.16 : -0.42);
-    return base * light + gloss(p, tooth) * top.a;
-  }
-
-  // The desk: dark linoleum, a broad dull sheen where the lamp stands.
-  vec3 broad = textureLod(grit, at * gritScale * 0.31, max(fine - 1.5, 0.0)).xyz;
-  vec3 n = normalize(vec3((g.xy + broad.xy - 1.0) * 0.08, 1.0));
-  vec3 l = normalize(toLamp), v = normalize(eye - p), h = normalize(l + v);
-  float corner = smoothstep(0.55, 1.0, abs(q3.x / sheet.x * 2.0 - 1.0)) * smoothstep(0.55, 1.0, abs(q3.y / sheet.y * 2.0 - 1.0));
-  float rise = 9.0 + 30.0 * corner, wide = 4.0 + rise * 0.5;
-  float under1 = smoothstep(wide, -wide, min(rim(page(at + lean * rise, pile)), rim(page(at + lean * rise, next))));
-  float lifted = 9.0 + 0.05 * length(pull.xy);
-  float above = smoothstep(lifted, -lifted, rim(page(at + lean * lifted, pull)));
-  float dark = max(under1, above) * 0.9;
-  float hidden = max(dark, 0.95 * shade(p, tip, dir));
-  vec3 e = shine(p, n, 0.0) * (1.0 - hidden);
-  float sheen = pow(max(dot(n, h), 0.0), 22.0) * 0.16 + pow(max(dot(n, h), 0.0), 4.0) * 0.02;
-  return desk * (0.9 + 0.25 * broad.z) * (e + FILL * (1.0 - 0.6 * under1)) + e * sheen * 0.45;
-}
+/**
+ * The pencil by itself, sharp and standing still, on a clear ground. It is the only solid thing in the
+ * picture; the second program blurs it as the lens and the shutter would.
+ */
+const redlinePencilFrag = `${redlineCommon}
+uniform sampler2D stamp;
+uniform float finer;            // size of a pixel in the stamp's texels, where the tip is
 
 /* What shiny things see: the lamp, the dark room, the lit paper below. */
 vec3 room(vec3 p, vec3 r, float rough) {
   vec3 l = normalize(lamp - p);
   float c = dot(r, l);
   vec3 sky = vec3(0.018) + WARM * power * (smoothstep(1.0 - 0.035 - rough * 0.25, 1.0 - 0.012, c) * mix(3.2, 0.7, rough) + 0.05 * pow(max(c, 0.0), 6.0));
-  return mix(sky, paper * WARM * power * 0.42, smoothstep(0.05, -0.25, r.z));
+  return mix(sky, paper * WARM * power * 0.42, 1.0 - smoothstep(-0.25, 0.05, r.z));
 }
 
 /* A hexagonal prism cut by a cone: both are convex, so one entry and one exit are all there is to find.
    The scallops where lacquer meets wood come out by themselves. */
-bool pencil(vec3 ro, vec3 rd, vec3 tip, vec3 dir, out float hitAt, out vec3 color) {
-  hitAt = 1e9;
+bool pencil(vec3 ro, vec3 rd, out vec3 color) {
   color = vec3(0.0);
   vec3 bx = normalize(cross(dir, vec3(0.0, 0.0, 1.0)) + vec3(1e-5, 0.0, 0.0)), by = cross(bx, dir);
   vec3 q = ro - tip;
@@ -222,7 +131,6 @@ bool pencil(vec3 ro, vec3 rd, vec3 tip, vec3 dir, out float hitAt, out vec3 colo
     else t1 = min(t1, lo);
   }
   if (t0 >= t1 || t0 <= 0.0) return false;
-  hitAt = t0;
   vec3 p = a + d * t0, world = ro + rd * t0;
   vec2 out2 = p.xy / max(length(p.xy), 1e-4);
   vec3 n, base;
@@ -251,7 +159,7 @@ bool pencil(vec3 ro, vec3 rd, vec3 tip, vec3 dir, out float hitAt, out vec3 colo
     base = red * 0.60;
     if (side == 1) {
       vec2 st = vec2((p.z - girth * 9.0) / (girth * 13.0), 0.5 + 0.5 * across * (dot(p.xy, f) < 0.0 ? -1.0 : 1.0));
-      if (st.x > 0.0 && st.x < 1.0) base = mix(base, vec3(0.86, 0.84, 0.80), textureLod(stamp, st, 1.0).a * 0.92);
+      if (st.x > 0.0 && st.x < 1.0) base = mix(base, vec3(0.86, 0.84, 0.80), textureLod(stamp, st, finer).a * 0.92);
     }
   }
   vec3 wn = normalize(bx * n.x + by * n.y + dir * n.z);
@@ -264,78 +172,201 @@ bool pencil(vec3 ro, vec3 rd, vec3 tip, vec3 dir, out float hitAt, out vec3 colo
   return true;
 }
 
-/* A ray from somewhere on the lens through a point of the picture. */
-void aimRay(vec2 s, vec2 disc, out vec3 from, out vec3 rd) {
-  vec3 ray = fwd + right * (s.x * tanY) + up * (s.y * tanY);
-  from = eye + (right * disc.x + up * disc.y) * lens;
-  rd = normalize(eye + ray * focus - from);
-}
-/* Order in which the first few points already cover the lens. */
-vec2 iris(float i, float seed) {
-  float w = 6.2831853 * (seed + i * 0.6180340);
-  return vec2(cos(w), sin(w)) * sqrt(fract(0.37 + seed + i * 0.7548777));
-}
-vec2 spot(float i) { return ((gl_FragCoord.xy + fract(vec2(0.7548777, 0.5698403) * (i + 0.5)) - 0.5) * 2.0 - res) / res.y; }
+void main() {
+  vec4 sum = vec4(0.0);
+  for (int i = 0; i < 4; i++) {
+    // Four points of a turned square: enough for a clean edge.
+    vec2 at = i == 0 ? vec2(-0.125, -0.375) : i == 1 ? vec2(0.375, -0.125) : i == 2 ? vec2(0.125, 0.375) : vec2(-0.375, 0.125);
+    vec2 s = ((gl_FragCoord.xy + at) * 2.0 - res) / res.y;
+    vec3 c;
+    if (pencil(eye, normalize(fwd + right * (s.x * tanY) + up * (s.y * tanY)), c)) sum += vec4(min(c, vec3(3.0)), 1.0);
+  }
+  o = sum * 0.25;
+}`;
 
-/* The desk and everything lying flat on it. */
-vec3 flatWorld(vec2 s, float seed) {
-  vec3 ray = fwd + right * (s.x * tanY) + up * (s.y * tanY);
-  vec3 p = eye - ray * (eye.z / ray.z);
-  float deep = dot(p - eye, fwd), foot = deep * tanY * 2.0 / res.y * 0.8, blot = lens * abs(deep - focus) / focus;
-  vec2 q = page(p.xy, pullA);
-  float d = rim(q), clear = blot * 1.5 + 4.0;
-  float fine = max(log2(max(foot, blot * 1.2) * gritScale * 256.0), 0.0);
-  vec3 tip = mix(tipA, tipB, 0.5), dir = normalize(dirA + dirB);
-  // Most of the picture is one plain surface, and its light changes slowly: ask once, and spend the taps on the print.
-  if (pullA == pullB && d < -clear) {
-    vec3 g = textureLod(grit, p.xy * gritScale, fine).xyz, tooth = vec3(g.xy * 2.0 - 1.0, g.z);
-    float taps = blot < foot ? 2.0 : max(3.0, floor(samples * 0.36));
-    float wide = blot < foot ? foot * 0.75 : max(foot, blot * 2.2 / sqrt(taps)), lod = max(log2(wide * texel), 0.0);
-    vec4 all = vec4(0.0);
+/** The desk, the paper and what is on it; then the pencil in front, out of focus where it leaves the page. */
+const redlineFrag = `${redlineCommon}
+uniform sampler2D print, wax, under, grit, layer;
+uniform float lens, focus, taps, pencilTaps;
+uniform vec2 sheet;             // size of a proof
+uniform float texel, gritScale; // texels per unit
+uniform float waxed;            // is there any wax on the page?
+uniform vec3 pull, rush, next, pile; // where a sheet lies: shift and turn; and how far the top one goes while the shutter is open
+uniform float lift;             // how high the top sheet is above the pile
+uniform float lampSize;
+uniform vec3 desk;
+uniform vec4 zone;              // the pencil's place in the picture: from, to
+uniform vec4 haze;              // blur of the lens at both ends, signed, and half the pencil's width there
+uniform vec4 smear;             // way of both ends while the shutter is open
+
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+
+/* Page coordinates of a point of the desk, for a sheet that was moved and turned about its middle. */
+vec2 page(vec2 p, vec3 pose) {
+  vec2 q = p - pose.xy - sheet * 0.5;
+  float c = cos(pose.z), s = sin(pose.z);
+  return vec2(c * q.x + s * q.y, c * q.y - s * q.x) + sheet * 0.5;
+}
+float rim(vec2 q) { vec2 d = abs(q - sheet * 0.5) - sheet * 0.5; return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0); }
+
+/* Share of a spot of size w that lies inside an edge at distance e. */
+float inside(float e, float w) { return 1.0 - smoothstep(-w, w, e); }
+
+/* How much of the lamp the pencil hides from a point on the paper. */
+float shade(vec3 p) {
+  if (girth <= 0.0) return 0.0;
+  vec3 l = lamp - p, w = tip - p;
+  float far = length(l);
+  l /= far;
+  float b = dot(dir, l), d = dot(dir, w), e = dot(l, w);
+  float q = clamp((b * e - d) / max(1.0 - b * b, 1e-4), 0.0, reach);
+  vec3 a = tip + dir * q;
+  float s = max(dot(a - p, l), 0.0);
+  float gap = length(a - p - l * s);
+  float r = min(girth * 0.95, 0.06 * girth + q * SHARP);
+  float soft = lampSize * s / far + 0.6;
+  return (1.0 - smoothstep(r - soft, r + soft, gap)) * min(1.0, r / soft);
+}
+
+/*
+ One sheet at one pixel. ex, ey: the pixel's own footprint on it; blot: radius of the lens blur; way: motion.
+ Print and wax are averaged over all three before any light falls on them. That is what keeps edges clean.
+*/
+vec3 sheetAt(vec3 p, vec2 q, vec2 ex, vec2 ey, float blot, vec2 way, float foot, float top, float bend) {
+  vec3 g = textureLod(grit, q * gritScale, max(log2(max(foot, blot) * gritScale * 256.0), 0.0)).xyz;
+  vec2 slope = g.xy * 2.0 - 1.0;
+  vec4 ink = vec4(0.0), mark = vec4(0.0);
+  float fast = length(way);
+  // Sharp pixels need few looks, blurred ones more.
+  float n = min(fast > foot * 2.0 ? min(taps * 2.0, 20.0) : blot > foot * 0.9 ? taps : max(4.0, floor(taps * 0.5)), 24.0);
+  float size = 0.62 * foot + blot, lod = max(log2(max(1.25 * size / sqrt(n), 1.7 * fast / n) * texel), 0.0);
+  q += slope * 0.7 * (1.0 - smoothstep(0.35, 1.3, foot)); // ink creeps along the fibres
+  // One look at a small copy tells whether there is anything here at all. Most of a page is white, and most of a letter black.
+  float far = max(log2((size + fast * 0.5) * 2.6 * texel) + 1.0, 0.0);
+  vec2 spot = q / sheet;
+  if (top > 0.5) { ink = textureLod(print, spot, far); if (waxed > 0.5) mark = textureLod(wax, spot, far); }
+  else ink = textureLod(under, spot, far);
+  if ((ink.a > 0.002 && ink.a < 0.998) || mark.a > 0.002) {
+    vec2 d = vec2(1.0, 0.0);
+    bool marked = mark.a > 0.002;
+    ink = mark = vec4(0.0);
     for (float i = 0.0; i < 24.0; i++) {
-      if (i >= taps) break;
-      vec2 at = (q + iris(i, seed) * max(blot, foot * 0.5)) / sheet;
-      all += stuff(textureLod(print, at, lod), textureLod(wax, at, lod), lod, tooth.z);
+      if (i >= n) break;
+      d = vec2(-0.7373688 * d.x - 0.6754903 * d.y, 0.6754903 * d.x - 0.7373688 * d.y); // the golden angle
+      vec2 k = d * sqrt((i + 0.5) / n);
+      vec2 at = (q + (ex * k.x + ey * k.y) * 0.62 + k * blot + way * ((i + 0.5) / n - 0.5)) / sheet;
+      if (top > 0.5) { ink += textureLod(print, at, lod); if (marked) mark += textureLod(wax, at, lod); }
+      else ink += textureLod(under, at, lod);
     }
-    all /= taps;
-    return all.rgb * sheetLight(p, q, tooth, tip, dir) + gloss(p, tooth) * all.a;
+    ink /= n;
+    mark /= n;
   }
-  if (min(d, min(rim(page(p.xy, next)), rim(page(p.xy, pile)))) > clear) return ground(p.xy, 0.0, fine, tip, dir, pullA);
-  // Edges, and anything that moves.
-  vec3 sum = vec3(0.0), lo = vec3(9.0), hi = vec3(-9.0);
-  float n = 0.0, spread = 1.5 / sqrt(samples);
-  for (float i = 0.0; i < 48.0; i++) {
-    if (i >= samples || (i == settle && pullA == pullB && all(lessThan(hi - lo, vec3(0.012) + lo * 0.06)))) break;
-    vec3 from, rd;
-    aimRay(spot(i), iris(i, seed), from, rd);
-    vec3 at = from - rd * (from.z / rd.z);
-    float w = max(foot, 2.0 * blot * spread);
-    vec3 c = ground(at.xy, max(log2(w * texel), 0.0), max(log2(w * gritScale * 256.0), 0.0), tip, dir, mix(pullA, pullB, fract(seed + i * 0.5436890)));
-    lo = min(lo, c); hi = max(hi, c); sum += c; n++;
+  vec3 base = paper * (0.985 + 0.03 * g.z);
+  if (ink.a > 0.002) base = mix(base, toLinear(ink.rgb / ink.a), ink.a * (0.998 - 0.012 * smoothstep(0.75, 1.0, g.z)));
+  if (mark.a > 0.002) base = mix(base, toLinear(mark.rgb / mark.a), pow(mark.a, 0.8) * (1.0 - 0.35 * ink.a));
+  // A sheet is never quite flat: it bellies, and its corners rise.
+  vec2 u = q / sheet;
+  vec2 belly = vec2(cos(u.x * 5.1 + u.y * 2.3) + bend, cos(u.y * 4.3 - u.x * 1.7)) * 0.016;
+  vec3 light = shine(p, normalize(vec3(slope * 0.22 + belly, 1.0)), 0.0) * (1.0 - 0.93 * shade(p)) + FILL;
+  vec3 c = base * light;
+  if (ink.a > 0.01) {
+    // Wet black catches a trace of the lamp.
+    vec3 h = normalize(normalize(lamp - p) + normalize(eye - p));
+    c += WARM * power * pow(max(dot(h, normalize(vec3(slope * 0.25, 1.0))), 0.0), 40.0) * 0.008 * ink.a;
   }
-  return sum / n;
+  return c;
+}
+/* The cut edge: bright where it faces the lamp. */
+float cut(vec2 q, float e, float foot) {
+  vec2 off = q - sheet * 0.5, near = sheet * 0.5 - abs(off), lean = lamp.xy - aim.xy;
+  float face = near.x < near.y ? sign(off.x) * lean.x : sign(off.y) * lean.y;
+  return 1.0 + smoothstep(-1.8 - foot, -0.6, e) * (face > 0.0 ? 0.16 : -0.42);
+}
+
+/* The desk: dark linoleum, a broad dull sheen where the lamp stands. */
+vec3 deskAt(vec3 p, vec2 lean, float foot) {
+  float fine = max(log2(foot * gritScale * 256.0), 0.0);
+  vec3 g = textureLod(grit, p.xy * gritScale, fine).xyz, broad = textureLod(grit, p.xy * gritScale * 0.31, max(fine - 1.5, 0.0)).xyz;
+  vec3 n = normalize(vec3((g.xy + broad.xy - 1.0) * 0.08, 1.0));
+  vec3 h = normalize(normalize(lamp - p) + normalize(eye - p));
+  vec2 q = page(p.xy, pile);
+  float corner = smoothstep(0.55, 1.0, abs(q.x / sheet.x * 2.0 - 1.0)) * smoothstep(0.55, 1.0, abs(q.y / sheet.y * 2.0 - 1.0));
+  float rise = 9.0 + 30.0 * corner, wide = 4.0 + rise * 0.5, high = 9.0 + lift;
+  float low = inside(min(rim(page(p.xy + lean * rise, pile)), rim(page(p.xy + lean * rise, next))), wide);
+  float hidden = max(max(low, inside(rim(page(p.xy + lean * high, pull)), high)) * 0.9, 0.95 * shade(p));
+  vec3 e = shine(p, n, 0.0) * (1.0 - hidden);
+  float gleam = max(dot(n, h), 0.0);
+  return desk * (0.9 + 0.25 * broad.z) * (e + FILL * (1.0 - 0.6 * low)) + e * (pow(gleam, 22.0) * 0.072 + pow(gleam, 4.0) * 0.009);
+}
+
+vec3 flatWorld(vec2 s, vec3 ray, vec2 at, vec2 ex, vec2 ey) {
+  float deep = eye.z / -ray.z, foot = max(length(ex), length(ey)), blot = lens * abs(deep - focus) / focus;
+  float w = 0.75 * foot + blot;
+  // The top sheet is a little nearer to the lens while it is being taken away.
+  vec3 p = vec3(eye.xy - ray.xy * ((eye.z - lift) / ray.z), lift);
+  bool still = lift == 0.0;
+  vec2 q = still ? p.xy : page(p.xy, pull);
+  float d = rim(q);
+  // Its edge stays an edge, however fast it goes: a blurred one would look like glass.
+  float w1 = still ? w : w + 1.5;
+  vec3 c = vec3(0.0);
+  float over = inside(d, w1);
+  if (over < 1.0) {
+    vec3 g = vec3(at, 0.0);
+    vec2 lean = (lamp.xy - at) / lamp.z, q2 = page(at, next);
+    float d2 = rim(q2), d3 = rim(page(at, pile)), paperHere = inside(min(d2, d3), w);
+    if (paperHere < 1.0) c = deskAt(g, lean, foot);
+    if (paperHere > 0.0) {
+      vec3 b = sheetAt(g, q2, ex, ey, blot, vec2(0.0), foot, 0.0, 0.0);
+      // The sheet above throws its shadow on this one, wider and softer the higher it is: a tight dark line and a broad veil.
+      float high = 5.0 + lift, soft = 3.0 + high * 0.6;
+      float dark = inside(rim(page(at + lean * high, pull)), soft);
+      if (!still) dark = max(dark, 0.75 * inside(d - 4.0, 16.0));
+      b *= mix(vec3(1.0), vec3(0.16, 0.165, 0.18), dark * 0.92) * cut(d2 < d3 ? q2 : page(at, pile), min(d2, d3), foot);
+      c = mix(c, b, paperHere);
+    }
+  }
+  if (over > 0.0) {
+    vec2 way = still ? vec2(0.0) : page(p.xy, pull + rush * 0.5) - page(p.xy, pull - rush * 0.5);
+    float tail = still ? 0.0 : 1.0 - smoothstep(0.0, 260.0, sheet.x - q.x); // the end that drags curls up a little
+    vec3 t = sheetAt(p, q, ex, ey, blot, way, foot, 1.0, -9.0 * tail);
+    if (d > -9.0) t *= cut(q, d, foot);
+    c = mix(c, t, over);
+  }
+  return c;
 }
 
 void main() {
-  float seed = ign(gl_FragCoord.xy);
   vec2 s = (gl_FragCoord.xy * 2.0 - res) / res.y;
-  vec3 sum = vec3(0.0);
-  float n = 0.0, met = 0.0;
-  vec2 along = zone.zw - zone.xy;
-  float u = clamp(dot(s - zone.xy, along) / max(dot(along, along), 1e-6), 0.0, 1.0);
-  if (girth > 0.0 && length(s - zone.xy - along * u) < mix(zoneWide.x, zoneWide.y, u)) {
-    for (float i = 0.0; i < 48.0; i++) {
-      if (i >= samples || (i == settle * 2.0 && met == 0.0)) break;
-      float shut = fract(seed + i * 0.5436890);
-      vec3 from, rd, c;
-      float t;
-      aimRay(spot(i), iris(i, seed), from, rd);
-      if (pencil(from, rd, mix(tipA, tipB, shut), normalize(mix(dirA, dirB, shut)), t, c)) { sum += min(c, vec3(3.0)); met++; }
-      n++;
+  vec3 ray = fwd + right * (s.x * tanY) + up * (s.y * tanY);
+  vec2 at = eye.xy - ray.xy * (eye.z / ray.z);
+  vec2 ex = dFdx(at), ey = dFdy(at);
+  vec4 front = vec4(0.0);
+  if (girth > 0.0) {
+    vec2 along = zone.zw - zone.xy;
+    float u = clamp(dot(s - zone.xy, along) / max(dot(along, along), 1e-6), 0.0, 1.0);
+    float blur = abs(mix(haze.x, haze.y, u));
+    vec2 way = mix(smear.xy, smear.zw, u);
+    if (length(s - zone.xy - along * u) < blur + mix(haze.z, haze.w, u) + length(way) + 6.0 / res.y) {
+      float half1 = res.y * 0.5, size = blur * half1 + 0.5 * length(way) * half1;
+      if (size < 0.6) front = textureLod(layer, uv, 0.0);
+      else {
+        // Each look covers its share of the lens through the smaller copies of the layer, so none stands out.
+        float n = min(pencilTaps, 32.0), lod = max(log2(2.3 * size / sqrt(n)), 0.0);
+        float turn = 0.9 * ign(gl_FragCoord.xy); // one step of the spiral is enough to break it up
+        vec2 d = vec2(cos(turn), sin(turn));
+        for (float i = 0.0; i < 32.0; i++) {
+          if (i >= n) break;
+          d = vec2(-0.7373688 * d.x - 0.6754903 * d.y, 0.6754903 * d.x - 0.7373688 * d.y);
+          vec2 k = d * (sqrt((i + 0.5) / n) * blur) + way * (fract(i * 0.6180340 + 0.5) - 0.5);
+          front += textureLod(layer, uv + k * half1 / res, lod);
+        }
+        front /= n;
+      }
     }
   }
-  vec3 c = met > 0.0 ? sum / met : vec3(0.0);
-  if (met < n || n == 0.0) c = mix(flatWorld(s, seed), c, n > 0.0 ? met / n : 0.0);
+  vec3 c = front.rgb;
+  if (front.a < 0.996) c += flatWorld(s, ray, at, ex, ey) * (1.0 - front.a);
   c = c * (1.0 + c * 0.05) / (1.0 + c * 0.17); // a soft shoulder, so the brightest paper keeps its tooth
   o = vec4(toSrgb(c) + dither(gl_FragCoord.xy), 1.0);
 }`;
@@ -350,13 +381,21 @@ class RedlinePlate implements Tex {
     this.gl = gl;
     this.tex = gl.createTexture()!;
   }
-  send(c: HTMLCanvasElement) {
+  /** Send the whole canvas, or only a box of it: x, y, width, height. */
+  send(c: HTMLCanvasElement, box?: readonly number[]) {
     const { gl } = this;
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    if (c.width === this.width && c.height === this.height) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    const same = c.width === this.width && c.height === this.height;
+    if (same && box) {
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, box[0]);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, box[1]);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, box[0], box[1], box[2], box[3], gl.RGBA, gl.UNSIGNED_BYTE, c);
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    } else if (same) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, c);
     else {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c);
       this.width = c.width;
@@ -376,13 +415,19 @@ export interface RedlineShot {
   /** Point the lens is focused on. */
   sharp: Vec3;
   lens: number;
-  pull: [Vec3, Vec3];
+  /** Where the top sheet is, how far it goes while the shutter is open, and its height above the pile. */
+  pull: Vec3;
+  rush: Vec3;
+  lift: number;
   next: Vec3;
+  /** Is there any wax on the page? */
+  waxed: boolean;
   lamp: Vec3;
   aim: Vec3;
   paper: string;
   desk: string;
   red: string;
+  /** Point and direction of the pencil when the shutter opens and when it closes. */
   tip: [Vec3, Vec3];
   dir: [Vec3, Vec3];
   girth: number;
@@ -393,6 +438,7 @@ export interface RedlineShot {
 }
 
 export const REDLINE_PILE: Vec3 = [9, 13, 0.012]; // how the next proof lies under the first
+export const REDLINE_GRAIN = 0.8; // units per texel of the paper's tooth, the same for wax and scene
 
 export class RedlineScene {
   readonly print: RedlinePlate;
@@ -400,15 +446,19 @@ export class RedlineScene {
   readonly under: RedlinePlate;
   private stamp: RedlinePlate;
   private g: GL;
-  private program;
+  private pencil;
+  private picture;
   private grit: Tex;
+  private layer: Target;
   constructor(canvas: HTMLCanvasElement) {
     const g = (this.g = new GL(canvas));
-    this.program = g.program(quadVert, redlineFrag);
+    this.pencil = g.program(quadVert, redlinePencilFrag);
+    this.picture = g.program(quadVert, redlineFrag);
     this.print = new RedlinePlate(g.gl);
     this.wax = new RedlinePlate(g.gl);
     this.under = new RedlinePlate(g.gl);
     this.stamp = new RedlinePlate(g.gl);
+    this.layer = g.target(4, 4, { float: true });
     this.grit = g.texture({ data: redlineGrit(), width: 256, height: 256, channels: 4 }, { repeat: true, mipmap: true });
     // Foil on the barrel.
     const c = document.createElement('canvas');
@@ -424,30 +474,53 @@ export class RedlineScene {
   }
   draw(s: RedlineShot, sheet: [number, number]) {
     const { g } = this;
-    const { camera: c } = s;
+    const { gl } = g;
+    const { camera: c, reach, girth } = s;
+    const { width: W, height: H } = g.canvas;
     const rgb = (css: string) => linear(css).slice(0, 3);
-    const n = s.still ? 32 : s.quality > 0.8 ? 12 : s.quality > 0.5 ? 9 : 6;
+    const mid = (a: Vec3, b: Vec3): Vec3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
     const focus = redlineProject(c, s.sharp)[2];
-    // Which part of the picture the pencil can touch, however much it is out of focus.
-    const { reach } = s;
-    const ends = s.girth ? [0, 1].map((i) => {
-      const at = s.tip.map((p, j) => redlineProject(c, add3(p, s.dir[j], i * reach)));
-      const [x, y, z] = [0, 1, 2].map((a) => (at[0][a] + at[1][a]) / 2);
-      const wide = (s.girth * 1.15 + (s.lens * Math.abs(z - focus)) / focus) / (z * c.tan) + Math.hypot((at[0][0] - at[1][0]) * c.aspect, at[0][1] - at[1][1]) / 2;
-      return { x: x * c.aspect, y, wide: wide + 8 / g.canvas.height };
-    }) : [{ x: 9, y: 9, wide: 0 }, { x: 9, y: 9, wide: 0 }];
+    const tip = mid(...s.tip), dir = unit3(mid(...s.dir));
+    const common = {
+      res: [W, H], eye: c.eye, fwd: c.fwd, right: c.right, up: c.up, tanY: c.tan,
+      lamp: s.lamp, aim: s.aim, power: 1.22, paper: rgb(s.paper), red: rgb(s.red), tip, dir, girth, reach,
+    };
     g.blend('off');
+    // Both ends of the pencil in the picture: where, how wide, how blurred, how far they move. All of it is linear in between.
+    const ends = [0, reach].map((far) => {
+      const at = [0, 1].map((i) => redlineProject(c, add3(s.tip[i], s.dir[i], far)));
+      const [x, y, z] = redlineProject(c, add3(tip, dir, far));
+      return { x: x * c.aspect, y, half: (girth * 1.15) / (z * c.tan), haze: (s.lens / c.tan) * (1 / focus - 1 / z), dx: (at[1][0] - at[0][0]) * c.aspect, dy: at[1][1] - at[0][1] };
+    });
+    if (girth) {
+      g.resize(this.layer, W, H);
+      g.begin(this.layer);
+      const edge = (k: 'x' | 'y', by: 1 | -1, size: number, off: number) => {
+        const v = by * Math.max(...ends.map((e) => by * e[k] + e.half));
+        return clamp(Math.round((v * H + off) / 2) + by * 2, 0, size);
+      };
+      const x0 = edge('x', -1, W, W), x1 = edge('x', 1, W, W), y0 = edge('y', -1, H, H), y1 = edge('y', 1, H, H);
+      if (x1 > x0 && y1 > y0) {
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(x0, y0, x1 - x0, y1 - y0);
+        const near = redlineProject(c, add3(tip, dir, girth * 15))[2];
+        this.pencil.use({ ...common, stamp: this.stamp, finer: Math.max(0, Math.log2(((2 * near * c.tan) / H / (girth * 13)) * 1024)) });
+        g.draw();
+        gl.disable(gl.SCISSOR_TEST);
+      }
+      gl.bindTexture(gl.TEXTURE_2D, this.layer.tex);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    }
     g.begin(null);
-    this.program.use({
-      print: this.print, wax: this.wax, under: this.under, grit: this.grit, stamp: this.stamp,
-      res: [g.canvas.width, g.canvas.height], eye: c.eye, fwd: c.fwd, right: c.right, up: c.up, tanY: c.tan,
-      lens: s.lens, focus, samples: n, settle: s.still ? 7 : 4,
-      sheet, texel: this.print.width / sheet[0], gritScale: 1 / (256 * 0.6),
-      pullA: s.pull[0], pullB: s.pull[1], next: s.next, pile: REDLINE_PILE,
-      lamp: s.lamp, aim: s.aim, lampSize: 85, power: 1.22,
-      paper: rgb(s.paper), desk: rgb(s.desk), red: rgb(s.red),
-      tipA: s.tip[0], tipB: s.tip[1], dirA: s.dir[0], dirB: s.dir[1], girth: s.girth, reach,
-      zone: [ends[0].x, ends[0].y, ends[1].x, ends[1].y], zoneWide: [ends[0].wide, ends[1].wide],
+    const [a, b] = ends;
+    this.picture.use({
+      ...common, print: this.print, wax: this.wax, under: this.under, grit: this.grit, layer: this.layer,
+      lens: s.lens, focus, taps: s.still ? 16 : s.quality > 0.8 ? 9 : s.quality > 0.5 ? 7 : 5, pencilTaps: s.still ? 32 : s.quality > 0.8 ? 16 : s.quality > 0.5 ? 12 : 9,
+      sheet, texel: this.print.width / sheet[0], gritScale: 1 / (256 * REDLINE_GRAIN), waxed: s.waxed ? 1 : 0,
+      pull: s.pull, rush: s.rush, lift: s.lift, next: s.next, pile: REDLINE_PILE,
+      lampSize: 85, desk: rgb(s.desk),
+      zone: [a.x, a.y, b.x, b.y], haze: [a.haze, b.haze, a.half, b.half], smear: [a.dx, a.dy, b.dx, b.dy],
     });
     g.draw();
   }

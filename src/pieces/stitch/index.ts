@@ -18,7 +18,7 @@ const params = {
   yarn: color('#0a0a0a', '繡線顏色'),
   live: color('#f0240a', '動線顏色', { hint: '正在走針或被抽走的那一段線' }),
   thread: num(9.5, '線粗', { min: 6, max: 24, step: 0.5, unit: '‰', hint: '相對於字級；越細針數越多' }),
-  longest: num(26, '最長針', { min: 4, max: 34, step: 1, unit: '線寬', hint: '筆畫比這更寬時，改用磚形接針' }),
+  longest: num(40, '最長針', { min: 4, max: 48, step: 1, unit: '線寬', hint: '筆畫比這更寬時，改用磚形接針' }),
   gloss: num(1, '線的光澤', { min: 0, max: 2, hint: '0 像棉線，2 像人造絲' }),
   weave: num(1.25, '布紋粗細', { min: 0.5, max: 2.5, step: 0.05, unit: '線寬', hint: '一根紗的寬度，以繡線為準' }),
   pucker: num(1, '布面皺縮', { min: 0, max: 2, hint: '繡線把布拉緊的程度' }),
@@ -30,27 +30,29 @@ const params = {
 type Options = Values<typeof params> & CommonOptions;
 
 function score(_: Options, n: number): Score {
-  // Seven strikes in time, then the machine opens up.
-  const slow = Math.min(7, n * 0.3), away: [number, number, number, number] = [0.5, 0, 0.9, 0.55];
+  // Five strikes in time, then the machine opens up. The plan gives the sewing its phrases: letters, and the strokes in them.
+  const slow = Math.min(5, n * 0.3);
   return {
     tracks: {
-      feed: { label: '走針', unit: '針', keys: [{ t: 0, v: -0.22, e: [0.4, 0, 0.8, 0.6] }, { t: 0.3, v: 0, e: 'linear' }, { t: 1.88, v: slow, e: away }, { t: 2.5, v: slow + (n - slow) * 0.07, e: [0.35, 0.3, 0.62, 0.92] }, { t: 4, v: n, e: [0.3, 0, 0.8, 0.6] }, { t: 4.6, v: n + 1 }] },
-      zoom: { label: '鏡頭拉遠', keys: [{ t: 0, v: 0, e: 'linear' }, { t: 1.9, v: 0.035, e: [0.5, 0, 0.16, 1] }, { t: 4.15, v: 1, e: 'linear' }, { t: 8, v: 1.03, e: [0.7, 0, 0.2, 1] }, { t: 9, v: 0 }] },
-      tilt: { label: '俯仰', unit: '°', keys: [{ t: 0, v: 50, e: 'linear' }, { t: 1.9, v: 46, e: [0.5, 0, 0.2, 1] }, { t: 4.3, v: 30, e: 'linear' }, { t: 8, v: 26, e: curves.swing }, { t: 9, v: 50 }] },
-      yaw: { label: '側角', unit: '°', keys: [{ t: 0, v: 24, e: 'linear' }, { t: 1.9, v: 20, e: [0.5, 0, 0.2, 1] }, { t: 4.4, v: -25, e: 'linear' }, { t: 8, v: -21, e: curves.swing }, { t: 9, v: 24 }] },
-      sun: { label: '光的方位', unit: '°', keys: [{ t: 0, v: 132, e: 'linear' }, { t: 2.4, v: 138, e: [0.4, 0, 0.6, 1] }, { t: 4, v: 128, e: [0.3, 0, 0.6, 1] }, { t: 6, v: 66, e: 'linear' }, { t: 8, v: 58, e: curves.swing }, { t: 9, v: 132 }] },
-      tug: { label: '拉線頭', unit: '×', keys: [{ t: 5.6, v: 0, e: [0.6, 0, 0.15, 1] }, { t: 6.05, v: 1, e: 'linear' }, { t: 7.6, v: 1, e: [0.5, 0, 0.8, 0.5] }, { t: 8, v: 3 }] },
-      pull: { label: '抽線', keys: [{ t: 5.95, v: 0, e: [0.62, 0, 0.72, 0.62] }, { t: 7.65, v: 1 }] },
-      heal: { label: '布面復原', keys: [{ t: 8.15, v: 0, e: [0.5, 0, 0.6, 1] }, { t: 8.92, v: 1 }] },
+      feed: { label: '走針', unit: '針', keys: [{ t: 0, v: -0.24, e: [0.4, 0, 0.8, 0.6] }, { t: 0.26, v: 0, e: 'linear' }, { t: 0.98, v: slow * 0.44, e: 'linear' }, { t: 1.38, v: slow, e: [0.55, 0, 0.8, 0.7] }, { t: 1.8, v: slow + (n - slow) * 0.07, e: [0.33, 0.33, 0.72, 0.86] }, { t: 4.65, v: n, e: [0.3, 0, 0.8, 0.6] }, { t: 5.2, v: n + 1 }] },
+      zoom: { label: '鏡頭拉遠', keys: [{ t: 0, v: 0, e: 'linear' }, { t: 1.3, v: 0.035, e: [0.5, 0, 0.7, 0.8] }, { t: 2.4, v: 0.54, e: [0.3, 0.3, 0.2, 1] }, { t: 4.75, v: 1, e: 'linear' }, { t: 8.4, v: 1.03, e: [0.7, 0, 0.2, 1] }, { t: 9.5, v: 0 }] },
+      tilt: { label: '俯仰', unit: '°', keys: [{ t: 0, v: 50, e: 'linear' }, { t: 1.4, v: 46, e: [0.5, 0, 0.2, 1] }, { t: 4.9, v: 30, e: 'linear' }, { t: 8.4, v: 26, e: curves.swing }, { t: 9.5, v: 50 }] },
+      yaw: { label: '側角', unit: '°', keys: [{ t: 0, v: 24, e: 'linear' }, { t: 1.4, v: 20, e: [0.5, 0, 0.2, 1] }, { t: 5, v: -25, e: 'linear' }, { t: 8.4, v: -21, e: curves.swing }, { t: 9.5, v: 24 }] },
+      sun: { label: '光的方位', unit: '°', keys: [{ t: 0, v: 132, e: 'linear' }, { t: 2, v: 138, e: [0.4, 0, 0.6, 1] }, { t: 4.6, v: 128, e: [0.3, 0, 0.6, 1] }, { t: 6.4, v: 66, e: 'linear' }, { t: 8.4, v: 58, e: curves.swing }, { t: 9.5, v: 132 }] },
+      tug: { label: '拉線頭', unit: '×', keys: [{ t: 6, v: 0, e: [0.6, 0, 0.15, 1] }, { t: 6.45, v: 1, e: 'linear' }, { t: 8, v: 1, e: [0.5, 0, 0.8, 0.5] }, { t: 8.4, v: 3 }] },
+      pull: { label: '抽線', keys: [{ t: 6.35, v: 0, e: [0.62, 0, 0.72, 0.62] }, { t: 8.05, v: 1 }] },
+      heal: { label: '布面復原', keys: [{ t: 8.6, v: 0, e: [0.5, 0, 0.6, 1] }, { t: 9.42, v: 1 }] },
     },
-    marks: [{ t: 0.3, label: '第一針' }, { t: 1.88, label: '加速' }, { t: 4, label: '繡完' }, { t: 5.6, label: '拉緊' }, { t: 6.05, label: '開始抽線' }, { t: 7.65, label: '全部拆完' }],
-    hold: 5.6,
-    end: 9,
+    marks: [{ t: 0.26, label: '第一針' }, { t: 1.38, label: '加速' }, { t: 4.65, label: '繡完' }, { t: 6, label: '拉緊' }, { t: 6.45, label: '開始抽線' }, { t: 8.05, label: '全部拆完' }],
+    hold: 6,
+    end: 9.5,
   };
 }
 
 const LENS = Math.tan((13.5 * Math.PI) / 180); // half the vertical angle of view
 const CUT = 0.38; // the thread is cut this far into the needle's way out
+const EYE = 0.232; // how far up the needle its eye is
+const DIVE = 4.6; // how deep the point goes, in threads: the eye stays in sight
 const NODES = 52; // points along any loose thread
 const LOW = 26; // of the working thread's points, this many lie between cloth and needle eye
 const FINER = 3; // drawn points per simulated one
@@ -241,7 +243,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const E = (i: number, c: number) => plan!.ends[clamp(i, 0, Math.max(0, plan!.count - 1)) * 4 + c];
   const axis: Point = [0.05, 0.06, 0.9969];
   const needleLength = () => plan!.thread * 34;
-  const needleAt = (t: number) => Math.min(at(host.score, 'feed', t), plan!.count + 1);
+  /** Which stitch is being sewn. The track runs evenly; the plan's phrasing says how much work each stitch is. */
+  const needleAt = (t: number) => {
+    const { pace, count: n } = plan!, v = at(host.score, 'feed', t);
+    if (v <= 0 || v >= n) return Math.min(v, n + 1);
+    let a = 0, b = n;
+    while (b - a > 1) { const m = (a + b) >> 1; if (pace[m] <= v) a = m; else b = m; }
+    return a + clamp((v - pace[a]) / (pace[a + 1] - pace[a] || 1));
+  };
   /** Stitches left while the thread is pulled. The hand pulls evenly; the cloth lets go in fits, corner by corner. */
   const leftAt = (t: number) => {
     const { toil, count: n } = plan!, want = toil[n] * (1 - at(host.score, 'pull', t));
@@ -265,14 +274,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const n = plan!.count, w = plan!.thread;
     if (f < 0 || f >= n) {
       const away = f < 0 ? -f : f - n;
-      const lift = w * 150 * away ** 1.6 - w * 7 * (1 - smooth(0, 0.07, away));
+      const lift = w * 150 * away ** 1.6 - w * DIVE * (1 - smooth(0, 0.07, away));
       for (let c = 0; c < 3; c++) out[c] = (c < 2 ? E(f < 0 ? 0 : n - 1, f < 0 ? c : c + 2) : 0) + axis[c] * lift;
       return;
     }
     const i = Math.floor(f), u = f - i, go = smooth(0.2, 0.7, u);
     for (let c = 0; c < 2; c++) out[c] = mix(i ? E(i - 1, c + 2) : E(0, c), E(i, c + 2), go);
     const len = Math.hypot(E(i, 2) - E(i, 0), E(i, 3) - E(i, 1));
-    out[2] = -w * 7 + smooth(0.07, 0.42, u) * (1 - smooth(0.68, 0.93, u)) * (w * 12 + len * 0.12);
+    out[2] = -w * DIVE + smooth(0.07, 0.42, u) * (1 - smooth(0.68, 0.93, u)) * (w * (DIVE + 5) + len * 0.12);
   };
   const tip: Point = [0, 0, 0];
   const work = new Float64Array(NODES * 3);
@@ -282,7 +291,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const n = plan!.count, w = plan!.thread, L = needleLength();
     tipAt(f, tip);
     const i = clamp(Math.floor(f), 0, n - 1);
-    const eye: Point = [tip[0] + axis[0] * L * 0.105, tip[1] + axis[1] * L * 0.105, tip[2] + axis[2] * L * 0.105];
+    const eye: Point = [tip[0] + axis[0] * L * EYE, tip[1] + axis[1] * L * EYE, tip[2] + axis[2] * L * EYE];
     // Until the needle has arrived there is no thread in the cloth, only the end it carries.
     const sunk = f < 0 ? smooth(-0.12, 0, f) : 1, c0 = f >= n ? 2 : 0;
     const from: Point = [mix(eye[0], E(i, c0), sunk), mix(eye[1], E(i, c0 + 1), sunk), mix(eye[2], -w * 1.4, sunk)];
@@ -417,14 +426,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let framing: { x: number; y: number; span: number; wide: number } | null = null;
   /** Where to stand so that the word, seen from the angle of the hold, fills the frame as asked. */
   const frameWord = () => {
-    const { box } = plan!, a = host.width / host.height, wide = smooth(0.7, 2.6, (box.x1 - box.x0) / (box.y1 - box.y0));
+    const { box, lines } = plan!, a = host.width / host.height, wide = smooth(0.7, 2.6, (box.x1 - box.x0) / (box.y1 - box.y0));
     if (!plan!.count) return { x: 0, y: 0, span: host.height, wide };
     const { F, R, U } = pose(host.score.hold, wide);
     let x = (box.x0 + box.x1) / 2, y = (box.y0 + box.y1) / 2, span = host.height;
     for (let turn = 0; turn < 24; turn++) {
       const d = span / 2 / LENS, eye = [x - F[0] * d, y - F[1] * d, -F[2] * d];
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      for (const px of [box.x0, box.x1]) for (const py of [box.y0, box.y1]) {
+      for (const line of lines) for (const px of [line.x0, line.x1]) for (const py of [line.y0, line.y1]) {
         const v = [px - eye[0], py - eye[1], -eye[2]], dot = (q: number[]) => v[0] * q[0] + v[1] * q[1] + v[2] * q[2];
         const z = Math.max(d * 0.2, dot(F)), sx = dot(R) / z / LENS / a, sy = dot(U) / z / LENS;
         x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
@@ -441,10 +450,12 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   };
   const aim = (t: number): Aim => {
     const { count: N, thread: w } = plan!, whole = (framing ??= frameWord()), zoom = at(host.score, 'zoom', t);
-    const near = w * 22 * Math.max(1, (host.height / host.width) * 0.9);
+    // Close enough to count fibres, but the first stitches have to be in the picture from end to end.
+    const lead = N ? Math.hypot(E(2, 2) - E(2, 0), E(2, 3) - E(2, 1)) : 0;
+    const near = Math.max(w * 22 * Math.max(1, (host.height / host.width) * 0.9), (lead * 1.4 * host.height) / host.width);
     const span = near * Math.pow(whole.span / near, zoom);
     // Close up, the picture stays with the place where thread is going in, or coming out.
-    const keep = N ? clamp(1 - zoom * Math.abs(zoom)) : 0, seen = Math.min(clamp(needleAt(t), 0, N), leftAt(t));
+    const keep = N ? clamp(1 - Math.abs(zoom) ** 1.4) : 0, seen = Math.min(clamp(needleAt(t), 0, N), leftAt(t));
     const look = [mix(whole.x, front(seen, 0), keep) + noise1(t * 0.35, 8) * span * 0.01 * alive(t), mix(whole.y, front(seen, 1) + w * 3, keep) + noise1(t * 0.31, 9) * span * 0.01 * alive(t)];
     const dist = span / 2 / LENS, { F, R, U } = pose(t, whole.wide);
     return { eye: [look[0] - F[0] * dist, look[1] - F[1] * dist, -F[2] * dist], F, R, U, span, dist, look };
@@ -503,7 +514,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         coarse?.dispose();
         pricks?.dispose();
         if (field) gl.deleteTexture(field.tex);
-        const list = { ends: { size: 4, data: plan.ends, instanced: true }, bed: { size: 4, data: plan.bed, instanced: true }, tag: { size: 2, data: plan.tag, instanced: true } };
+        const list = { ends: { size: 4, data: plan.ends, instanced: true }, bed: { size: 4, data: plan.bed, instanced: true }, tag: { size: 4, data: plan.tag, instanced: true } };
         const names = ['corner', 'ends', 'bed', 'tag'];
         const arcs = (stations: number[]) => {
           const corner: number[] = [], index: number[] = [];
@@ -622,7 +633,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           gl.enable(gl.BLEND);
           gl.blendEquation(gl.MAX);
           gl.blendFunc(gl.ONE, gl.ONE);
-          holes.use({ vp, heal, left });
+          holes.use({ vp, heal, left, weave: w * o.weave });
           g.draw(pricks!, undefined, N);
           gl.blendEquation(gl.FUNC_ADD);
           gl.disable(gl.BLEND);
@@ -641,17 +652,22 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         const fi1 = Math.floor(clamp(f1, 0, Math.max(0, N - 1))), stride = Math.hypot(E(fi1, 2) - E(fi1, 0), E(fi1, 3) - E(fi1, 1));
         const smear = Math.max((Math.hypot(tip[0] - sx, tip[1] - sy) / copies) * 1.5, Math.min(((f1 - f0) * 2.5) / copies, 0.45) * stride);
         let flutter = smear;
+        // Many strikes in one exposure: thread and needle are everywhere and nowhere, and spread too thin to count.
+        const thin = 1 - 0.68 * smooth(0.3, 2, f1 - f0), rush = smooth(0.07, 0.28, f1 - f0);
         for (let m = 0; m < COPIES; m++) {
           const tm = m < copies ? now + (copies > 1 ? m / (copies - 1) - 0.5 : 0) * open : now;
           const weight = m < copies && N ? 1 / copies : 0;
           const fm = needleAt(tm);
           tipAt(clamp(fm, -1, N + 1), tip);
-          const there = fm > -0.999 && fm < N + 0.999 ? weight : 0;
+          const there = fm > -0.999 && fm < N + 0.999 ? weight * thin : 0;
           tips.set(tip, m * 4);
           tips[m * 4 + 3] = there;
           if (tm < cutAt) {
             workingThread(clamp(fm, -1, N + 1), tm, work);
             layRope(m, work, 0, NODES, there);
+            // Thread bunched up between hole and eye, or folded round the eye, would add up to sparks in a blur.
+            const e = LOW * 3 - 3, room = smooth(w * 2, w * 7, Math.hypot(work[e] - work[0], work[e + 1] - work[1], work[e + 2] - work[2]));
+            if (rush > 0) for (let k = 0; k < LOW + 14; k++) ropeData[((m + COPIES * 2) * NODES + k) * 4] *= 1 - rush * (1 - smooth(3, 13, Math.abs(k - LOW + 0.5)) * (k < LOW ? room : 1));
             ropeData.fill(0, (m + COPIES * 3) * NODES * 4, (m + COPIES * 3 + 1) * NODES * 4);
           } else {
             workingThread(clamp(fm, -1, N + 1), tm, work);
@@ -700,11 +716,16 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
         /* 3. light */
         tipAt(clamp(feed, -1, N + 1), tip);
-        const push = feed > 0 && feed < N ? smooth(w * 6, 0, Math.abs(tip[2] + w * 3)) * (feed % 1 > 0.5 ? 1 : -0.55) : 0;
+        // While the needle is in, the cloth goes down with it; on the way out it clings and is lifted a little.
+        const sunk = feed > 0 && feed < N ? smooth(w * 2.5, -w * 1.5, tip[2]) : 0, push = sunk * (feed % 1 > 0.5 ? 1 : mix(1, -0.5, smooth(0.05, 0.2, feed % 1)));
+        const down = tip[2] / axis[2];
+        // Where the working thread comes out it holds the cloth down until the next strike.
+        const seat = clamp(Math.floor(feed), 0, N - 1), grip = feed > 0 && left > 0 ? 0.85 * smooth(0.12, 0.3, feed % 1) * (1 - smooth(0.5, 0.68, feed % 1)) : 0;
+        const poke = grip > sunk ? [E(seat, 0), E(seat, 1), grip * (1 - rush)] : [tip[0] - axis[0] * down, tip[1] - axis[1] * down, push * (1 - rush)]; // at speed the cloth has no time to give
         g.begin(lit);
         shade.use({
           g0, g1, canvas, drape, field: field!, brush, shadows: cast, res: [cw, ch], jitter: [jx, jy], stage: [W, H], vp, eye, camR: R, camU: U, camF: F, fov: LENS,
-          thread: w, head, sewn, total: Math.max(N, 1), clear, press: heal, weave: w * o.weave, pucker: o.pucker, unit: small, touched: leaning ? 1 : 0, cloth, poke: [tip[0], tip[1], push],
+          thread: w, head, sewn, total: Math.max(N, 1), clear, press: heal, weave: w * o.weave, pucker: o.pucker, unit: small, touched: leaning ? 1 : 0, cloth, poke, root: [E(seat, feed >= N ? 2 : 0), E(seat, feed >= N ? 3 : 1), feed > -0.05 && left > 0 ? 1 - smooth(0.2, 0.6, zoom) : 0],
           yarn, live, lamp, lampRef, lampCol: lampOn, sky, pane, gloss: o.gloss,
           steps: still ? 8 : 5,
         });

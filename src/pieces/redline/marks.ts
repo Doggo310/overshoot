@@ -41,6 +41,8 @@ export function redlinePace(d: RedlineDiff, neat: number): RedlinePace {
 export interface RedlineNoteGlyph { a: number; x: number; y: number; size: number; turn: number }
 export interface RedlineMark { strokes: RedlineStroke[]; notes: RedlineNoteGlyph[] }
 
+const REDLINE_NOTE = 0.86; // size of written Latin letters, in ems of the headline
+
 /** What may not begin a line, or a piece of a handwritten line. */
 export const REDLINE_NOT_FIRST = /^[、。，．・：；？！）〕］｝〉》」』】’”…‥—～ー々!),.:;?\]}%]$/;
 const REDLINE_DOT = /^[，、。．；：]$/;
@@ -80,7 +82,7 @@ export function redlineWrite(chars: string[], spaced: boolean[], x: number, y: n
     const wide = isCjk(ch);
     // No two glyphs sit, lean or measure quite the same.
     const s = size * (1 + J(1) * (0.03 + 0.09 * loose));
-    const lean = -0.06 + J(2) * (0.03 + 0.09 * loose);
+    const lean = (g.own ? 0.2 : -0.06) + J(2) * (0.03 + 0.09 * loose);
     const turn = -0.035 + J(3) * (0.02 + 0.07 * loose);
     const by = y + J(4) * size * (0.02 + 0.07 * loose);
     const cos = Math.cos(turn), sin = Math.sin(turn);
@@ -121,7 +123,7 @@ export function redlineWrite(chars: string[], spaced: boolean[], x: number, y: n
           strokes.push(redlineStroke([last[0], last[1], (last[0] + pts[0]) / 2 + dy * 0.12, (last[1] + pts[1]) / 2 - dx * 0.12, pts[0], pts[1]], { ...hand, width: hand.width * 0.5, seed: seed + n }, { gap: 0, flick: 0.1, weight: 0.36, haste: 2, scale: s, glyph: notes.length }));
         }
       }
-      strokes.push(redlineStroke(pts, { ...hand, seed: seed + n }, { stride: 3, gap: n ? 0.035 : 0.07, flick: down && end > 0.3 ? 0.75 : 0.25, scale: s, glyph: notes.length }));
+      strokes.push(redlineStroke(pts, { ...hand, seed: seed + n }, { stride: 3, gap: n ? 0.035 : 0.07, flick: down && end > 0.3 && !g.own ? 0.75 : 0.25, swell: g.own ? 1 : 0.5, scale: s, glyph: notes.length }));
       last = pts.slice(-3);
     });
     notes.push({ a: first + k, x: pen, y: by, size: s, turn });
@@ -161,7 +163,7 @@ export function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace)
     const chars = d.after.slice(e.a0, e.a1);
     const spaced = d.spaced.slice(e.a0, e.a1);
     const ring = chars.length === 1 && redlineIsPunct(chars[0]);
-    const size = S * (isCjk(chars[0]) ? 0.66 : 0.64) * (ring ? 1.15 : 1) * (d.before.length ? 1 : 1.3);
+    const size = S * (isCjk(chars[0]) ? 0.7 : REDLINE_NOTE) * (ring ? 1.15 : 1) * (d.before.length ? 1 : 1.3);
     let spans: RedlineSpan[];
     if (e.kind === 'insert') {
       const prev: Glyph | undefined = block.glyphs[e.b0 - 1];
@@ -297,9 +299,9 @@ export function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace)
       const s = slips.find((v) => v.edit === k)!;
       if (d.before.length) {
         // A wedge driven between two letters, holding the new words up.
-        const tip = q.y - S * (q.wide ? 0.6 : 0.42), top = s.y + S * 0.07;
+        const tip = q.y - S * (q.wide ? 0.6 : 0.42), top = s.y + S * (q.wide ? 0.07 : 0.13);
         const reach = Math.min(S * 0.3, s.w * 0.5 + S * 0.06);
-        pull([q.x - reach * 0.8 + J(1, S * 0.03), top - S * 0.02, q.x - reach * 0.3, (top + tip) / 2, q.x + J(2, S * 0.015), tip, q.x + reach * 0.35, (top + tip) / 2 - S * 0.03, q.x + reach + J(3, S * 0.05), top - S * 0.09], { flick: 0.8, haste: 0.9 });
+        pull([q.x - reach * (q.wide ? 0.8 : 0.5) + J(1, S * 0.03), top - S * 0.02, q.x - reach * (q.wide ? 0.3 : 0.2), (top + tip) / 2, q.x + J(2, S * 0.015), tip, q.x + reach * 0.35, (top + tip) / 2 - S * 0.03, q.x + reach + J(3, S * 0.05), top - S * 0.09], { flick: 0.8, haste: 0.9 });
       }
     }
 

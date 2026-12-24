@@ -1,32 +1,31 @@
 import { glslKit } from '../../core';
 
 /**
- * One lamp, thrown out of focus. The aperture smears a point into a disc of radius c; dividing by
- * the disc's area keeps its light constant, so the same lamp is a burning point or a faint wide coin.
+ * One bulb, thrown out of focus. The aperture smears it into a disc of radius c; the light it had is
+ * spread over that disc and none is lost, so the same bulb is a white globe or a faint wide coin.
  */
 export const bokehLampVert = `#version 300 es
 layout(location = 0) in vec2 corner;
-layout(location = 1) in vec4 lamp;   // x, y, depth inside the curtain, power
-layout(location = 2) in float warm;
+layout(location = 1) in vec4 lamp;   // x, y, depth, brightness
+layout(location = 2) in vec2 kind;   // colour temperature, size
 uniform vec2 view, shift;
-uniform vec4 lens;                   // blur of the plane (signed, px), blur per unit of depth, lamp radius, size of the picture
+uniform vec4 lens;                   // blur at depth 0 (signed, px), blur per unit of depth, bulb radius, size of the picture
 uniform vec3 hue;
-uniform float res, depth;
+uniform float res, depth, open;
 out vec2 at, field;
-out vec3 disc;                       // disc radius, lamp radius, side of the focus (1 behind, 0 in front)
+out vec3 disc;                       // disc radius, bulb radius, side of the focus (1 behind, 0 in front)
 out vec3 light;
 void main() {
-  float c = lens.x + lamp.z * lens.y, r = max(lens.z * (0.55 + 0.27 * log2(1.0 + lamp.w)), 0.75 * res);
+  float c = lens.x + lamp.z * lens.y, r = lens.z * kind.y, shown = max(r, 0.75 * res);
   vec2 p = lamp.xy * lens.w + shift * (1.0 + lamp.z * depth);
-  float reach = max(abs(c), r) + 1.5 * res;
+  float reach = abs(c) + shown + 1.5 * res;
   at = corner * reach;
   p += at;
   field = p / length(view);
-  disc = vec3(abs(c), r, step(0.0, c));
+  disc = vec3(abs(c), shown, step(0.0, c));
   // From white to light amber and no further.
-  vec3 tint = hue * mix(vec3(1.0, 1.0, 1.0), vec3(1.0, 0.8, 0.6), warm * warm);
-  // Wide discs are lifted a little: by the book they would be too thin to read as light.
-  light = tint * lamp.w * (1.0 + 0.024 * abs(c) / lens.z) / (lens.z * lens.z + c * c);
+  vec3 tint = hue * mix(vec3(1.0, 1.0, 1.0), vec3(1.0, 0.8, 0.6), kind.x * kind.x);
+  light = tint * lamp.w * (1.0 + open * abs(c)) * r * r / max(shown * shown, c * c);
   gl_Position = vec4(p / view, 0.0, 1.0);
 }`;
 
@@ -46,8 +45,9 @@ void main() {
     p *= mix(1.0, cos(a) / cos(s * 0.25), 0.86);
   }
   float d = length(p), big = max(c, disc.y);
-  float w = max(2.0 * min(disc.y, c), 1.4 * res);
-  float k = smoothstep(0.0, 1.0, (big + 0.5 * res - d) / w);
+  // A disc of radius c smeared over a globe of radius r: full inside, gone at c + r.
+  float less = min(disc.y, c), w = max(2.0 * less, 1.4 * res);
+  float k = smoothstep(0.0, 1.0, (big + max(less, 0.6 * res) - d) / w);
   float r = clamp(d / c, 0.0, 1.0);
   // The lens piles light on the rim behind the focus and in the middle in front of it; the polish of
   // an aspherical element leaves faint rings.
@@ -57,12 +57,91 @@ void main() {
   // Towards the corners the barrel cuts the far side of the pupil: cat's eyes.
   float barrel = length(at / c - field * 0.7) - 1.03 + dot(field, field) * 0.1;
   profile *= 1.0 - smoothstep(-0.03 - res / c, 0.03 + res / c, barrel);
-  // A sharp lamp is a hot point with a soft edge, not a dot.
+  // A sharp bulb is a globe: a hot filament, and glass that glows less towards its edge.
   float soft = d / big;
-  k *= mix(1.6 * exp(-3.2 * soft * soft), profile, smoothstep(0.6, 4.0, c / disc.y));
+  k *= mix(0.35 + 2.6 * exp(-7.0 * soft * soft), profile, smoothstep(0.6, 3.0, c / disc.y));
   // Coloured glass, white filament: it shows only while the lamp itself is sharp.
   float burn = core * smoothstep(0.95, 0.35, d / disc.y) * smoothstep(1.2, 0.3, c / disc.y);
   o = vec4(mix(light, vec3(max(light.r, max(light.g, light.b))) * filament, burn) * k, 1.0);
+}`;
+
+/** Every bulb throws a pool of light on the metal behind it. Baked once per word. */
+export const bokehPoolVert = `#version 300 es
+layout(location = 0) in vec2 corner;
+layout(location = 1) in vec4 lamp;
+uniform vec4 rect;
+uniform float pitch;
+out vec2 at;
+out float power;
+void main() {
+  at = corner * 4.0;
+  power = min(lamp.w, 3.0);
+  gl_Position = vec4((lamp.xy + at * pitch - rect.xy) / (rect.zw - rect.xy) * 2.0 - 1.0, 0.0, 1.0);
+}`;
+export const bokehPoolFrag = `#version 300 es
+precision highp float;
+in vec2 at;
+in float power;
+out vec4 o;
+void main() {
+  float d = dot(at, at), h = 0.3;
+  o = vec4(vec3(power * h * sqrt(h) / pow(d + h, 1.5) * smoothstep(16.0, 6.0, d)), 1.0);
+}`;
+
+/** The letters without their bulbs: an open metal tray, seen from the middle of the frame. Baked once per word. */
+export const bokehTrayFrag = `#version 300 es
+precision highp float;
+in vec2 uv;
+uniform sampler2D edge, pool;
+uniform vec4 rect;
+uniform float deep, line;
+out vec4 o;
+float to(vec2 p) { vec2 q = (p - rect.xy) / (rect.zw - rect.xy); return texture(edge, vec2(q.x, 1.0 - q.y)).r; }
+void main() {
+  vec2 p = mix(rect.xy, rect.zw, uv);
+  float px = (rect.z - rect.x) / float(textureSize(edge, 0).x);
+  float front = to(p / (1.0 + deep)), back = to(p), lit = texture(pool, uv).r;
+  float inside = smoothstep(0.7, -0.7, front / px), floor_ = smoothstep(0.7, -0.7, back / px);
+  // The back is dark enamel, the side walls are bare and close to the bulbs, the lip catches their light.
+  float panel = 0.028 * lit * smoothstep(0.0, -4.0 * line, back);
+  float wall = 0.1 * lit;
+  float lip = smoothstep(line, line * 0.35, abs(front + line * 0.5)) * (0.04 + 0.5 * lit);
+  o = vec4(vec3(inside * mix(wall, panel, floor_) + lip), 1.0);
+}`;
+
+/** The tray through the lens: the same disc of confusion as its bulbs, taken from the baked picture. */
+export const bokehSheetVert = `#version 300 es
+layout(location = 0) in vec2 corner;
+uniform vec2 view, shift;
+uniform vec4 lens, rect;
+uniform float res;
+out vec2 at;
+void main() {
+  vec2 half_ = (rect.zw - rect.xy) * 0.5, mid = (rect.xy + rect.zw) * 0.5;
+  at = corner * (half_ + abs(lens.x) + 2.0 * res);
+  gl_Position = vec4(((mid + at) * lens.w + shift) / view, 0.0, 1.0);
+}`;
+export const bokehSheetFrag = `#version 300 es
+precision highp float;
+in vec2 at;
+uniform sampler2D tray;
+uniform vec4 lens, rect;
+uniform vec3 hue;
+uniform float res;
+out vec4 o;
+void main() {
+  vec2 size = rect.zw - rect.xy;
+  float c = abs(lens.x), fine = float(textureSize(tray, 0).x) / size.x;
+  bool sharp = c < 0.7 * res;
+  float lod = log2(max(1.0, fine * max(res, sharp ? 0.0 : c * 0.5)));
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < 16; i++) {
+    float k = float(i) + 0.5;
+    vec2 q = (at + (sharp ? 0.0 : c) * sqrt(k / 16.0) * vec2(cos(k * 2.39996), sin(k * 2.39996))) / size + 0.5;
+    if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) sum += textureLod(tray, q, lod).rgb;
+    if (sharp) { sum *= 16.0; break; }
+  }
+  o = vec4(sum / 16.0 * hue, 1.0);
 }`;
 
 /**
@@ -72,7 +151,7 @@ void main() {
 export const bokehStarVert = `#version 300 es
 layout(location = 0) in vec2 corner;
 layout(location = 1) in vec4 lamp;
-layout(location = 2) in float warm;
+layout(location = 2) in vec2 kind;
 uniform vec2 view, shift;
 uniform vec4 lens;
 uniform vec3 hue;
@@ -81,10 +160,10 @@ out vec2 at;
 out vec3 light;
 void main() {
   float c = (lens.x + lamp.z * lens.y) / lens.z;
-  float force = pow(lamp.w / 220.0, 0.7), sharp = 1.0 / (1.0 + c * c * 0.35);
+  float force = pow(lamp.w / 33.0, 0.7), sharp = 1.0 / (1.0 + c * c * 0.35);
   vec2 p = lamp.xy * lens.w + shift * (1.0 + lamp.z * depth);
   at = corner;
-  light = hue * mix(vec3(1.0), vec3(1.0, 0.84, 0.62), warm * warm) * min(force * 2.0, 1.6) * sharp;
+  light = hue * mix(vec3(1.0), vec3(1.0, 0.84, 0.62), kind.x * kind.x) * min(force * 2.0, 1.6) * sharp;
   gl_Position = vec4((p + corner * size * force * step(0.02, sharp)) / view, 0.0, 1.0);
 }`;
 export const bokehStarFrag = `#version 300 es

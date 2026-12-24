@@ -451,8 +451,9 @@ export function pressBody(ch: string, font: string, px: number, cell: number, sk
         if (value[e] < 0) ring.push(corner(e));
         if (value[e] < 0 !== value[(e + 1) % 4] < 0) ring.push(cross(c, e, value, 0));
       }
-      const cuts = ring.filter((q) => q.sd === 0);
-      if (cuts.length === 2) side(cuts[0], cuts[1]);
+      // Along the outline with the ink on the left, so that walls facing away can be left out.
+      const cuts = ring.filter((q) => q.sd === 0), out = cuts.findIndex((q) => value[q.side] < 0);
+      if (cuts.length === 2) side(cuts[out], cuts[1 - out]);
       for (let q = 1; q < rings.length && ring.length > 2; q++) {
         const level = rings[q];
         const outer: Spot[] = [];

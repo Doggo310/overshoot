@@ -1,4 +1,5 @@
 import { clamp, distanceField, isCjk, measurer, rasterize, trace } from '../../core';
+import { redlineLetter } from './letters';
 
 /**
  * Handwriting without stroke data. A glyph of a pen-like font is thinned to its centre line, the
@@ -10,6 +11,8 @@ export interface RedlineGlyph {
   strokes: number[][];
   /** Advance width in em. */
   w: number;
+  /** Written by the built-in hand, which leans and joins its letters. */
+  own?: boolean;
 }
 
 const REDLINE_EM = 84; // raster size used for thinning
@@ -293,11 +296,13 @@ function redlineOrder(list: number[][]): number[][] {
   return sort(items).map((q) => q.p);
 }
 
-/** Strokes for one grapheme in a pen-like font. */
+/** Strokes for one grapheme: Latin letters as the editor writes them, the rest from a pen-like font. */
 export function redlineGlyph(ch: string, font: string): RedlineGlyph {
   const id = `${font}\u0000${ch}`;
   const known = redlineGlyphs.get(id);
   if (known) return known;
+  const letter = redlineLetter(ch);
+  if (letter) { redlineGlyphs.set(id, { ...letter, own: true }); return redlineGlyphs.get(id)!; }
   const r = rasterize(ch, font, REDLINE_EM, 3);
   const { width: w, height: h, data } = r;
   const field = distanceField(r);

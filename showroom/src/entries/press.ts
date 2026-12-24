@@ -21,7 +21,7 @@ export const entry: Entry = {
       name: 'GIVE',
       options: {
         text: 'GIVE', font: '900 "OS Wide", "OS Sans TC", sans-serif', letter: '#f0240a', slab: '#f4f4f2', ground: '#0a0a0a',
-        pressure: 0.72, softness: 0.3, bounce: 0.9, plump: 0.4, grain: 0.15, light: -30,
+        pressure: 0.72, softness: 0.3, bounce: 0.9, plump: 0.4, grain: 0.45, light: -30,
       },
     },
   ],

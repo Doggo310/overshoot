@@ -2,25 +2,27 @@ import {
   GL, InputTrack, Sim, at, clamp, color, curves, define, font, hash, linear, num, pick, quadVert, smooth, text,
   type CommonOptions, type Host, type Mesh, type Renderer, type Score, type Target, type Values,
 } from '../../core';
-import { hangBokehWord, type BokehCurtain } from './lamps';
-import { bokehDownFrag, bokehLampFrag, bokehLampVert, bokehPrintFrag, bokehRaiseFrag, bokehStarFrag, bokehStarVert } from './shaders';
+import { BOKEH_DEEP, buildBokehSign, type BokehSign } from './lamps';
+import { bokehDownFrag, bokehLampFrag, bokehLampVert, bokehPoolFrag, bokehPoolVert, bokehPrintFrag, bokehRaiseFrag, bokehSheetFrag, bokehSheetVert, bokehStarFrag, bokehStarVert, bokehTrayFrag } from './shaders';
 
 /**
- * Bokeh: one focus pull between two words made of lamps, hung in the dark at two distances.
+ * Bokeh: one focus pull between two signs, hung in the dark at two distances.
  *
- * No lamp ever moves or changes. The lens does everything: the focus travels from the near word to
- * the far one, and the way back is the iris, stopped down until both are sharp and opened again.
+ * Nothing in the scene moves or changes. The lens does everything: the focus travels from the near word
+ * to the far one along a row of street lamps, passes the one red lamp exactly halfway, and the way back
+ * is the iris, stopped down until everything is sharp and opened again. Every bulb is drawn at every
+ * moment with all of its light, so a word never fades: it spreads.
  */
 const params = {
   near: text('NEAR', '前面的字', { max: 30, multiline: true }),
   far: text('FAR', '後面的字', { max: 30, multiline: true }),
   font: font('800 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'),
-  bulb: color('#ffdab2', '燈光顏色'),
-  mark: color('#f0240a', '中間那盞燈', { clear: true, hint: '掛在兩個字的正中間，焦點經過時才清楚' }),
+  bulb: color('#ffeeda', '燈光顏色'),
+  mark: color('#f0240a', '中間那盞燈', { clear: true, hint: '在兩個字的正中間，焦點走到一半時最清楚' }),
   ground: color('#050505', '暗處'),
-  pitch: num(1.6, '燈距', { min: 1, max: 4, step: 0.1, unit: '%', hint: '字裡燈與燈的間隔，相對於畫面；邊緣會密一倍' }),
-  loose: num(0.5, '錯落', { min: 0, max: 1, hint: '字的邊緣與內部有多不整齊' }),
-  air: num(14, '空中的燈', { min: 0, max: 40, step: 1, hint: '字的前後與上方，散在暗處的燈' }),
+  pitch: num(2.7, '燈距', { min: 1.6, max: 5, step: 0.1, unit: '%', hint: '燈泡與燈泡的間隔，相對於畫面' }),
+  wear: num(0.5, '老舊', { min: 0, max: 1, hint: '不亮和偏暗的燈泡有多少' }),
+  air: num(5, '路燈', { min: 0, max: 12, step: 1, hint: '從鏡頭前一路排到遠處的那一列燈' }),
   floor: num(0.5, '地面反光', { min: 0, max: 1 }),
   aperture: num(2.2, '光圈', { min: 1.2, max: 8, step: 0.1, unit: 'f/', hint: '越小，光斑越大' }),
   gap: num(1.6, '前後距離', { min: 0.3, max: 6, step: 0.1, unit: 'm', hint: '後面的字離前面的字多遠' }),
@@ -29,6 +31,7 @@ const params = {
 };
 type Options = Values<typeof params> & CommonOptions;
 
+const BRIGHT = 2.2; // a bulb in focus, in units of what the film takes for white
 const NEAR = 0.9; // metres from the lens to the near word
 const SMALLEST = 90; // f-number the iris closes to on the way back
 
@@ -46,7 +49,7 @@ function score(_: Options): Score {
       ] },
       iris: { label: '光圈葉片', keys: [{ t: rest, v: 0, e: [0.5, 0, 0.2, 1] }, { t: shut, v: 1, e: 'linear' }, { t: shut + 0.75, v: 1, e: [0.6, 0, 0.3, 1] }, { t: shut + 2, v: 0 }] },
       camera: { label: '機位', keys: [{ t: 0, v: -1, e: [0.3, 0.2, 0.7, 0.85] }, { t: rest, v: 1, e: [0.45, 0, 0.45, 1] }, { t: shut + 2.05, v: -1 }] },
-      breath: { label: '曝光', unit: '×', keys: [{ t: go, v: 1, e: curves.swing }, { t: go + 1.1, v: 1.12, e: curves.swing }, { t: land + 0.3, v: 1 }, { t: rest, v: 1, e: curves.settle }, { t: rest + 0.45, v: 0.8, e: curves.swing }, { t: shut + 0.2, v: 1.5, e: 'linear' }, { t: shut + 0.75, v: 1.5, e: curves.swing }, { t: shut + 1.6, v: 1 }] },
+      breath: { label: '曝光', unit: '×', keys: [{ t: go, v: 1, e: curves.swing }, { t: go + 1.1, v: 1.12, e: curves.swing }, { t: land + 0.3, v: 1 }, { t: rest, v: 1, e: curves.settle }, { t: rest + 0.45, v: 0.8, e: curves.swing }, { t: shut + 0.2, v: 1.2, e: 'linear' }, { t: shut + 0.75, v: 1.2, e: curves.swing }, { t: shut + 1.6, v: 1 }] },
     },
     marks: [{ t: 1.42, label: '找焦點' }, { t: go + 1.12, label: '正中間' }, { t: land + 0.35, label: '合焦' }, { t: shut + 0.35, label: '全部清楚' }],
     hold: rest,
@@ -67,23 +70,33 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
   const hdr = () => g.target(4, 4, { float: true });
   const scene = hdr();
-  // Large discs are soft by nature, and a crowd of them softer still: they are drawn at half, quarter or eighth size.
+  // Large discs are soft by nature: they are drawn at half, quarter or eighth size.
   const sizes = [scene, hdr(), hdr(), hdr()];
   const small = hdr();
   const glow = [hdr(), hdr(), hdr()];
+  const pool = hdr();
+  const edge = g.texture({ data: new Float32Array(1), width: 1, height: 1, channels: 1 }); // the letters' field, while a tray is baked
+  const pools = g.program(bokehPoolVert, bokehPoolFrag);
+  const press = g.program(quadVert, bokehTrayFrag);
+  const sheet = g.program(bokehSheetVert, bokehSheetFrag);
 
   const corner = { size: 2, data: new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]) };
-  const lampMesh = (lamps: Float32Array, warm: Float32Array) => g.mesh({ corner, lamp: { size: 4, data: lamps, instanced: true }, warm: { size: 1, data: warm, instanced: true } }, ['corner', 'lamp', 'warm']);
-  interface Word { hung: BokehCurtain; bright: Mesh; dim: Mesh }
+  const lampMesh = (lamps: Float32Array, kind: Float32Array) => g.mesh({ corner, lamp: { size: 4, data: lamps, instanced: true }, kind: { size: 2, data: kind, instanced: true } }, ['corner', 'lamp', 'kind']);
+  const card = g.mesh({ corner }, ['corner']);
+  interface Word { sign: BokehSign; strong: Mesh; weak: Mesh; all: Mesh }
   const words: (Word | null)[] = [null, null];
-  // Lamps that belong to no word, each at its own distance: x, y, distance (0 near word, 1 far word), power.
-  const AIR = 40;
-  const air = new Float32Array(AIR * 4);
-  const some = new Float32Array(AIR * 4);
-  const airWarm = new Float32Array(AIR);
-  const airMesh = lampMesh(some, airWarm);
+  const trays = [hdr(), hdr()];
+  // The street lamps, each at its own distance: x, y, distance (0 near word, 1 far word), brightness.
+  const ROW = 13;
+  const row = new Float32Array(ROW * 4);
+  const some = new Float32Array(ROW * 4);
+  const rowKind = new Float32Array(ROW * 2);
+  const someKind = new Float32Array(ROW * 2);
+  const rowMesh = lampMesh(some, someKind);
+  let red = -1; // which of them is the red one
   const one = new Float32Array(4);
-  const mark = lampMesh(one, new Float32Array(1));
+  const oneKind = new Float32Array(2);
+  const mark = lampMesh(one, oneKind);
   let W = 0;
   let H = 0;
 
@@ -111,49 +124,73 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   };
   const unit = () => Math.sqrt(W * H) * 0.79; // frame height of an equally large 8:5 picture
 
-  /** The one coloured lamp hangs in the open part of the far word's first letter. */
-  const red = () => (H > W ? [W * 0.275, H * 0.32] : [-W * 0.32, H * 0.31]);
   const FLOOR = 0.075; // where the floor meets the near word, in heights of the frame from the bottom
-  const hang = (i: 0 | 1) => {
+  /** The near word stands on the floor, the far one hangs in the opposite corner. They never overlap. */
+  const build = (i: 0 | 1) => {
     const o = host.opts;
     const S = unit();
-    const upright = H > W;
     const x = W / 2;
     const y = H / 2;
     const base = -y * (1 - 2 * FLOOR);
-    const box = upright
-      ? [[-x * 0.94, base, x * 0.2, y * 0.97], [-x * 0.3, base, x * 0.95, y * 0.95]][i]
-      : [[-x * 0.9, base, x * 0.9, y * 0.3], [-x * 0.9, -y * 0.4, x * 0.9, y * 0.92]][i];
-    // The large discs of one word would drown the other where the two overlap, so few of them start there.
-    const welcome = (px: number, py: number) => {
-      const q = upright ? px / x : py / y;
-      const inside = i ? smooth(-0.1, 0.5, q) : 1 - smooth(-0.45, 0.15, q);
-      return Math.hypot(px - red()[0], py - red()[1]) < S * 0.16 ? 0 : 0.12 + 0.88 * inside;
-    };
-    const hung = hangBokehWord(i ? o.far : o.near, o.font, box, i ? 1 : -1, i ? 1 : -1, upright, (o.pitch / 100) * S, S * 0.009, o.loose, o.seed + i * 50, welcome);
+    const tall = H > W;
+    const box = i
+      ? [tall ? -x * 0.88 : -x * 0.28, y * 0.16, x * 0.9, y * (tall ? 0.88 : 0.86)]
+      : [-x * 0.9, base, x * 0.9, -y * 0.1];
+    const sign = buildBokehSign(i ? o.far : o.near, o.font, box, i ? 1 : -1, i ? 1 : -1, (o.pitch / 100) * S, S * 0.011, o.wear, S * 0.14, o.seed + i * 50);
     const old = words[i];
-    if (old) for (const m of [old.bright, old.dim]) m.dispose();
-    const n = hung.bright;
-    words[i] = { hung, bright: lampMesh(hung.lamps.subarray(0, n * 4), hung.warm.subarray(0, n)), dim: lampMesh(hung.lamps.subarray(n * 4), hung.warm.subarray(n)) };
+    if (old) for (const m of [old.strong, old.weak, old.all]) m.dispose();
+    const { lamps, kind, strong: n, rect, across, down: rows } = sign;
+    words[i] = { sign, strong: lampMesh(lamps.subarray(0, n * 4), kind.subarray(0, n * 2)), weak: lampMesh(lamps.subarray(n * 4), kind.subarray(n * 2)), all: lampMesh(lamps, kind) };
+    /* Bake the tray: the light of the bulbs on it does not change, only the lens does. */
+    const fine = Math.min(1, 2048 / (rect[2] - rect[0]), 2048 / (rect[3] - rect[1]));
+    const w = Math.max(2, Math.round((rect[2] - rect[0]) * fine));
+    const h = Math.max(2, Math.round((rect[3] - rect[1]) * fine));
+    g.resize(pool, Math.ceil(w / 4), Math.ceil(h / 4));
+    g.begin(pool);
+    g.blend('add');
+    pools.use({ rect, pitch: sign.pitch });
+    if (sign.count) g.draw(words[i]!.all, gl.TRIANGLE_STRIP, sign.count);
+    g.blend('off');
+    gl.bindTexture(gl.TEXTURE_2D, edge.tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, across, rows, 0, gl.RED, gl.FLOAT, sign.field);
+    g.resize(trays[i], w, h);
+    g.begin(trays[i]);
+    press.use({ edge, pool, rect, deep: BOKEH_DEEP, line: Math.max(0.8, S * 0.0022) });
+    g.draw();
+    gl.bindTexture(gl.TEXTURE_2D, trays[i].tex);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   };
-  const scatter = () => {
-    const { seed } = host.opts;
-    for (let i = 0; i < AIR; i++) {
-      // Best of a few throws keeps them apart. One in three is in front, one between the words, one behind.
-      let best = -1;
-      for (let k = 0; k < 8; k++) {
-        const x = (hash(i, k, seed + 0.3) - 0.5) * W * 1.06;
-        const y = (hash(i, k, seed + 0.6) - 0.4) * H * 1.1;
-        let far = Math.hypot(red()[0] - x, red()[1] - y);
-        for (let j = 0; j < i; j++) far = Math.min(far, Math.hypot(air[j * 4] - x, air[j * 4 + 1] - y));
-        if (far > best) { best = far; air[i * 4] = x; air[i * 4 + 1] = y; }
-      }
-      const u = hash(i, 21, seed);
-      air[i * 4 + 2] = [0.2 + 0.6 * u, 1.12 + 0.3 * u, -0.2 - 0.45 * u][i % 3];
-      air[i * 4 + 3] = 40 + 120 * hash(i, 22, seed) ** 2;
-      airWarm[i] = hash(i, 23, seed);
+  /**
+   * A straight street of lamps at equal steps, from in front of the near word to beyond the far one.
+   * On screen it runs through the space the words leave open. A straight line in depth is also straight
+   * in 1 / distance, the unit a focus ring turns in, so the lamp halfway is sharp when the pull is halfway.
+   */
+  const street = () => {
+    const o = host.opts;
+    const S = unit();
+    const [near, far] = words.map((w) => w!.sign.ink);
+    const x = W / 2;
+    const y = H / 2;
+    const low = words[0]!.sign.count ? near[3] : -y * 0.4;
+    const high = words[1]!.sign.count ? far[1] : y * 0.4;
+    const wall = words[1]!.sign.count ? far[0] : x * 0.2;
+    const from = H > W ? [x * 0.72, low + (high - low) * 0.2] : [-x * 0.91, y * 0.82];
+    const to = H > W ? [-x * 0.5, low + (high - low) * 0.74] : [wall - (wall + x) * 0.2, Math.max(low + S * 0.17, y * 0.12)];
+    const span = 1 / NEAR - 1 / (NEAR + o.gap);
+    const middle = 1 / (1 / NEAR - span * 0.5);
+    const first = 1 / (1 / NEAR + span * 0.4);
+    const last = 1 / (1 / NEAR - span * 1.08);
+    const n = Math.round(o.air);
+    const step = (last - first) / Math.max(1, n);
+    red = Math.min(ROW - 1, Math.floor((middle - first) / step));
+    for (let i = 0; i < ROW; i++) {
+      const z = middle + (i - red) * step;
+      const u = (1 / NEAR - 1 / z) / span;
+      row.set([from[0] + (to[0] - from[0]) * u, from[1] + (to[1] - from[1]) * u, u, 18], i * 4);
+      rowKind.set([hash(i, 23, o.seed), middle / z], i * 2);
     }
-    airMesh.update('warm', airWarm);
   };
 
   return {
@@ -163,10 +200,10 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       host.needFont(o.font, o.near);
       host.needFont(o.font, o.far);
       const has = (...k: string[]) => k.some((n) => changed.has(n));
-      const both = has('*', 'size', 'font', 'pitch', 'loose', 'seed');
-      if (both || has('near')) hang(0);
-      if (both || has('far')) hang(1);
-      if (has('*', 'size', 'seed')) scatter();
+      const both = has('*', 'size', 'font', 'pitch', 'wear', 'seed');
+      if (both || has('near')) build(0);
+      if (both || has('far')) build(1);
+      if (both || has('near', 'far', 'air', 'gap')) street();
       return 1;
     },
     onInput: (t) => ring.forget(t),
@@ -199,73 +236,94 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
       /* ---- draw ---- */
       const view = [W / 2, H / 2];
-      // A deep red or blue lamp burns as bright to the eye as a white one would.
+      // A deep red or blue lamp is drawn a little brighter, or it would look weaker than a white one.
       const tint = linear(o.bulb).slice(0, 3);
-      const lift = Math.cbrt(clamp(0.7 / (tint[0] * 0.21 + tint[1] * 0.72 + tint[2] * 0.07 + 1e-4), 1, 4));
+      const lift = clamp(0.7 / (tint[0] * 0.21 + tint[1] * 0.72 + tint[2] * 0.07 + 1e-4), 1, 4) ** 0.12;
       const hue = tint.map((c) => c * lift);
       const most = Math.max(...tint, 1e-4);
       const filament = tint.map((c) => 0.8 + (0.2 * c) / most);
-      const radius = Math.max(S * 0.0027, 0.8 * grain);
-      const power = 1.5 * (S * 0.0027) ** 2;
+      const globe = S * 0.0068;
       const planes = [0, 1].map((i) => ({
         blur: (i - focus) * reach,
         shift: [mx * (i ? -1 : 1), my * (i ? -1 : 1)],
         zoom: breathe * (1 + dolly * (i ? -0.5 : 1)),
       }));
-      // A crowd of small lamps spread wide is only fog: it goes before it can grey the blacks.
-      const fog = planes.map((p) => { const k = 1 / (1 + (p.blur / (S * 0.034)) ** 2) ** 2; return k < 0.04 ? 0 : k * 2.4; });
       const rays = Number(o.blades) * 2 || 8;
-      /** Which size a disc of this blur is drawn at: 0 is full. */
-      const tierOf = (blur: number, crowd: boolean) => {
+      /**
+       * How much of a disc is drawn at which size: 0 is full, 3 an eighth. Between two sizes it is drawn at
+       * both, one fading into the other, so nothing jumps when the focus moves.
+       */
+      const limits = { strong: still ? [0.014, 0.05, 9] : [0.012, 0.034 + 0.016 * quality, 9], weak: [0.01, 0.022, 0.05] };
+      const share = (blur: number, tier: number, crowd: keyof typeof limits) => {
         const c = Math.abs(blur) / S;
-        if (crowd) return c < 0.007 ? 0 : c < 0.015 ? 1 : c < 0.03 ? 2 : 3;
-        if (c < 0.014) return 0;
-        return still || c < 0.035 + 0.02 * quality ? 1 : 2;
+        const past = (n: number) => (n < 0 ? 1 : n > 2 ? 0 : smooth(limits[crowd][n] * 0.85, limits[crowd][n] * 1.15, c));
+        return past(tier - 1) - past(tier);
       };
       const ember = linear(o.mark);
       const between = (0.5 - focus) * reach;
-      const sheer = 0.012 * reach;
-      // The narrower the iris, the longer the stars.
-      const flare = S * (0.055 + 0.035 * iris);
+      const lit = BRIGHT;
+      // By the book the widest discs would be too thin to read as light: the strong ones are lifted a little.
+      const open = 6.5 / S;
+      const flare = S * (0.04 + 0.03 * iris);
       const burst = { rays, size: flare, thin: Math.max(0.45 * grain, S * 0.0007) / flare };
       const into = (tier: number) => {
-        const common = { view, filament, blades: Number(o.blades), res: grain * (1 << tier) };
+        const common = { view, filament, blades: Number(o.blades), res: grain * (1 << tier), depth: 0 };
         for (const i of [1, 0]) {
           const { blur, shift, zoom } = planes[i];
-          const { hung, bright, dim } = words[i]!;
-          const lens = [blur, sheer, radius, zoom];
-          lamp.use({ ...common, shift, lens, hue: hue.map((c) => c * power), depth: 0.04, core: 1 });
-          if (hung.bright && tierOf(blur, false) === tier) g.draw(bright, gl.TRIANGLE_STRIP, hung.bright);
-          if (fog[i] && hung.count > hung.bright && tierOf(blur, true) === tier) {
-            lamp.use({ hue: hue.map((c) => c * power * fog[i]) });
-            g.draw(dim, gl.TRIANGLE_STRIP, hung.count - hung.bright);
+          const { sign, strong, weak } = words[i]!;
+          if (!sign.count) continue;
+          const lens = [blur, 0, Math.max(sign.globe, 0.8 * grain), zoom];
+          const crowd = share(blur, tier, 'weak');
+          if (crowd > 0.002) {
+            sheet.use({ view, shift, lens, rect: sign.rect, tray: trays[i], hue: hue.map((c) => c * lit * crowd), res: common.res });
+            g.draw(card, gl.TRIANGLE_STRIP);
+            lamp.use({ ...common, shift, lens, open: 0, hue: hue.map((c) => c * lit * crowd), core: 1 });
+            g.draw(weak, gl.TRIANGLE_STRIP, sign.count - sign.strong);
           }
-          if (!tier && hung.bright && Math.abs(blur) < radius * 7) {
-            star.use({ view, shift, lens, hue, depth: 0.04, ...burst });
-            g.draw(bright, gl.TRIANGLE_STRIP, hung.bright);
+          const few = share(blur, tier, 'strong');
+          if (few > 0.002) {
+            lamp.use({ ...common, shift, lens, open, hue: hue.map((c) => c * lit * few), core: 1 });
+            g.draw(strong, gl.TRIANGLE_STRIP, sign.strong);
+          }
+          // A star is made by the edges of a closed iris. Wide open there is none.
+          if (!tier && iris > 0.02 && Math.abs(blur) < S * 0.02) {
+            star.use({ view, shift, lens, hue: hue.map((c) => c * iris), depth: 0, ...burst, size: flare * Math.min(1, (sign.globe / globe) ** 1.4) });
+            g.draw(strong, gl.TRIANGLE_STRIP, sign.strong);
           }
         }
         let n = 0;
-        for (let i = 0; i < o.air; i++) if (tierOf((air[i * 4 + 2] - focus) * reach, false) === tier) { some.set(air.subarray(i * 4, i * 4 + 4), n * 4); n++; }
-        if (n) {
-          airMesh.update('lamp', some);
-          const own = { shift: [mx, my], lens: [-focus * reach, reach, radius, breathe], depth: -2 };
-          lamp.use({ ...common, ...own, hue: hue.map((c) => c * power), core: 1 });
-          g.draw(airMesh, gl.TRIANGLE_STRIP, n);
-          if (!tier) { star.use({ view, ...own, hue, ...burst }); g.draw(airMesh, gl.TRIANGLE_STRIP, n); }
+        for (let i = 0; i < Math.min(ROW, o.air); i++) {
+          const part = share((row[i * 4 + 2] - focus) * reach, tier, 'strong');
+          if (part <= 0.002 || (i === red && ember[3] > 0)) continue;
+          some.set(row.subarray(i * 4, i * 4 + 4), n * 4);
+          some[n * 4 + 3] *= part;
+          someKind.set(rowKind.subarray(i * 2, i * 2 + 2), n * 2);
+          n++;
         }
-        if (ember[3] > 0 && tierOf(between, false) === tier) {
-          one.set([...red(), 0, 150]);
+        const own = { shift: [mx, my], lens: [-focus * reach, reach, globe, breathe], depth: -2 };
+        if (n) {
+          rowMesh.update('lamp', some);
+          rowMesh.update('kind', someKind);
+          lamp.use({ ...common, ...own, open, hue: hue.map((c) => c * lit), core: 1 });
+          g.draw(rowMesh, gl.TRIANGLE_STRIP, n);
+          if (!tier && iris > 0.02) { star.use({ view, ...own, hue: hue.map((c) => c * iris), ...burst }); g.draw(rowMesh, gl.TRIANGLE_STRIP, n); }
+        }
+        const part = share(between, tier, 'strong');
+        if (ember[3] > 0 && red >= 0 && part > 0.002) {
+          one.set(row.subarray(red * 4, red * 4 + 4));
+          one[3] *= part * 0.55;
+          oneKind[1] = 1.35;
           mark.update('lamp', one);
-          lamp.use({ ...common, shift: [0, 0], lens: [between, 0, radius * 3, breathe], hue: ember.slice(0, 3).map((v) => v * power), depth: 0, core: 0 });
+          mark.update('kind', oneKind);
+          lamp.use({ ...common, ...own, open, hue: ember.slice(0, 3).map((v) => v * lit), core: 0 });
           g.draw(mark, gl.TRIANGLE_STRIP, 1);
-          if (!tier) { star.use({ view, shift: [0, 0], lens: [between, 0, radius, breathe], hue: ember.slice(0, 3), depth: 0, ...burst }); g.draw(mark, gl.TRIANGLE_STRIP, 1); }
         }
       };
       const up = (src: Target, to: Target) => { g.blend('add'); g.begin(to, null); raise.use({ src, weight: 1 }); g.draw(); };
       const q = [Math.ceil(cw / 4), Math.ceil(ch / 4)];
       const eighth = [Math.ceil(q[0] / 2), Math.ceil(q[1] / 2)];
-      const used = [0, 1, 2, 3].map((n) => [...planes.flatMap((p) => [tierOf(p.blur, false), tierOf(p.blur, true)]), tierOf(between, false)].includes(n));
+      const spread = [...planes.map((p) => p.blur), between, ...Array.from({ length: Math.min(ROW, o.air) }, (_, i) => (row[i * 4 + 2] - focus) * reach)];
+      const used = [0, 1, 2, 3].map((n) => spread.some((c, i) => share(c, n, 'strong') > 0.002 || (i < 2 && share(c, n, 'weak') > 0.002)));
       let below: Target | null = null;
       for (let n = 3; n >= 0; n--) {
         if (n && !used[n]) continue;
@@ -287,7 +345,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         g.resize(to, Math.max(2, i ? cw >> (i + 2) : q[0]), Math.max(2, i ? ch >> (i + 2) : q[1]));
         g.begin(to);
         const step = i ? 1 : 1.5;
-        down.use({ src: from, texel: [step / from.width, step / from.height], cap: i ? 60 : 5 });
+        down.use({ src: from, texel: [step / from.width, step / from.height], cap: i ? 60 : 3 });
         g.draw();
         from = to;
       });

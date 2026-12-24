@@ -5,7 +5,7 @@ import {
 import { PRESS_ROLL, pressBody, pressNest, pressStand, type PressBody } from './body';
 import { PRESS_CATCH, PRESS_DT, pressWorld, type PressPlace, type PressRoom, type PressState, type PressWorld } from './world';
 import {
-  PRESS_MAX, pressBlurFrag, pressCopyFrag, pressFrag, pressFrontFrag, pressFrontVert, pressNoiseFrag, pressSlabFrag, pressSlotFrag, pressSmearFrag, pressVert,
+  PRESS_MAX, pressBlurFrag, pressCopyFrag, pressFrag, pressFrontFrag, pressFoldFrag, pressFrontVert, pressNoiseFrag, pressSlabFrag, pressSlotFrag, pressSmearFrag, pressVert,
 } from './paint';
 
 /**
@@ -90,15 +90,18 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const layer = g.target(8, 8, { float: true });
   const sum = g.target(8, 8, { float: true });
 
-  /* Pores, dents and tooth are baked once into a tile that repeats every em. */
-  const noise = g.target(NOISE, NOISE);
-  g.begin(noise);
-  g.program(quadVert, pressNoiseFrag).use();
-  g.draw();
-  gl.bindTexture(gl.TEXTURE_2D, noise.tex);
-  gl.generateMipmap(gl.TEXTURE_2D);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.REPEAT);
+  /* Pores, dents and tooth, and the lines along which foam buckles, are baked once into tiles that repeat every em. */
+  const [noise, folds] = [pressNoiseFrag, pressFoldFrag].map((frag) => {
+    const tile = g.target(NOISE, NOISE);
+    g.begin(tile);
+    g.program(quadVert, frag).use();
+    g.draw();
+    gl.bindTexture(gl.TEXTURE_2D, tile.tex);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.REPEAT);
+    return tile;
+  });
 
   /* Multisampled stage for clean silhouettes. */
   const stage = gl.createFramebuffer()!;
@@ -438,7 +441,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       gl.disable(gl.DEPTH_TEST);
       g.blend('off');
       const frame = [-room.half - 0.3, -0.3, room.half * 2 + 0.6, Math.max(room.top, extent[3]) + 0.6];
-      const fine = Math.min(110, (still ? 420 : 300) / Math.max(frame[2], frame[3]));
+      const fine = Math.min(110, (still ? 420 : 216) / Math.max(frame[2], frame[3]));
       near.forEach((m, i) => {
         const w = Math.max(4, Math.round((frame[2] * fine) / (i > 1 ? 2 ** (i - 1) : 1))), h = Math.max(4, Math.round((frame[3] * fine) / (i > 1 ? 2 ** (i - 1) : 1)));
         g.resize(m, w, h);
@@ -480,7 +483,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
       film.expose(t, 0, 1, (_, target) => {
         const shared = {
-          near1: near[1], near2: near[2], near3: near[3], noise, frame, steel: [room.half, PROUD, slabAt, state.slope], toLight: L, eye: cam.eye,
+          near1: near[1], near2: near[2], near3: near[3], noise, folds, frame, steel: [room.half, PROUD, slabAt, state.slope], toLight: L, eye: cam.eye,
           camR: cam.r, camU: cam.u, camF: cam.f, lens, ground: clear ? [0.45, 0.45, 0.45] : linear(o.ground).slice(0, 3), slab: linear(o.slab).slice(0, 3), white: linear(o.letter).slice(0, 3),
           span: Math.max(room.half, room.top * 0.62), shade: o.shadow, back: o.thickness + 0.03,
         };
@@ -503,7 +506,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         if (mesh && tiles && bw > 0 && bh > 0) {
           g.resize(layer, W, H);
           if (samples > 1) { g.resize(sum, W, H); g.begin(sum); }
-          if (finest) sizeStage(W, H, still || quality > 0.8 ? finest : Math.min(2, finest));
+          if (finest) sizeStage(W, H, finest);
           gl.enable(gl.SCISSOR_TEST);
           gl.scissor(bx, by, bw, bh);
           for (let i = 0; i < samples; i++) {
@@ -516,9 +519,16 @@ function mount(host: Host<Values<typeof params>>): Renderer {
             gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
             if (finest) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); }
             foam.use({
-              ...shared, nodes: nodeTex, lag: lead + moment, thick: o.thickness, plump: o.plump, grain: o.grain, gloss: 0.9 - o.grain * 0.5, tiles, tilesSize: [tiles.width, tiles.height, 1 / em],
+              ...shared, nodes: nodeTex, lag: lead + moment, thick: o.thickness, plump: o.plump, grain: o.grain, gloss: 0.9 - Math.min(1, o.grain * 3), tiles, tilesSize: [tiles.width, tiles.height, 1 / em],
             });
-            g.draw(mesh);
+            gl.bindVertexArray(mesh.vao);
+            gl.drawElements(gl.TRIANGLES, faces, gl.UNSIGNED_INT, 0);
+            // Side walls that face away would only fight with the rim of the front for the same pixels.
+            gl.enable(gl.CULL_FACE);
+            gl.cullFace(gl.FRONT);
+            gl.drawElements(gl.TRIANGLES, mesh.count - faces, gl.UNSIGNED_INT, faces * 4);
+            gl.disable(gl.CULL_FACE);
+            gl.bindVertexArray(null);
             gl.disable(gl.DEPTH_TEST);
             if (finest) {
               gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
@@ -544,8 +554,13 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         g.begin(target as Target, null);
         g.blend('over');
         gl.enable(gl.SCISSOR_TEST);
-        gl.scissor(0, slabLow, W, H - slabLow);
-        plate.use({ ...shared, travel: spill });
+        // The working edge has all the detail and is a narrow strip; the sheet above it is cheap.
+        const bandTop = Math.min(H, slabHigh + Math.ceil(((0.06 + spill) * H * 1.2) / tall));
+        plate.use({ ...shared, travel: spill, band: 1 });
+        gl.scissor(0, slabLow, W, Math.max(0, bandTop - slabLow));
+        g.draw();
+        plate.use({ band: 0 });
+        gl.scissor(0, bandTop, W, H - bandTop);
         g.draw();
         gl.disable(gl.SCISSOR_TEST);
         g.blend('off');

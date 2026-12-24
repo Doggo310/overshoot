@@ -96,11 +96,13 @@ export function redlineStroke(pts: readonly number[], hand: RedlineHand, o: {
   weight?: number;
   /** Pace, 1 = normal. */
   haste?: number;
+  /** How much heavier it gets when pulled down than when pushed up: little for a mark, a lot for a letter. */
+  swell?: number;
   glyph?: number;
   /** Size of what is being drawn, px: sets the pace, since hands take about as long for big shapes as for small. */
   scale: number;
 }): RedlineStroke {
-  const { stride = 2, gap = 0.05, flick = 0.3, weight = 1, haste = 1, glyph = -1, scale } = o;
+  const { stride = 2, gap = 0.05, flick = 0.3, weight = 1, haste = 1, swell = 0.3, glyph = -1, scale } = o;
   const step = Math.max(0.9, hand.width * 0.3);
   const c = redlineCurve(pts, stride, step);
   const n = c.x.length;
@@ -130,10 +132,13 @@ export function redlineStroke(pts: readonly number[], hand: RedlineHand, o: {
     const s = i / Math.max(1, n - 1);
     const fast = speed[i] / top;
     const land = 0.5 + 0.5 * smooth(0, Math.min(0.5, (hand.width * 1.3) / Math.max(1, length)), s);
+    // A sharpened pencil held at a slant: heavy when it is pulled down, a hairline when it is pushed up.
+    const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2);
+    const heavy = (y[b] - y[a]) / Math.max(1e-6, Math.hypot(x[b] - x[a], y[b] - y[a]));
     const lift = 1 - flick * 0.85 * smooth(1 - Math.min(0.55, (hand.width * 7) / Math.max(1, length)), 1, s);
     const breath = 1 + noise1(s * length * 0.035 / Math.max(1, hand.width * 0.2) + 9, hand.seed + 0.2) * 0.13;
-    p[i] = clamp((0.5 + 0.5 * hand.pressure) * weight * land * lift * breath * (1.12 - 0.28 * fast));
-    w[i] = hand.width * 0.5 * c.k[i] * (0.52 + 0.62 * p[i]) * (0.35 + 0.65 * lift);
+    p[i] = clamp((0.5 + 0.5 * hand.pressure) * weight * land * lift * breath * (1.12 - 0.28 * fast) * (1 + 0.16 * swell * heavy));
+    w[i] = hand.width * 0.5 * c.k[i] * (0.52 + 0.62 * p[i]) * (0.35 + 0.65 * lift) * (1.03 + 0.38 * swell * heavy);
   }
   return { n, x, y, w, p, at, dur, gap, from: 0, to: 1, glyph };
 }
@@ -257,8 +262,8 @@ export function redlineInk(ctx: CanvasRenderingContext2D, s: RedlineStroke, wax:
     };
     if (rich) layer(1.12, 0, pat[clamp(l - 3, 0, REDLINE_LEVELS - 1)], 1);
     layer(0.86, 0.06, pat[clamp(l, 0, REDLINE_LEVELS - 1)], 1);
-    if (rich) layer(0.46, 0.16, pat[clamp(l + 1, 0, REDLINE_LEVELS - 1)], 0.8);
-    layer(0.8, 0, wax.color, 0.34 * clamp(s.p[i]) * (1 - fade));
+    layer(0.66, 0.06, pat[clamp(l + 2, 0, REDLINE_LEVELS - 1)], 0.95); // the core is dense, the grain shows at the edge
+    layer(0.74, 0, wax.color, 0.46 * clamp(s.p[i]) * (1 - fade));
     i = j;
   }
   ctx.globalAlpha = 1;
