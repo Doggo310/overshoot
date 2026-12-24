@@ -7,31 +7,42 @@ type Leaf = readonly [id: string, weight: number];
 interface Group { readonly dir: 'row' | 'col'; readonly weight: number; readonly kids: readonly Node[] }
 type Node = Leaf | Group;
 
+interface Hanging { opener: string; wide: Group; tall: Group }
+
 const row = (weight: number, ...kids: Node[]): Group => ({ dir: 'row', weight, kids });
 const col = (weight: number, ...kids: Node[]): Group => ({ dir: 'col', weight, kids });
 /** A place left empty on purpose. */
 const VOID = '';
-/** The picture that opens the wall runs past the margins to both edges of the window. */
-const OPENER = 'ambiform';
 const isLeaf = (n: Node): n is Leaf => Array.isArray(n);
 
-/** Hung by eye: one picture opens across the window, the rest change size and side so that no two rows rhyme. */
-const wide = col(1,
+/** Hung by eye, once per category: one picture opens across both edges of the window, the rest change size and side so that no two rows rhyme. */
+const type: Hanging = { opener: 'ambiform', wide: col(1,
   ['ambiform', 24],
   row(24, ['stretch', 40], ['carry', 60]),
   row(27, ['bokeh', 66], ['slitscan', 34]),
-  row(38, col(40, ['press', 48], ['redline', 52]), ['stitch', 60]));
-
-const tall = col(1,
+  row(38, col(40, ['press', 48], ['redline', 52]), ['stitch', 60])), tall: col(1,
   ['ambiform', 24],
   row(22, ['stretch', 42], ['carry', 58]),
   ['bokeh', 20],
   row(22, ['slitscan', 38], ['press', 62]),
-  row(22, ['stitch', 58], ['redline', 42]));
+  row(22, ['stitch', 58], ['redline', 42])) };
+
+const transitions: Hanging = { opener: 'whip', wide: col(1,
+  ['whip', 25],
+  row(26, ['burn', 60], ['tear', 40]),
+  row(24, ['leaf', 41], ['yank', 59]),
+  row(37, col(62, ['shatter', 54], ['miura', 46]), ['halftone', 38])), tall: col(1,
+  ['whip', 20],
+  row(22, ['burn', 56], ['tear', 44]),
+  ['yank', 20],
+  row(22, ['leaf', 44], ['shatter', 56]),
+  row(24, ['miura', 58], ['halftone', 42])) };
+const hangings = [type, transitions];
 
 /** Height over width on a phone, where the wall is one column. */
 const phone: Record<string, number> = {
   ambiform: 0.74, bokeh: 0.72, stitch: 0.8, stretch: 1.14, slitscan: 0.72, press: 1, carry: 0.72, redline: 0.72,
+  whip: 0.72, burn: 0.8, tear: 1, yank: 0.8, leaf: 0.8, shatter: 0.9, miura: 0.8, halftone: 1.1,
 };
 
 const prune = (n: Node, has: (id: string) => boolean): Node | null => {
@@ -59,7 +70,8 @@ export function compose(ids: string[], width: number, room: number, gap: number,
     return { height: y - gap, solve: () => out };
   }
   const landscape = width > 1180 || (width > 900 && width > room * 1.25);
-  let tree = prune(landscape ? wide : tall, (id) => ids.includes(id)) as Group | null;
+  const plan = hangings.find((x) => leaves(x.wide).some((id) => ids.includes(id)));
+  let tree = plan && prune(landscape ? plan.wide : plan.tall, (id) => ids.includes(id)) as Group | null | undefined;
   // A wall with rows missing is shorter by those rows, not stretched.
   const share = tree ? tree.kids.reduce((n, k) => n + (isLeaf(k) ? k[1] : k.weight), 0) / 100 : 0;
   const hung = new Set(tree ? leaves(tree) : []);
@@ -81,7 +93,7 @@ export function compose(ids: string[], width: number, room: number, gap: number,
     const out = new Map<string, Rect>();
     const want = (n: Node): number => (isLeaf(n) ? (n[0] === VOID ? 0 : interest(n[0])) : Math.max(...n.kids.map(want)));
     const place = (n: Node, r: Rect) => {
-      if (isLeaf(n)) { if (n[0] !== VOID) out.set(n[0], n[0] === OPENER ? { ...r, x: -margin, w: width + margin * 2 } : r); return; }
+      if (isLeaf(n)) { if (n[0] !== VOID) out.set(n[0], n[0] === plan?.opener ? { ...r, x: -margin, w: width + margin * 2 } : r); return; }
       const weights = n.kids.map((k) => (isLeaf(k) ? k[1] : k.weight) * (1 + 0.3 * want(k)));
       const sum = weights.reduce((a, b) => a + b, 0);
       const free = (n.dir === 'row' ? r.w : r.h) - gap * (n.kids.length - 1);

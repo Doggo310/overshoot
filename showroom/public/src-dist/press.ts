@@ -61,6 +61,30 @@
  *   quality      0                     0–1                       畫質：0 = 依裝置自動調整，1 = 固定最高
  */
 
+/* ================================================================================== core/media */
+
+/**
+ * Pictures from outside. A transition is given two of them, and gets each back as a plate: a canvas of
+ * exactly the stage's size, already cropped to fill it. One texture upload, and 0..1 is the whole stage.
+ */
+type Picture = HTMLImageElement | HTMLCanvasElement | HTMLVideoElement | ImageBitmap | OffscreenCanvas;
+/** The address of an image or a film, something already loaded, or a name given to provide(). Empty: a plain card. */
+type Media = string | Picture;
+
+interface Plate {
+  readonly canvas: HTMLCanvasElement;
+  /** Goes up whenever the picture changed: upload it again. */
+  readonly version: number;
+}
+/** Handed to define() by pieces that show pictures; the others do not carry this file along. */
+type MediaKit = (changed: () => void) => Plates;
+interface Plates {
+  /** The plate for one option. `wait` is set while something is still on its way. */
+  get(key: string, src: Media, width: number, height: number, scale: number): Plate & { wait?: Promise<unknown> };
+  /** The whole transition without a graphics card: one picture slides away from the other. */
+  standin(ctx: CanvasRenderingContext2D, from: HTMLCanvasElement, to: HTMLCanvasElement, w: number, h: number, share: number): void;
+}
+
 /* ================================================================================= core/params */
 
 /**
@@ -104,7 +128,11 @@ interface PickParam<T extends string = string> extends ParamBase<T> {
 interface FontParam extends ParamBase<string> {
   readonly kind: 'font';
 }
-type Param = NumParam | TextParam | ColorParam | ColorsParam | FlagParam | PickParam<any> | FontParam;
+/** A picture or a film the piece shows. */
+interface MediaParam extends ParamBase<Media> {
+  readonly kind: 'media';
+}
+type Param = MediaParam | NumParam | TextParam | ColorParam | ColorsParam | FlagParam | PickParam<any> | FontParam;
 type Params = Record<string, Param>;
 type Values<P extends Params> = { [K in keyof P]: P[K]['default'] };
 
@@ -285,6 +313,17 @@ function understudy(root: HTMLElement) {
   const swing = (x: number) => 1 - Math.exp(-6.5 * x) * Math.cos(9 * x); // over the mark, back, still
   return {
     canvas,
+    /** For a transition: the two pictures change places around `mid`, and back again on the way out. */
+    swap(plates: Plates, from: HTMLCanvasElement, to: HTMLCanvasElement, w: number, h: number, dpr: number, t: number, mid: number, hold: number, end: number) {
+      const [W, H] = [Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr))];
+      if (canvas.width !== W) canvas.width = W;
+      if (canvas.height !== H) canvas.height = H;
+      const ease = (x: number) => { const u = Math.min(1, Math.max(0, x)); return u * u * u * (u * (u * 6 - 15) + 10); };
+      const back = ease((t - hold) / Math.max(0.3, (end - hold) * 0.8));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (back > 0) plates.standin(ctx, to, from, w, h, back);
+      else plates.standin(ctx, from, to, w, h, ease((t - mid) / 0.9 + 0.5));
+    },
     draw(o: Record<string, unknown>, say: string, w: number, h: number, dpr: number, t: number, hold: number, end: number) {
       const [W, H] = [Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr))];
       if (canvas.width !== W) canvas.width = W;
@@ -519,6 +558,8 @@ interface Host<O> {
   canvas(): HTMLCanvasElement;
   /** Make sure a font is there for this text; layout() runs again when it arrives. */
   needFont(font: string, text: string): void;
+  /** The picture in a `media` option, cropped to the stage. For pieces defined with `media: mediaKit`. */
+  plate(key: string): Plate;
   /** Ask for a redraw while paused. */
   invalidate(): void;
 }
@@ -554,6 +595,8 @@ interface Definition<P extends Params> {
   settle?: number;
   /** The built-in demo pass, played when nobody touches the piece. */
   demo?: (o: Values<P> & CommonOptions, score: Score) => Touch[];
+  /** For pieces with `media` options called `from` and `to`: pass `mediaKit`. */
+  media?: MediaKit;
   /** What a screen reader hears. */
   say(o: Values<P> & CommonOptions): string;
 }
@@ -744,9 +787,17 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         if (have) return;
         fonts.push(document.fonts.load(css, sample).then(() => { if (!dead) { mark('font'); } }, () => {}));
       },
+      plate(key) {
+        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, width, height, sharp());
+        if (p.wait) fonts.push(p.wait);
+        return p;
+      },
       invalidate: () => wake(),
     };
     const fonts: Promise<unknown>[] = [];
+    const plates = def.media?.(() => { if (!dead) mark('media'); });
+    /** Pictures are made once, for the full resolution, whatever the quality of the moment. */
+    const sharp = () => Math.min(baseDpr(), 2400 / Math.max(width, height, 1));
     const wanted = new Set<string>();
     // A stylesheet may bring the font after the piece exists.
     const lateFont = (e: Event) => {
@@ -856,7 +907,8 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     function paint(t: number, must = false) {
       relayout(must || !!fixed);
       if (failed) {
-        extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
+        if (plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
+        else extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
         return;
       }
       if (!renderer || (pending.size && busy())) return;
@@ -1133,7 +1185,8 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     listen('click', () => { if (opts.trigger === 'click' || (opts.trigger === 'hover' && matchMedia('(hover: none)').matches)) replay(); });
 
     /* ---- the outside world ---- */
-    const poster = () => (score ? score.hold : 0) * (def.poster ?? 1);
+    // A transition waits on its first picture; for someone who wants no motion it has already happened.
+    const poster = () => (score ? score.hold : 0) * (def.media ? Number(opts.trigger === 'visible') : def.poster ?? 1);
     const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
       if (begun || !visible || !roomy()) return;

@@ -8,15 +8,15 @@
    "webgl2": true,
    "ts": {
     "file": "ambiform.ts",
-    "bytes": 127884,
-    "gzip": 44749,
-    "lines": 2728
+    "bytes": 131197,
+    "gzip": 45737,
+    "lines": 2781
    },
    "js": {
     "file": "ambiform.js",
-    "bytes": 111867,
-    "gzip": 39764,
-    "lines": 2428
+    "bytes": 113339,
+    "gzip": 40172,
+    "lines": 2449
    },
    "core": [
     "params",
@@ -43,15 +43,15 @@
    "webgl2": true,
    "ts": {
     "file": "bokeh.ts",
-    "bytes": 132538,
-    "gzip": 45523,
-    "lines": 2965
+    "bytes": 135851,
+    "gzip": 46531,
+    "lines": 3018
    },
    "js": {
     "file": "bokeh.js",
-    "bytes": 114639,
-    "gzip": 39923,
-    "lines": 2608
+    "bytes": 116111,
+    "gzip": 40336,
+    "lines": 2629
    },
    "core": [
     "params",
@@ -71,6 +71,41 @@
     "color"
    ]
   },
+  "burn": {
+   "export": "burn",
+   "name": "燒片",
+   "latin": "Burn",
+   "line": "放映機卡片，燈泡把畫面燒穿；膠卷一拖，下一張在片門裡對正。",
+   "webgl2": true,
+   "ts": {
+    "file": "burn.ts",
+    "bytes": 128961,
+    "gzip": 43988,
+    "lines": 2798
+   },
+   "js": {
+    "file": "burn.js",
+    "bytes": 110748,
+    "gzip": 38272,
+    "lines": 2448
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "media",
+    "gl",
+    "rand",
+    "sim",
+    "color"
+   ]
+  },
   "carry": {
    "export": "carry",
    "name": "進位",
@@ -79,15 +114,15 @@
    "webgl2": true,
    "ts": {
     "file": "carry.ts",
-    "bytes": 139388,
-    "gzip": 49292,
-    "lines": 2962
+    "bytes": 142701,
+    "gzip": 50290,
+    "lines": 3015
    },
    "js": {
     "file": "carry.js",
-    "bytes": 121792,
-    "gzip": 43829,
-    "lines": 2627
+    "bytes": 123264,
+    "gzip": 44266,
+    "lines": 2648
    },
    "core": [
     "params",
@@ -105,6 +140,111 @@
     "color"
    ]
   },
+  "halftone": {
+   "export": "halftone",
+   "name": "網點",
+   "latin": "Halftone",
+   "line": "鏡頭衝進印刷品，穿過一顆墨點，再退出來已是另一張。",
+   "webgl2": true,
+   "ts": {
+    "file": "halftone.ts",
+    "bytes": 121468,
+    "gzip": 41955,
+    "lines": 2653
+   },
+   "js": {
+    "file": "halftone.js",
+    "bytes": 103924,
+    "gzip": 36399,
+    "lines": 2319
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "media",
+    "gl",
+    "rand",
+    "sim",
+    "color"
+   ]
+  },
+  "leaf": {
+   "export": "leaf",
+   "name": "活頁",
+   "latin": "Leaf",
+   "line": "前一張圖是書攤開的那頁；拇指一鬆，書頁連翻，翻到最後一頁就是後一張圖。",
+   "webgl2": true,
+   "ts": {
+    "file": "leaf.ts",
+    "bytes": 136102,
+    "gzip": 46775,
+    "lines": 2896
+   },
+   "js": {
+    "file": "leaf.js",
+    "bytes": 116460,
+    "gzip": 40645,
+    "lines": 2551
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "media",
+    "gl",
+    "rand",
+    "sim",
+    "color"
+   ]
+  },
+  "miura": {
+   "export": "miura",
+   "name": "三浦摺",
+   "latin": "Miura",
+   "line": "推兩個角，整張畫面沿同一組摺線收成一塊，翻身落地，再一口氣拉開成下一張。",
+   "webgl2": true,
+   "ts": {
+    "file": "miura.ts",
+    "bytes": 137050,
+    "gzip": 46535,
+    "lines": 3005
+   },
+   "js": {
+    "file": "miura.js",
+    "bytes": 117234,
+    "gzip": 40435,
+    "lines": 2629
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "media",
+    "gl",
+    "rand",
+    "sim",
+    "color"
+   ]
+  },
   "press": {
    "export": "press",
    "name": "重壓",
@@ -113,15 +253,15 @@
    "webgl2": true,
    "ts": {
     "file": "press.ts",
-    "bytes": 186376,
-    "gzip": 62441,
-    "lines": 4052
+    "bytes": 189689,
+    "gzip": 63446,
+    "lines": 4105
    },
    "js": {
     "file": "press.js",
-    "bytes": 164964,
-    "gzip": 56185,
-    "lines": 3643
+    "bytes": 166436,
+    "gzip": 56595,
+    "lines": 3664
    },
    "core": [
     "params",
@@ -149,15 +289,15 @@
    "webgl2": true,
    "ts": {
     "file": "redline.ts",
-    "bytes": 223417,
-    "gzip": 76873,
-    "lines": 4735
+    "bytes": 226730,
+    "gzip": 77910,
+    "lines": 4788
    },
    "js": {
     "file": "redline.js",
-    "bytes": 195772,
-    "gzip": 68572,
-    "lines": 4235
+    "bytes": 197244,
+    "gzip": 68944,
+    "lines": 4256
    },
    "core": [
     "params",
@@ -176,6 +316,41 @@
     "contour"
    ]
   },
+  "shatter": {
+   "export": "shatter",
+   "name": "碎裂",
+   "latin": "Shatter",
+   "line": "畫面是一塊釉板：先裂一道，停一下，整片垮下來；回程時碎塊繞著落點吸回去，縫一道道合上。",
+   "webgl2": true,
+   "ts": {
+    "file": "shatter.ts",
+    "bytes": 169732,
+    "gzip": 56949,
+    "lines": 3573
+   },
+   "js": {
+    "file": "shatter.js",
+    "bytes": 148715,
+    "gzip": 50452,
+    "lines": 3181
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "media",
+    "gl",
+    "rand",
+    "sim",
+    "color"
+   ]
+  },
   "slitscan": {
    "export": "slitscan",
    "name": "時差",
@@ -184,15 +359,15 @@
    "webgl2": true,
    "ts": {
     "file": "slitscan.ts",
-    "bytes": 115824,
-    "gzip": 41290,
-    "lines": 2564
+    "bytes": 119137,
+    "gzip": 42276,
+    "lines": 2617
    },
    "js": {
     "file": "slitscan.js",
-    "bytes": 98635,
-    "gzip": 35776,
-    "lines": 2216
+    "bytes": 100107,
+    "gzip": 36178,
+    "lines": 2237
    },
    "core": [
     "params",
@@ -218,15 +393,15 @@
    "webgl2": true,
    "ts": {
     "file": "stitch.ts",
-    "bytes": 238199,
-    "gzip": 80223,
-    "lines": 4705
+    "bytes": 241512,
+    "gzip": 81227,
+    "lines": 4758
    },
    "js": {
     "file": "stitch.js",
-    "bytes": 213500,
-    "gzip": 72752,
-    "lines": 4304
+    "bytes": 214972,
+    "gzip": 73160,
+    "lines": 4325
    },
    "core": [
     "params",
@@ -253,15 +428,15 @@
    "webgl2": false,
    "ts": {
     "file": "stretch.ts",
-    "bytes": 183484,
-    "gzip": 60156,
-    "lines": 3700
+    "bytes": 186797,
+    "gzip": 61095,
+    "lines": 3753
    },
    "js": {
     "file": "stretch.js",
-    "bytes": 160783,
-    "gzip": 53216,
-    "lines": 3299
+    "bytes": 162255,
+    "gzip": 53631,
+    "lines": 3320
    },
    "core": [
     "params",
@@ -276,6 +451,111 @@
     "rand",
     "contour",
     "sim"
+   ]
+  },
+  "tear": {
+   "export": "tear",
+   "name": "撕開",
+   "latin": "Tear",
+   "line": "海報從邊緣一頓一頓撕成兩半，捲起來被抽走；回程時一張新的拍回桌上。",
+   "webgl2": true,
+   "ts": {
+    "file": "tear.ts",
+    "bytes": 133057,
+    "gzip": 45669,
+    "lines": 2913
+   },
+   "js": {
+    "file": "tear.js",
+    "bytes": 113726,
+    "gzip": 39621,
+    "lines": 2545
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "media",
+    "gl",
+    "rand",
+    "sim",
+    "color"
+   ]
+  },
+  "whip": {
+   "export": "whip",
+   "name": "甩鏡",
+   "latin": "Whip",
+   "line": "兩張圖掛在同一個展場，鏡頭從一張甩到另一張；回程拉開看見全場，再急推回去。",
+   "webgl2": true,
+   "ts": {
+    "file": "whip.ts",
+    "bytes": 141313,
+    "gzip": 48214,
+    "lines": 3031
+   },
+   "js": {
+    "file": "whip.js",
+    "bytes": 121172,
+    "gzip": 41991,
+    "lines": 2659
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "media",
+    "gl",
+    "rand",
+    "sim",
+    "color"
+   ]
+  },
+  "yank": {
+   "export": "yank",
+   "name": "抽布",
+   "latin": "Yank",
+   "line": "前一張印在緞面上，捏起、收緊、一把抽走；底下那張一動也不動。",
+   "webgl2": true,
+   "ts": {
+    "file": "yank.ts",
+    "bytes": 130637,
+    "gzip": 44394,
+    "lines": 2817
+   },
+   "js": {
+    "file": "yank.js",
+    "bytes": 112350,
+    "gzip": 38689,
+    "lines": 2472
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "media",
+    "gl",
+    "rand",
+    "sim",
+    "color"
    ]
   }
  },

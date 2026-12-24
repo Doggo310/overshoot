@@ -308,6 +308,17 @@ function understudy(root) {
   const swing = (x) => 1 - Math.exp(-6.5 * x) * Math.cos(9 * x); // over the mark, back, still
   return {
     canvas,
+    /** For a transition: the two pictures change places around `mid`, and back again on the way out. */
+    swap(plates, from, to, w, h, dpr, t, mid, hold, end) {
+      const [W, H] = [Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr))];
+      if (canvas.width !== W) canvas.width = W;
+      if (canvas.height !== H) canvas.height = H;
+      const ease = (x) => { const u = Math.min(1, Math.max(0, x)); return u * u * u * (u * (u * 6 - 15) + 10); };
+      const back = ease((t - hold) / Math.max(0.3, (end - hold) * 0.8));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (back > 0) plates.standin(ctx, to, from, w, h, back);
+      else plates.standin(ctx, from, to, w, h, ease((t - mid) / 0.9 + 0.5));
+    },
     draw(o, say, w, h, dpr, t, hold, end) {
       const [W, H] = [Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr))];
       if (canvas.width !== W) canvas.width = W;
@@ -603,9 +614,17 @@ function define(def) {
         if (have) return;
         fonts.push(document.fonts.load(css, sample).then(() => { if (!dead) { mark('font'); } }, () => {}));
       },
+      plate(key) {
+        const p = plates.get(key, opts[key], width, height, sharp());
+        if (p.wait) fonts.push(p.wait);
+        return p;
+      },
       invalidate: () => wake(),
     };
     const fonts = [];
+    const plates = def.media?.(() => { if (!dead) mark('media'); });
+    /** Pictures are made once, for the full resolution, whatever the quality of the moment. */
+    const sharp = () => Math.min(baseDpr(), 2400 / Math.max(width, height, 1));
     const wanted = new Set();
     // A stylesheet may bring the font after the piece exists.
     const lateFont = (e) => {
@@ -715,7 +734,8 @@ function define(def) {
     function paint(t, must = false) {
       relayout(must || !!fixed);
       if (failed) {
-        extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
+        if (plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
+        else extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
         return;
       }
       if (!renderer || (pending.size && busy())) return;
@@ -992,7 +1012,8 @@ function define(def) {
     listen('click', () => { if (opts.trigger === 'click' || (opts.trigger === 'hover' && matchMedia('(hover: none)').matches)) replay(); });
 
     /* ---- the outside world ---- */
-    const poster = () => (score ? score.hold : 0) * (def.poster ?? 1);
+    // A transition waits on its first picture; for someone who wants no motion it has already happened.
+    const poster = () => (score ? score.hold : 0) * (def.media ? Number(opts.trigger === 'visible') : def.poster ?? 1);
     const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
       if (begun || !visible || !roomy()) return;
