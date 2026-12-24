@@ -123,7 +123,7 @@ export function createWall(category: Category) {
     const still = new URLSearchParams(location.search).get('t'); // ?t=5 opens paused there, for a picture of the wall
     if (still !== null && Number.isFinite(Number(still))) { clock.playing.set(false); clock.touched = true; clock.t = Number(still); }
     else if (calm.matches) clock.playing.set(false); // poster frames until someone moves the tape
-    else clock.t = 3.3; // open mid-act: every print has something on it in the first second
+    else clock.t = 1.9; // open on a readable word, a second before it turns
     clock.start();
   }
   const close = new IntersectionObserver((list) => {

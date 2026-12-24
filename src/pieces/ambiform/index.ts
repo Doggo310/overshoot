@@ -161,6 +161,8 @@ float shadow(int k, vec3 q, vec3 l, float hard, float start, int steps) {
  the whole way through the block, and the width of the half shadow grows with the distance.
 */
 float thrown(int k, vec3 q, vec3 l, float hard) {
+  // Light that slips through a thick block breaks into splinters on the floor. A block closes its gaps, a sheet keeps them.
+  float fill = 0.11 * (1.0 - clamp(spin[k].z * 0.4 - 0.4, 0.0, 1.0));
   vec3 b = vec3(body[k].x, 0.5, body[k].y);
   float thick = min(1.0, 1.0 / spin[k].z), m = 0.75 * (length(q) + 0.5) / hard;
   vec2 s = inside(q, l, b + m * vec3(1.0, 1.0, thick));
@@ -175,7 +177,7 @@ float thrown(int k, vec3 q, vec3 l, float hard) {
     B = glyph(k, vec2(-h.z * spin[k].z, h.y));
     vec2 c = carve(body[k].zw), face = vec2(A.b, B.a) + 4.0 * body[k].zw, cap = PLATE - b.zx + abs(h.zx);
     float d = min(max(c.x, c.y), min(cap.x > 0.0 ? face.x : 1.0, cap.y > 0.0 ? face.y : 1.0));
-    least = min(least, max(d, length(over)) * hard / max(t, 0.12));
+    least = min(least, max(d - fill, length(over)) * hard / max(t, 0.12));
   }
   return smoothstep(-1.0, 1.0, least);
 }
@@ -237,7 +239,7 @@ vec3 surface(int k, vec3 q, float px, out float dye, out float chamfer) {
   // Four candidates: front cap, side cap, wall of the front glyph, wall of the side glyph. The nearest one is the surface.
   float capA = plateB ? -1.0 : cap.x + (plateA ? 0.0 : 0.003), capB = plateA ? -1.0 : cap.y + (plateB ? 0.0 : 0.003);
   float best = max(max(capA, capB), max(out_.x, out_.y));
-  float wide = max(0.007, px * 1.4), some = min(1.0, 0.007 / px);
+  float wide = max(0.0055, px * 1.2), some = min(1.0, 0.0055 / px);
   vec3 n;
   // Where a face and a wall share a pixel the face has it, or a thread of the other colour runs along the outline.
   float near = max(out_.x, out_.y) - 0.8 * px;
@@ -334,7 +336,7 @@ vec3 satin(int k, vec3 q, vec3 n, vec3 pos, vec3 rd, float px, float dye, float 
   vec3 c = own * light * (1.0 + (tooth.g - 0.5) * (0.12 + 0.35 * finish));
   // A clear skin on top: this is what gives black its form.
   float graze = pow(1.0 - clamp(-dot(rd, N), 0.0, 1.0), 5.0);
-  float skinF = mix(0.034, 0.36, chamfer) + 0.22 * graze;
+  float skinF = mix(0.034, 0.17, chamfer) + 0.22 * graze;
   float pale = dot(own, vec3(0.3, 0.6, 0.1));
   vec3 seen = around(R, pos) * ao + box(pos, R, rough * (1.0 + broad * 0.5)) * 1.0 * (0.25 + 0.75 * soft);
   c = c * (1.0 - 0.3 * chamfer) + seen * skinF * mix(vec3(1.0), 0.25 + 0.75 * own / max(max(own.r, own.g), max(own.b, 0.02)), smoothstep(0.02, 0.12, max(own.r, max(own.g, own.b))) * 0.92) * (1.0 - 0.4 * pale);

@@ -56,8 +56,7 @@ export function createWordmark(onpress?: () => void) {
   }
   el.addEventListener('pointerdown', run);
   el.addEventListener('click', (e) => { e.preventDefault(); if (!(e as PointerEvent).pointerType) run(); onpress?.(); });
-  requestAnimationFrame(measure);
-  addEventListener('resize', () => { measure(); draw(1); });
-  void document.fonts?.load('600 17px "OS Grotesk"').then(() => { measure(); draw(1); }, () => {});
+  // The word changes width when its typeface arrives and when the window does.
+  new ResizeObserver(() => { measure(); draw(1); }).observe(el);
   return { el, run };
 }

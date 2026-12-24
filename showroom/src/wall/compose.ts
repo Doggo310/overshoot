@@ -61,6 +61,8 @@ export function compose(ids: string[], width: number, room: number, gap: number,
   }
   const landscape = width > 1180 || (width > 900 && width > room * 1.25);
   let tree = prune(landscape ? wide : tall, (id) => ids.includes(id)) as Group | null;
+  // A wall with rows missing is shorter by those rows, not stretched.
+  const share = tree ? tree.kids.reduce((n, k) => n + (isLeaf(k) ? k[1] : k.weight), 0) / 100 : 0;
   const hung = new Set(tree ? leaves(tree) : []);
   const rest = ids.filter((id) => !hung.has(id));
   if (rest.length) {
@@ -73,7 +75,7 @@ export function compose(ids: string[], width: number, room: number, gap: number,
     }
     tree = col(1, ...rows);
   }
-  const least = width * (landscape ? 1.84 : 2.35) * (tree && hung.size ? 1 : 0) + Math.ceil(rest.length / 2) * 420;
+  const least = width * (landscape ? 1.84 : 2.35) * share + Math.ceil(rest.length / 2) * 420;
   const height = Math.max(room, least);
 
   const solve = (interest: (id: string) => number = () => 0) => {

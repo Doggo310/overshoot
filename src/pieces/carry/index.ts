@@ -26,7 +26,7 @@ const params = {
   accent: color('#f0240a', '主動輪顏色', { hint: '唯一被驅動的那一輪' }),
   ground: color('#0a0a0a', '背景', { clear: true, hint: '背景越亮，攝影棚越亮' }),
   angle: num(13, '機位角度', { min: -40, max: 40, step: 1, unit: '°', hint: '停下時從哪一側看；0 = 正面' }),
-  crop: num(1, '裁切', { min: 0.6, max: 1.6, step: 0.05, unit: '×', hint: '1 = 數字撐滿，主動輪裁出畫面一些；0.85 = 每一輪都完整' }),
+  crop: num(0.92, '裁切', { min: 0.6, max: 1.6, step: 0.05, unit: '×', hint: '1 = 數字撐滿，主動輪裁出畫面一些；0.85 = 每一輪都完整' }),
   detent: num(0.8, '頓點', { min: 0, max: 1, hint: '慢速時每一格卡住與回彈的力道' }),
   resume: flag(true, '接著數', { hidden: true, hint: '停下後只換目標值，就從目前的數字接著數；關閉、循環或含退場時一律從起始值開始' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '字輪拖影的長度，0 = 關閉' }),
