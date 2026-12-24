@@ -31,7 +31,7 @@ const tall = col(1,
 
 /** Height over width on a phone, where the wall is one column. */
 const phone: Record<string, number> = {
-  ambiform: 1.1, bokeh: 0.72, stitch: 0.8, stretch: 1.14, slitscan: 0.72, press: 1, carry: 0.72, redline: 0.72,
+  ambiform: 0.74, bokeh: 0.72, stitch: 0.8, stretch: 1.14, slitscan: 0.72, press: 1, carry: 0.72, redline: 0.72,
 };
 
 const prune = (n: Node, has: (id: string) => boolean): Node | null => {
