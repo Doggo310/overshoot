@@ -703,7 +703,11 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         prior = 0;
         return;
       }
-      if (capped && avg < capped * 1.25) return;
+      if (capped && avg < capped * 1.25) {
+        // At the browser's own pace. A step taken during a rough start is worth taking back here too.
+        if (tier > 0 && ++calmRuns > 3 * climbs) { tier--; climbs *= 3; calmRuns = 0; }
+        return;
+      }
       if (avg > 23 && tier < steps.length - 1) { prior = avg; tier++; calmRuns = 0; capped = 0; }
       else if (avg < 18.5 && tier > 0 && ++calmRuns > 12 * climbs) { tier--; climbs *= 3; calmRuns = 0; }
       else if (avg >= 18.5) calmRuns = 0;
