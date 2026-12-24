@@ -17,7 +17,7 @@ const files = new Map<string, Promise<string | null>>();
 /** Built by tools/bundle.mjs. A piece that has not been bundled yet simply has no source to show. */
 const load = (name: string) => {
   if (!files.has(name)) {
-    files.set(name, fetch(`./src-dist/${name}`).then(async (r) => {
+    files.set(name, fetch(`./src-dist/${name}${import.meta.env.PROD ? '.txt' : ''}`).then(async (r) => {
       const text = r.ok ? await r.text() : '';
       return text && !/^\s*<!doctype/i.test(text) ? text : null;
     }).catch(() => null).then((t) => { if (t === null) files.delete(name); return t; }));

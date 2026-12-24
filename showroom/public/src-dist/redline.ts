@@ -639,7 +639,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     }
 
     /** Below a few pixels there is nothing to lay out. */
-    const roomy = () => width >= 8 && height >= 8;
+    const roomy = () => width >= 24 && height >= 24;
 
     /* ---- clock ---- */
     let before = 0;
@@ -875,7 +875,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     function measure() {
       const w = root.clientWidth;
       // The container gives no height of its own (min-height does not count): take one from the width.
-      if (w >= 8 && root.clientHeight < 8) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
+      if (w >= 24 && root.clientHeight < 24) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
       const h = root.clientHeight;
       if (w === width && h === height) return false;
       width = w;
@@ -3594,6 +3594,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         return { x: mix(q.x[m], q.x[m + 1], e - m), y: mix(q.y[m], q.y[m + 1], e - m), lift: 0 };
       }
       const p = list[i - 1];
+      if (!p) return { ...start(q), lift: 0 };
       return fly(stop(p), start(q), (u - p.to) / Math.max(1e-6, q.from - p.to), 0.5);
     }
     const [t0, t1] = redlineWhen(keys, k);
@@ -3606,8 +3607,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const a = fly(from, to, smooth(0.35, 1, far), 0);
       return { x: a.x + Math.sin(far * Math.PI) * S * 0.9, y: a.y, lift: 0.75 * (1 - smooth(0.8, 1, far)) };
     }
-    const last = all(k - 1);
-    const from = stop(last[last.length - 1]);
+    // At thumbnail sizes a note can be too small to write, and its mark has no strokes.
+    let j = k - 1;
+    while (j > 0 && !all(j).length) j--;
+    const last = all(j);
+    const from = last.length ? stop(last[last.length - 1]) : to;
     const span = t1 - t0;
     const v = (t - t0) / Math.max(1e-6, span);
     if (span > 0.42 && k < E) {

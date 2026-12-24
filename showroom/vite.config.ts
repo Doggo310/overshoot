@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir } from 'node:fs/promises';
+import { cp, mkdir, readdir, rename } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -10,6 +10,8 @@ const fonts: Plugin = {
   apply: 'build',
   async closeBundle() {
     await mkdir(here('../dist/fonts'), { recursive: true });
+    // Hosts guess wrong about .ts (they serve it as video), so the copyable sources travel as text.
+    for (const f of await readdir(here('../dist/src-dist'))) await rename(here(`../dist/src-dist/${f}`), here(`../dist/src-dist/${f}.txt`));
     for (const f of await readdir(here('./fonts'))) {
       if (/\.(woff2|css)$/.test(f) || f === 'LICENSES') await cp(here(`./fonts/${f}`), here(`../dist/fonts/${f}`), { recursive: true });
     }

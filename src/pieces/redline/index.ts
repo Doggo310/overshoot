@@ -656,6 +656,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         return { x: mix(q.x[m], q.x[m + 1], e - m), y: mix(q.y[m], q.y[m + 1], e - m), lift: 0 };
       }
       const p = list[i - 1];
+      if (!p) return { ...start(q), lift: 0 };
       return fly(stop(p), start(q), (u - p.to) / Math.max(1e-6, q.from - p.to), 0.5);
     }
     const [t0, t1] = redlineWhen(keys, k);

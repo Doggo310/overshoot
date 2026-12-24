@@ -8,13 +8,13 @@
    "webgl2": true,
    "ts": {
     "file": "ambiform.ts",
-    "bytes": 102196,
+    "bytes": 102200,
     "gzip": 35916,
     "lines": 2300
    },
    "js": {
     "file": "ambiform.js",
-    "bytes": 88682,
+    "bytes": 88686,
     "gzip": 31694,
     "lines": 2032
    },
@@ -41,13 +41,13 @@
    "webgl2": true,
    "ts": {
     "file": "bokeh.ts",
-    "bytes": 144765,
+    "bytes": 144769,
     "gzip": 49516,
     "lines": 3214
    },
    "js": {
     "file": "bokeh.js",
-    "bytes": 126076,
+    "bytes": 126080,
     "gzip": 43721,
     "lines": 2839
    },
@@ -74,14 +74,14 @@
    "webgl2": true,
    "ts": {
     "file": "carry.ts",
-    "bytes": 122485,
+    "bytes": 122489,
     "gzip": 43202,
     "lines": 2674
    },
    "js": {
     "file": "carry.js",
-    "bytes": 107283,
-    "gzip": 38526,
+    "bytes": 107287,
+    "gzip": 38527,
     "lines": 2372
    },
    "core": [
@@ -106,14 +106,14 @@
    "webgl2": true,
    "ts": {
     "file": "mochi.ts",
-    "bytes": 175160,
-    "gzip": 58940,
+    "bytes": 175164,
+    "gzip": 58941,
     "lines": 3953
    },
    "js": {
     "file": "mochi.js",
-    "bytes": 154116,
-    "gzip": 52425,
+    "bytes": 154120,
+    "gzip": 52426,
     "lines": 3509
    },
    "core": [
@@ -139,15 +139,15 @@
    "webgl2": false,
    "ts": {
     "file": "redline.ts",
-    "bytes": 171747,
-    "gzip": 57935,
-    "lines": 3750
+    "bytes": 171962,
+    "gzip": 58025,
+    "lines": 3754
    },
    "js": {
     "file": "redline.js",
-    "bytes": 149454,
-    "gzip": 51283,
-    "lines": 3339
+    "bytes": 149669,
+    "gzip": 51391,
+    "lines": 3343
    },
    "core": [
     "params",
@@ -171,14 +171,14 @@
    "webgl2": true,
    "ts": {
     "file": "slitscan.ts",
-    "bytes": 90323,
+    "bytes": 90327,
     "gzip": 32327,
     "lines": 2067
    },
    "js": {
     "file": "slitscan.js",
-    "bytes": 75609,
-    "gzip": 27512,
+    "bytes": 75613,
+    "gzip": 27513,
     "lines": 1753
    },
    "core": [
@@ -203,13 +203,13 @@
    "webgl2": true,
    "ts": {
     "file": "stitch.ts",
-    "bytes": 203098,
+    "bytes": 203102,
     "gzip": 67930,
     "lines": 4210
    },
    "js": {
     "file": "stitch.js",
-    "bytes": 181300,
+    "bytes": 181304,
     "gzip": 61388,
     "lines": 3839
    },
@@ -237,14 +237,14 @@
    "webgl2": false,
    "ts": {
     "file": "stretch.ts",
-    "bytes": 144410,
+    "bytes": 144414,
     "gzip": 48372,
     "lines": 2951
    },
    "js": {
     "file": "stretch.js",
-    "bytes": 124630,
-    "gzip": 42174,
+    "bytes": 124634,
+    "gzip": 42173,
     "lines": 2575
    },
    "core": [

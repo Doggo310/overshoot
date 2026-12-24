@@ -638,7 +638,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     }
 
     /** Below a few pixels there is nothing to lay out. */
-    const roomy = () => width >= 8 && height >= 8;
+    const roomy = () => width >= 24 && height >= 24;
 
     /* ---- clock ---- */
     let before = 0;
@@ -874,7 +874,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     function measure() {
       const w = root.clientWidth;
       // The container gives no height of its own (min-height does not count): take one from the width.
-      if (w >= 8 && root.clientHeight < 8) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
+      if (w >= 24 && root.clientHeight < 24) root.style.aspectRatio = String(1 / (def.ratio ?? 0.5625));
       const h = root.clientHeight;
       if (w === width && h === height) return false;
       width = w;
