@@ -1,13 +1,14 @@
 import {
-  GL, Shutter, Sim, at, clamp, color, curves, define, linear, media, mediaKit, num, quadVert, smooth,
+  GL, Sim, at, clamp, color, curves, define, linear, media, mediaKit, num, quadVert, smooth,
   type Host, type Mesh, type Program, type Renderer, type Score, type Target, type Tex, type Values,
 } from '../../core';
 import { MIURA_DT, MIURA_RINGS, miuraHand, type MiuraState } from './hand';
 import { MIURA_FULL, miuraGrid, miuraPose, type MiuraGrid } from './sheet';
 import {
   miuraBlurFrag, miuraFootFrag, miuraFootVert, miuraFrag, miuraGroundFrag, miuraGroundVert, miuraLampVert, miuraNoneFrag, miuraRestFrag, miuraSlots,
-  miuraToothFrag, miuraVert,
+  miuraMoveFrag, miuraMoveVert, miuraMoveGroundFrag, miuraToothFrag, miuraVert,
 } from './paint';
+import { MiuraSmear } from './smear';
 
 /**
  * Miura: the picture is a stiff sheet with one mechanism in it. Two corners are pushed, every crease closes at
@@ -33,24 +34,25 @@ const params = {
 
 function score(o: Values<typeof params>, units: number): Score {
   const s = o.wait;
-  const shut = s + 1.14, slap = s + 1.68, pull = s + 1.82, flat = pull + 1.5;
+  const shut = s + 1.14, slap = s + 1.66, pull = s + 1.9, flat = pull + 1.6;
   const lag = (0.26 * o.travel) / Math.max(1, units - 1);
-  const hold = flat + 0.26 * o.travel + 1.35;
+  const hold = flat + 0.26 * o.travel + 1.28;
   const flip = 0.62, wave = 1.5 - flip;
   return {
     tracks: {
       fold: { label: '摺合', each: lag, keys: [
         { t: s, v: 0, e: [0.2, 0.6, 0.5, 1] }, { t: s + 0.36, v: 0.13, e: [0.5, 0, 0.35, 1] }, { t: shut - 0.02, v: 1, e: 'linear' },
-        { t: slap, v: 1, e: curves.toss }, { t: slap + 0.05, v: 0.9, e: curves.swing }, { t: pull, v: 1, e: { spring: [1.5, 1 - 0.65 * o.ripple] } }, { t: flat, v: 0 },
+        // It lands on its folds: they give way, carry the weight for a moment, and are pressed shut before the pull.
+        { t: slap, v: 1, e: curves.toss }, { t: slap + 0.045, v: 0.978, e: 'linear' }, { t: slap + 0.15, v: 0.981, e: curves.swing }, { t: pull, v: 1, e: { spring: [2.2, 1 - 0.62 * o.ripple] } }, { t: flat, v: 0 },
       ] },
       lift: { label: '離地', count: 1, keys: [
-        { t: shut - 0.02, v: 0, e: curves.toss }, { t: shut + 0.27, v: 0.42, e: curves.fall }, { t: slap, v: 0 },
+        { t: shut - 0.02, v: 0, e: curves.toss }, { t: shut + 0.25, v: 0.34, e: curves.fall }, { t: slap, v: 0 },
       ] },
       turn: { label: '翻身', unit: '°', count: 1, keys: [{ t: shut, v: 0, e: [0.35, 0.2, 0.6, 0.85] }, { t: slap, v: 360 }] },
       camera: { label: '鏡頭', count: 1, keys: [
         { t: s + 0.2, v: 0, e: [0.6, 0, 0.3, 1] }, { t: shut + 0.05, v: 0.9, e: 'linear' }, { t: pull, v: 1, e: [0.4, 0, 0.1, 1] }, { t: pull + 0.7, v: 0 },
       ] },
-      jolt: { label: '落地震動', count: 1, keys: [{ t: slap, v: 0, e: 'hold' }, { t: slap + 0.001, v: 1, e: curves.settle }, { t: slap + 0.3, v: 0 }] },
+      jolt: { label: '落地重量', count: 1, keys: [{ t: slap, v: 0, e: curves.toss }, { t: slap + 0.045, v: 1, e: 'linear' }, { t: slap + 0.13, v: 0.82, e: curves.swing }, { t: slap + 0.3, v: 0 }] },
       flip: { label: '翻頁', each: wave / Math.max(1, units - 1), keys: [
         { t: hold, v: 0, e: [0.45, 0.05, 0.75, 0.6] }, { t: hold + flip * 0.72, v: 1, e: curves.toss }, { t: hold + flip * 0.85, v: 0.965, e: curves.fall }, { t: hold + flip, v: 1 },
       ] },
@@ -67,7 +69,7 @@ const LENS = 0.3;       // half the long side over the distance of the camera
 const THICK = 0.0055;
 const SPREAD = 1.7;     // half the side of the floor that knows about contact
 const FOOT = 144;
-const STRIDE = { place: 3, flat2: 2, normal: 3, along: 3, across: 3, gaps: 4, folds: 4, kind: 1 } as const;
+const STRIDE = { place: 3, flat2: 2, normal: 3, along: 3, across: 3, gaps: 4, folds: 4, kind: 1, next: 3 } as const;
 
 interface View { eye: number[]; r: number[]; u: number[]; f: number[]; lens: [number, number] }
 /** Everything that decides one moment of the picture. */
@@ -80,6 +82,10 @@ interface Moment {
   view: View;
   /** The panels are the exit's: single leaves above a flat picture. */
   leaves: boolean;
+  /** The folded sheet stands with the printed side on top. */
+  up: boolean;
+  /** How far the lamp has gone up. */
+  high: number;
   /** The sheet shows the second picture. */
   second: boolean;
 }
@@ -87,7 +93,9 @@ interface Moment {
 function mount(host: Host<Values<typeof params>>): Renderer {
   const g = new GL(host.canvas());
   const { gl } = g;
-  const film = new Shutter(g);
+  const film = new MiuraSmear(g);
+  const move = g.program(miuraMoveVert, miuraMoveFrag);
+  const moveFloor = g.program(miuraGroundVert, miuraMoveGroundFrag);
   const paper = [8, 20].map((n) => g.program(miuraVert, miuraFrag(n)));
   const floor = [8, 20].map((n) => g.program(miuraGroundVert, miuraGroundFrag(n)));
   const lampPass = g.program(miuraLampVert, miuraNoneFrag);
@@ -175,6 +183,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let mesh: Mesh | null = null;
   const data = {} as Record<(typeof miuraSlots)[number], Float32Array>;
   let quads = 0;
+  let names = new Int32Array(0);       // per quad: which part of the paper it is, the same at any time
+  let after = new Float32Array(0);     // places by that name, a moment later
 
   let sim: Sim<MiuraState> | null = null;
   let simKey = '';
@@ -232,6 +242,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const room = cols * rows * 4 + 1;
     mesh?.dispose();
     for (const s of miuraSlots) data[s] = new Float32Array(room * 4 * STRIDE[s]);
+    names = new Int32Array(room);
+    after = new Float32Array(room * 12);
     const index = new Uint32Array(room * 6);
     for (let n = 0; n < room; n++) [0, 1, 2, 2, 1, 3].forEach((v, e) => { index[n * 6 + e] = n * 4 + v; });
     mesh = g.mesh(Object.fromEntries(miuraSlots.map((s) => [s, { size: STRIDE[s], data: data[s] }])), miuraSlots, index);
@@ -253,9 +265,12 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const world = (p: number, q: number, z: number): number[] => (wide ? [p, -q, z] : [q, -p, z]);
   const uv = (p: number, q: number): [number, number] => (wide ? [p / grid.P, q / grid.Q] : [q / grid.Q, p / grid.P]);
 
+  let name = 0;
   /** One panel from its corners (p0q0, p0q1, p1q0, p1q1) in world space. */
   function panel(i: number, j: number, c: number[][], folds: number[]) {
     const s = grid.rows + 1;
+    name = 1 + (i * grid.rows + j) * 4;
+    names[quads] = name;
     const v = quads++ * 4;
     const f = [grid.flatQ[i * s + j], grid.flatQ[i * s + j + 1], grid.flatQ[(i + 1) * s + j], grid.flatQ[(i + 1) * s + j + 1]];
     const n = face(c);
@@ -277,6 +292,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   }
   /** The thickness of the sheet along one cut side. */
   function edge(a: number[], b: number[], n: number[]) {
+    names[quads] = ++name;
     const v = quads++ * 4;
     const out = unit(cross(minus(b, a), n));
     const along = unit(minus(b, a));
@@ -296,7 +312,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const face = (c: number[][]) => { const n = unit(cross(minus(c[3], c[0]), minus(c[2], c[1]))); return wide ? n : [-n[0], -n[1], -n[2]]; };
 
   /** The folded sheet, turned over in the air by `turn` and lifted off the ground. */
-  function sheet(turn: number, lift: number) {
+  function sheet(turn: number, lift: number, press: number) {
     const { cols, rows } = grid, s = rows + 1;
     const pts: number[][] = [];
     let mid = 0;
@@ -311,7 +327,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       low = Math.min(low, q[2]);
       pts.push(q);
     }
-    for (const q of pts) q[2] += lift - low;
+    // The weight of the landing: lower and wider for a moment.
+    for (const q of pts) { q[0] *= 1 + 0.045 * press; q[1] *= 1 + 0.045 * press; q[2] = (q[2] - low) * (1 - 0.17 * press) + lift; }
     const corners = (i: number, j: number) => [pts[i * s + j], pts[i * s + j + 1], pts[(i + 1) * s + j], pts[(i + 1) * s + j + 1]];
     const normals: number[][] = [];
     for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) normals.push(face(corners(i, j)));
@@ -342,6 +359,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       put('place', e, q[0], q[1], 0); put('flat2', e, m[0], m[1]); put('normal', e, 0, 0, 1); put('along', e, y[0], y[1]); put('across', e, x[0], x[1]);
       put('gaps', e, 1, 1, 1, 1); put('folds', e, 0); put('kind', e, 0);
     }
+    names[0] = 0;
     quads = 1;
     for (let j = 0; j < rows; j++) {
       let X = -P / 2, Z = 0, heading = 0, before = 1;
@@ -381,7 +399,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     if (!hand && t > s.hold) {
       const lean = at(s, 'lean', t);
       const up = leaves(t);
-      return { resting: t >= s.end, live: Math.min(1, up * 1.4) * smooth(0, 0.16, at(s, 'flip', t)), doors: 0, view: camera(0, lean), leaves: true, second: false };
+      return { resting: t >= s.end, live: Math.min(1, up * 1.4) * smooth(0, 0.16, at(s, 'flip', t)), doors: 0, view: camera(0, lean), leaves: true, second: false, up: false, high: 0 };
     }
     const cue = hand ? (state.running ? state.cue : s.tracks.fold.keys[0].t) : t;
     let most = 0, sum = 0;
@@ -403,17 +421,20 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const mean = sum / angle.length, room = 0.15 / Math.max(0.05, Math.tan(Math.min(Math.abs(mean), 1.56)));
     for (let v = 0; v < angle.length; v++) angle[v] = mean + room * Math.tanh((angle[v] - mean) / room);
     const view = hand ? state.view : at(s, 'camera', cue);
+    // The lamp stays on until the last wave has gone through the paper, or nobody would see it on a white sheet.
+    const { pull, flat } = cueOf(), lamp = cue > pull ? 1 - smooth(pull + 0.62, Math.min(flat, pull + 1.35), cue) : 0;
     const second = hand ? state.turns % 2 === 1 : false;
     const turn = (at(s, 'turn', cue) * Math.PI) / 180;
     // The pictures change places while the back of the paper is up.
     const over = turn >= Math.PI && !(hand && cue >= cueOf().pull);
     miuraPose(grid, angle, pos);
-    sheet(turn, at(s, 'lift', cue));
-    return { resting: most < 1e-6 && Math.abs(view) < 1e-6, live: smooth(0, 0.34, most), doors: smooth(0.3, 1, view) * 0.85, view: camera(view, 0, at(s, 'jolt', cue), at(s, 'lift', cue)), leaves: false, second: second !== over };
+    const press = at(s, 'jolt', cue);
+    sheet(turn, at(s, 'lift', cue), press);
+    return { resting: most < 1e-6 && Math.abs(view) < 1e-6, live: Math.max(smooth(0, 0.3, most), lamp), doors: smooth(0.3, 1, view) * 0.85, view: camera(view, 0, press, at(s, 'lift', cue)), leaves: false, second: second !== over, up: Math.cos(turn) > 0.7, high: smooth(0.2, 1, view) };
   }
   const cueOf = () => {
     const s = host.score, k = s.tracks.fold.keys, n = k.length;
-    return { start: k[0].t, shut: k[2]?.t ?? k[0].t, pull: k[n - 2].t, hold: s.hold };
+    return { start: k[0].t, shut: k[2]?.t ?? k[0].t, pull: k[n - 2].t, flat: k[n - 1].t + 0.26 * host.opts.travel, hold: s.hold };
   };
 
   function wake() {
@@ -426,32 +447,62 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     sim = new Sim<MiuraState>({ dt: MIURA_DT, every: 60, ...rules }, host.input);
   }
 
-  /** Where every corner is on the screen, in pixels from the middle. */
-  let screens = [new Float32Array(0), new Float32Array(0)];
-  function flatten({ view: v }: Moment, out: Float32Array) {
-    const d = data.place, w2 = g.canvas.width / 2, h2 = g.canvas.height / 2;
-    for (let i = 0; i < quads * 4; i++) {
-      const x = d[i * 3] - v.eye[0], y = d[i * 3 + 1] - v.eye[1], z = d[i * 3 + 2] - v.eye[2];
-      const w = x * v.f[0] + y * v.f[1] + z * v.f[2];
-      out[i * 2] = ((x * v.r[0] + y * v.r[1] + z * v.r[2]) * v.lens[0] * w2) / w;
-      out[i * 2 + 1] = ((x * v.u[0] + y * v.u[1] + z * v.u[2]) * v.lens[1] * h2) / w;
+  /** Lay the paper out at `t`, and put where each of its points will be `gap` later beside it. Returns both cameras. */
+  function pair(t: number, clock: number, gap: number): [Moment, Moment] {
+    const then = compose(Math.max(0, t + gap), Math.max(0, clock + gap));
+    after.fill(NaN);
+    for (let i = 0; i < quads; i++) after.set(data.place.subarray(i * 12, i * 12 + 12), names[i] * 12);
+    const now = compose(Math.max(0, t), Math.max(0, clock));
+    for (let i = 0; i < quads; i++) {
+      const from = Number.isNaN(after[names[i] * 12]) ? data.place.subarray(i * 12, i * 12 + 12) : after.subarray(names[i] * 12, names[i] * 12 + 12);
+      data.next.set(from, i * 12);
     }
+    return [now, then];
   }
+  const project = (v: View, d: Float32Array, i: number): [number, number] => {
+    const x = d[i] - v.eye[0], y = d[i + 1] - v.eye[1], z = d[i + 2] - v.eye[2];
+    const w = x * v.f[0] + y * v.f[1] + z * v.f[2];
+    return [((x * v.r[0] + y * v.r[1] + z * v.r[2]) * v.lens[0] * g.canvas.width) / 2 / w, ((x * v.u[0] + y * v.u[1] + z * v.u[2]) * v.lens[1] * g.canvas.height) / 2 / w];
+  };
   /** How far the fastest corner travels across the screen while the shutter is open. */
   function travelled(t: number, clock: number, open: number): number {
-    const size = (data.place.length / 3) * 2;
-    if (screens[0].length !== size) screens = [new Float32Array(size), new Float32Array(size)];
-    flatten(compose(Math.max(0, t - open / 2), Math.max(0, clock - open / 2)), screens[0]);
-    const n = quads;
-    flatten(compose(t + open / 2, clock + open / 2), screens[1]);
-    if (quads !== n) return 24; // a leaf has just come loose
+    const [a, b] = pair(t - open / 2, clock - open / 2, open);
     let far = 0;
-    for (let i = 0; i < n * 8; i += 2) far = Math.max(far, Math.hypot(screens[1][i] - screens[0][i], screens[1][i + 1] - screens[0][i + 1]));
+    for (let i = 0; i < quads * 12; i += 3) {
+      const p = project(a.view, data.place, i), q = project(b.view, data.next, i);
+      far = Math.max(far, Math.hypot(p[0] - q[0], p[1] - q[1]));
+    }
     return far;
   }
+  /** Draw how everything moves during `gap`: paper first, then the table behind it. */
+  function motion(t: number, clock: number, gap: number, scale: Record<string, number[]>) {
+    const [a, b] = pair(t, clock, gap);
+    for (const k of ['place', 'next'] as const) mesh!.update(k, data[k].subarray(0, quads * 12));
+    const both = {
+      ...scale, eye: a.view.eye, camR: a.view.r, camU: a.view.u, camF: a.view.f, lens: a.view.lens, aside: [0, 0], thick: THICK,
+      eye2: b.view.eye, camR2: b.view.r, camU2: b.view.u, camF2: b.view.f,
+    };
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    move.use(both);
+    gl.bindVertexArray(mesh!.vao);
+    const base = a.leaves ? 6 : 0;
+    gl.drawElements(gl.TRIANGLES, quads * 6 - base, gl.UNSIGNED_INT, base * 4);
+    if (base) {
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(2, 8);
+      gl.drawElements(gl.TRIANGLES, base, gl.UNSIGNED_INT, 0);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+    gl.bindVertexArray(null);
+    moveFloor.use(both);
+    g.draw();
+    gl.disable(gl.DEPTH_TEST);
+  }
 
-  const lampOf = () => {
-    const a = (host.opts.light * Math.PI) / 180, e = 0.63; // about 36° above the table
+  const lampOf = (view: number) => {
+    // About 36° above the table; higher while the pack is in the air, so that its shadow stays under it.
+    const a = (host.opts.light * Math.PI) / 180, e = 0.63 + 0.33 * view;
     const to = [Math.sin(a) * Math.cos(e), Math.cos(a) * Math.cos(e), Math.sin(e)];
     const r = unit(cross([0, 0, 1], to));
     return { to, r, u: cross(to, r), f: to.map((v) => -v) };
@@ -464,7 +515,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const many = samples > 5 && !m.leaves;
     for (const s of miuraSlots) {
       const n = quads * 4 * STRIDE[s];
-      if (n) M.update(s, data[s].subarray(0, n));
+      if (n && s !== 'next') M.update(s, data[s].subarray(0, n));
     }
     const count = quads * 6;
     /** The picture lying under the leaves casts nothing and never competes with them for depth. */
@@ -472,7 +523,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const paint = (first = base, n = count - base) => { gl.bindVertexArray(M.vao); gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, first * 4); gl.bindVertexArray(null); };
 
     /* the lamp's view, framed on the paper */
-    const lamp = lampOf();
+    const lamp = lampOf(m.high);
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
     const d = data.place;
     for (let i = 0; i < quads * 12; i += 3) [lamp.r, lamp.u, lamp.f].forEach((a, e) => {
@@ -525,7 +576,20 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     gl.enable(gl.DEPTH_TEST);
     const table = () => { tier[1].use({ ...shared, foot, ground: linear(o.ground).slice(0, 3), spread: SPREAD, thick: THICK }); g.draw(); };
     tier[0].use(sheetUniforms);
-    paint();
+    if (!m.up) paint();
+    else {
+      // Where two panels meet at a fold, the side that is turned away must not shine through as a hairline.
+      const print = wide ? gl.BACK : gl.FRONT, lining = wide ? gl.FRONT : gl.BACK;
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(print);
+      paint();
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1, 60);
+      gl.cullFace(lining);
+      paint();
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.disable(gl.CULL_FACE);
+    }
     if (base) {
       // The picture underneath gives way to every leaf that lies on it.
       gl.enable(gl.POLYGON_OFFSET_FILL);
@@ -568,12 +632,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       }
       const open = host.opts.shutter / 360 / 24;
       const far = open > 0 ? travelled(t, clock, open) : 0;
-      const samples = far < 1 ? 1 : still ? Math.round(clamp(far / 1.8, 4, m.leaves ? 18 : 32) * (quality > 0.8 ? 1 : 0.5)) : Math.round(clamp(far / 8, 1, 1 + (m.leaves ? 1 : 2) * quality));
+      const samples = far < 1 ? 1 : still ? Math.round(clamp(far / 3.5, 6, m.leaves ? 14 : 24) * (quality > 0.8 ? 1 : 0.5)) : far > 110 && quality > 0.6 && !m.leaves ? 2 : 1;
       let index = 0;
-      film.expose(clock, host.opts.shutter, samples, (now, target) => {
-        const shift = now - clock;
-        render(compose(Math.max(0, t + shift), Math.max(0, now)), target, index++, samples, still, quality, pictures);
-      });
+      film.expose(clock, open, samples, far, still, (now, target) => {
+        render(compose(Math.max(0, t + now - clock), Math.max(0, now)), target, index++, samples, still, quality, pictures);
+      }, (now, gap, scale) => motion(t + now - clock, now, gap, scale));
     },
     dispose() {
       gl.deleteTexture(lampTex.tex);

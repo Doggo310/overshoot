@@ -1,10 +1,11 @@
 import {
-  GL, Shutter, Sim, at, clamp, color, curves, define, linear, media, mediaKit, mix, num, quadVert, smooth, stream,
+  GL, Sim, at, clamp, color, curves, define, hash, linear, media, mediaKit, mix, num, quadVert, smooth, stream,
   type Host, type Renderer, type Score, type Target, type Tex, type Values,
 } from '../../core';
 import { TEAR_N, tearBend, tearIndex, tearOutline, tearPoint, tearStrip, tearTable, tearWander, type TearBend, type TearCut } from './paper';
 import { TEAR_DT, tearGrip, tearGripCopy, tearHandle, type TearGrip, type TearPose } from './hand';
-import { tearBlurFrag, tearCastFrag, tearCastVert, tearPaperFrag, tearPaperVert, tearTableFrag } from './shaders';
+import { TearSmear } from './smear';
+import { tearBlurFrag, tearCastFrag, tearCastVert, tearMoveFrag, tearMoveVert, tearPaperFrag, tearPaperVert, tearTableFrag } from './shaders';
 
 /**
  * Tear: the picture is a poster lying on the next one. It rips in jerks, both halves roll up towards the
@@ -72,13 +73,27 @@ function score(o: { wait: number; weight: number }): Score {
   };
 }
 
+/** Creases around a tear that hangs, against its direction: angle, start, length, width, depth, bow, how far aside. They do not meet in one point. */
+const TEAR_CREASES = [[-0.7, 0.004, 0.19, 0.008, 0.085, 1.3, 0.004], [-0.98, 0.02, 0.1, 0.006, 0.06, 1.9, -0.032], [0.34, 0.045, 0.085, 0.005, 0.05, -2.4, 0.016], [1.32, 0.022, 0.13, 0.009, 0.07, 1.5, -0.012]];
+/** Every stop has its own: turned over and stretched a little. */
+function tearCreases(c: TearCut, stop: number): Float32Array {
+  const out = new Float32Array(32), flip = stop % 2 ? -1 : 1;
+  TEAR_CREASES.forEach(([a, start, length, width, depth, bow, aside], i) => {
+    const f = (a + 0.35 * (hash(stop, i, 4) - 0.5)) * flip, k = 0.75 + 0.5 * hash(stop, i, 5);
+    const cs = Math.cos(f), sn = Math.sin(f);
+    out.set([c.ax * cs - c.ay * sn, c.ay * cs + c.ax * sn, start, length * k, width, depth * k, bow * flip, aside * flip], i * 8);
+  });
+  return out;
+}
+
 const TEAR_EYE = 2.45; // distance of the camera, in short sides: about 75 mm on full frame
-const tearPosSlots = ['rest', 'pos'] as const;
+const tearPosSlots = ['rest', 'pos', 'next'] as const;
 
 function mount(host: Host<Values<typeof params>>): Renderer {
   const g = new GL(host.canvas());
   const { gl } = g;
-  const film = new Shutter(g);
+  const film = new TearSmear(g);
+  const move = g.program(tearMoveVert, tearMoveFrag);
   const paper = g.program(tearPaperVert, tearPaperFrag);
   const table = g.program(tearPaperVert, tearTableFrag);
   const cast = g.program(tearCastVert, tearCastFrag);
@@ -88,11 +103,11 @@ precision highp float; in vec2 uv; uniform sampler2D src; out vec4 o; void main(
   const shades = [0, 1, 2].map(() => g.target(8, 8, { float: true }));
   const spares = [0, 1, 2].map(() => g.target(8, 8, { float: true }));
   const grit = g.texture(tearGrit(), { repeat: true, mipmap: true });
-  const strips = [tearStrip(), tearStrip()];
-  const meshes = strips.map((s) => g.mesh({ rest: { size: 2, data: s.rest }, pos: { size: 4, data: s.pos } }, tearPosSlots, tearIndex()));
+  const strips = [tearStrip(), tearStrip()], later = [tearStrip(), tearStrip()];
+  const meshes = strips.map((s) => g.mesh({ rest: { size: 2, data: s.rest }, pos: { size: 4, data: s.pos }, next: { size: 4, data: s.pos } }, tearPosSlots, tearIndex()));
+  const plane = new Float32Array([-9, -9, 0, 0, 9, -9, 0, 0, -9, 9, 0, 0, 9, 9, 0, 0]);
   const flat = g.mesh({
-    rest: { size: 2, data: new Float32Array([-9, -9, 9, -9, -9, 9, 9, 9]) },
-    pos: { size: 4, data: new Float32Array([-9, -9, 0, 0, 9, -9, 0, 0, -9, 9, 0, 0, 9, 9, 0, 0]) },
+    rest: { size: 2, data: new Float32Array([-9, -9, 9, -9, -9, 9, 9, 9]) }, pos: { size: 4, data: plane }, next: { size: 4, data: plane },
   }, tearPosSlots, new Uint16Array([0, 1, 2, 2, 1, 3]));
 
   const smoother = gl.getExtension('EXT_texture_filter_anisotropic');
@@ -246,50 +261,32 @@ precision highp float; in vec2 uv; uniform sampler2D src; out vec4 o; void main(
       });
 
       const open = o.shutter / 360 / 24;
-      const poseAt = (moment: number) => (hand ? sim.at(clock + Math.min(0, moment - t - open / 2)) : scripted(clamp(moment, 0, s.end)));
+      // Nobody knows where a hand will be: its exposure ends now.
+      let late = open / 2;
+      const poseAt = (moment: number) => (hand ? sim.at(clock + Math.min(0, moment - t - late)) : scripted(clamp(moment, 0, s.end)));
       const bendsAt = (moment: number, pose: TearPose) => (landing ? [bendSheet(clamp(moment, 0, s.end))] : [0, 1].map((i) => (pose.mode === 4 ? null : bendHalf(i, pose, pose.cut ?? cut))));
+      const lay = (to: typeof strips, bends: (TearBend | null)[], like?: typeof strips) =>
+        bends.forEach((b, i) => { if (b) tearBend(to[i], landing ? whole : outlines[i], b, landing ? 1 : 1.6, like?.[i]); });
       // How far does anything travel while the shutter is open? That many moments are worth drawing.
       let sweep = 0;
       if (o.shutter >= 1) {
-        const ends = [t - open / 2, t + open / 2].map((m) => {
-          const bends = bendsAt(m, poseAt(m));
-          return bends.map((b, i) => { if (!b) return null; tearBend(strips[i], landing ? whole : outlines[i], b, landing ? 1 : 1.6); return strips[i].pos.slice(); });
-        });
-        ends[0].forEach((a, i) => {
-          const b = ends[1][i];
-          if (a && b) for (let k = 0; k < a.length; k += 4) sweep = Math.max(sweep, Math.min(1, Math.hypot(a[k] - b[k], a[k + 1] - b[k + 1])) * (1 + a[k + 2] / 2));
+        const [a, b] = [t - open / 2, t + open / 2].map((m) => bendsAt(m, poseAt(m)));
+        lay(strips, a);
+        lay(later, b, strips);
+        a.forEach((_, i) => {
+          const p = strips[i].pos, q = later[i].pos;
+          if (a[i] && b[i]) for (let k = 0; k < p.length; k += 4) sweep = Math.max(sweep, Math.min(1.2, Math.hypot(p[k] - q[k], p[k + 1] - q[k + 1])) * (1 + p[k + 2] / 2));
         });
       }
       const steps = (sweep * g.canvas.height) / (2 * hh);
-      const samples = clamp(Math.ceil(steps / (still ? 2.5 : 5)), still && quality > 0.6 ? 5 : 1, still ? 4 + 12 * quality : Math.max(1, Math.round(4 * quality)));
+      const samples = still ? clamp(Math.ceil(steps / 4), quality > 0.6 ? 5 : 1, 4 + 12 * quality) : steps > 90 && quality > 0.6 ? 2 : 1;
+      late += open / samples / 2;
       let round = 0;
 
-      film.expose(t, o.shutter, samples, (moment, target: Target) => {
-        const time = clamp(moment, 0, s.end);
-        const pose = poseAt(moment), bends = bendsAt(moment, pose);
-        bends.forEach((b, i) => {
-          if (!b) return;
-          tearBend(strips[i], landing ? whole : outlines[i], b, landing ? 1 : 1.6);
-          meshes[i].update('rest', strips[i].rest);
-          meshes[i].update('pos', strips[i].pos);
-        });
-        const spanOf = (i: number) => [cut.span, pose.tip, landing ? 0 : i ? 1 : -1, 0];
-
-        // Shadows are soft: one set serves several moments, while playing the whole exposure.
-        if (round % (still ? Math.ceil(samples / 6) : samples) === 0) {
-          g.blend('over');
-          g.begin(shades[0]);
-          bends.forEach((b, i) => { if (b) { cast.use({ area, fall, path: fracture, cut: [cut.ex, cut.ey, cut.ax, cut.ay], span: spanOf(i), sheet }); g.draw(meshes[i]); } });
-          g.blend('off');
-          [0.007, 0.03, 0.085].forEach((sigma, i) => {
-            const k = sigma / 2.1 / 2;
-            g.begin(spares[i]); blur.use({ src: shades[Math.max(0, i - 1)], dir: [k / area[0], 0] }); g.draw();
-            g.begin(shades[i]); blur.use({ src: spares[i], dir: [0, k / area[1]] }); g.draw();
-          });
-          g.begin(target, null);
-        }
-
-        const c = hand ? 0 : at(s, 'camera', time);
+      const spanOf = (i: number, tip: number) => [cut.span, tip, landing ? 0 : i ? 1 : -1, 0];
+      /** The camera at a moment, moved aside by a fraction of a pixel. */
+      const look = (time: number, aside: number[]) => {
+        const c = hand ? 0 : at(s, 'camera', clamp(time, 0, s.end));
         const zoom = 1 + 0.055 * Math.abs(c);
         const px = 0.045 * c, py = -0.03 * c;
         const cx = Math.cos(px), sx = Math.sin(px), cy = Math.cos(py), sy = Math.sin(py);
@@ -299,14 +296,38 @@ precision highp float; in vec2 uv; uniform sampler2D src; out vec4 o; void main(
         const view = new Float32Array(16);
         for (let j = 0; j < 3; j++) { view[j * 4] = (R[0][j] * TEAR_EYE) / hw; view[j * 4 + 1] = (-R[1][j] * TEAR_EYE) / hh; view[j * 4 + 3] = -R[2][j]; }
         view[15] = D;
+        for (let j = 0; j < 4; j++) { view[j * 4] += (view[j * 4 + 3] * aside[0] * 2) / g.canvas.width; view[j * 4 + 1] += (view[j * 4 + 3] * aside[1] * 2) / g.canvas.height; }
+        return { view, eye: [R[2][0] * D, R[2][1] * D, R[2][2] * D] };
+      };
+
+      film.expose(t, open, samples, steps, still, (moment, target: Target) => {
+        const pose = poseAt(moment), bends = bendsAt(moment, pose);
+        lay(strips, bends);
+        bends.forEach((b, i) => { if (b) { meshes[i].update('rest', strips[i].rest); meshes[i].update('pos', strips[i].pos); } });
+
+        // Shadows are soft: one set serves several moments, while playing the whole exposure.
+        if (round % (still ? Math.ceil(samples / 6) : samples) === 0) {
+          g.blend('over');
+          g.begin(shades[0]);
+          bends.forEach((b, i) => { if (b) { cast.use({ area, fall, path: fracture, cut: [cut.ex, cut.ey, cut.ax, cut.ay], span: spanOf(i, pose.tip), sheet }); g.draw(meshes[i]); } });
+          g.blend('off');
+          [0.007, 0.03, 0.085].forEach((sigma, i) => {
+            const k = sigma / 2.1 / 2;
+            g.begin(spares[i]); blur.use({ src: shades[Math.max(0, i - 1)], dir: [k / area[0], 0] }); g.draw();
+            g.begin(shades[i]); blur.use({ src: spares[i], dir: [0, k / area[1]] }); g.draw();
+          });
+          g.begin(target, null);
+        }
+
         // Every moment looks from a fraction of a pixel further on: smooth outlines for free.
         // Only while there are outlines to smooth: flat paper must come to rest as sharp as the picture is.
         const soft = samples < 2 || !bends.some(Boolean) ? 0 : 0.7 * (landing ? smooth(0, 1.5, steps) : smooth(0, 0.25, Math.max(...pose.lift)));
         const shift = [soft * (((round * 0.7549) % 1) - 0.5), soft * (((round * 0.5698) % 1) - 0.5)];
         round++;
-        for (let j = 0; j < 4; j++) { view[j * 4] += (view[j * 4 + 3] * shift[0] * 2) / g.canvas.width; view[j * 4 + 1] += (view[j * 4 + 3] * shift[1] * 2) / g.canvas.height; }
-        const eye = [R[2][0] * D, R[2][1] * D, R[2][2] * D];
+        const { view, eye } = look(moment, shift);
 
+        const stop = hand ? 0 : Math.max(0, TEAR_STALLS.findIndex((k) => pose.tip <= k * cut.end + 0.004));
+        const nib = tearPoint(cut, hand ? pose.tip : TEAR_STALLS[stop] * cut.end), creases = tearCreases(cut, stop);
         const under = landing ? 1 : pose.mode === 4 ? pose.top : 1 - pose.top;
         const lights = { shade0: shades[0], shade1: shades[1], shade2: shades[2], area, lamp };
         // Nobody sees the table under paper that lies flat: do not paint it there.
@@ -321,14 +342,26 @@ precision highp float; in vec2 uv; uniform sampler2D src; out vec4 o; void main(
           if (!b) return;
           const cs = Math.cos(b.turn), sn = Math.sin(b.turn);
           paper.use({
-            ...lights, view, eye, fall, picture: pictures[1 - under], grit, sheet, path: fracture, cut: [cut.ex, cut.ey, cut.ax, cut.ay], span: spanOf(i),
+            ...lights, view, eye, fall, picture: pictures[1 - under], grit, sheet, path: fracture, cut: [cut.ex, cut.ey, cut.ax, cut.ay], span: spanOf(i, pose.tip),
             bend: [b.nx * cs - b.ny * sn, b.nx * sn + b.ny * cs, b.q, o.gloss * 2],
-            feel: [0.3 + o.rough * 1.4, landing ? 0 : pose.strain], nib: tearPoint(cut, pose.tip),
+            feel: [0.3 + o.rough * 1.4, landing ? 0 : smooth(0.14, 1, pose.strain)], nib, creases,
             core: linear(o.core).slice(0, 3), back: linear(o.back).slice(0, 3),
           });
           g.draw(meshes[i]);
         });
         g.blend('off');
+      }, (moment, gap, scale) => {
+        const pose = poseAt(moment), bends = bendsAt(moment, pose), then = bendsAt(moment + gap, poseAt(moment + gap));
+        const shared = { ...scale, view: look(moment, [0, 0]).view, view2: look(moment + gap, [0, 0]).view, path: fracture, sheet, cut: [cut.ex, cut.ey, cut.ax, cut.ay] };
+        move.use({ ...shared, loose: 0, span: [1, 0, 0, 0] });
+        g.draw(flat);
+        lay(later, then, strips);
+        bends.forEach((b, i) => {
+          if (!b) return;
+          meshes[i].update('next', then[i] ? later[i].pos : strips[i].pos);
+          move.use({ ...shared, loose: 1, span: spanOf(i, pose.tip) });
+          g.draw(meshes[i]);
+        });
       });
     },
     dispose: () => g.dispose(),

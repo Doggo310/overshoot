@@ -1,5 +1,5 @@
 import {
-  GL, Sim, at, clamp, color, curves, define, linear, media, mediaKit, num, quadVert,
+  GL, Sim, at, clamp, color, define, linear, media, mediaKit, num, quadVert,
   type Host, type Mesh, type Renderer, type Score, type Target, type Tex, type Values,
 } from '../../core';
 import { YANK_DT, YANK_FAR, yankWorld, type YankState, type YankWorld } from './cloth';
@@ -27,15 +27,15 @@ const yankParams = {
 type YankOptions = Values<typeof yankParams>;
 
 function yankScore(o: YankOptions): Score {
-  const a = o.wait, go = a + 0.42, gone = go + 0.8 / o.force, hold = gone + 2.0, land = hold + 0.55, end = hold + 1.55;
+  const a = o.wait, held = a + 0.27, go = a + 0.4, gone = go + 0.8 / o.force, hold = gone + 2.0, land = hold + 0.55, end = hold + 1.55;
   return {
     tracks: {
-      grip: { label: '捏緊', count: 1, keys: [{ t: a, v: 0, e: curves.settle }, { t: a + 0.3, v: 1 }] },
-      pull: { label: '抽', count: 1, keys: [{ t: a, v: 0, e: [0.3, 0, 0.3, 1] }, { t: a + 0.28, v: 0.028, e: 'linear' }, { t: go, v: 0.046, e: [0.55, 0, 0.8, 0.65] }, { t: gone, v: 1 }] },
-      lift: { label: '提起', count: 1, keys: [{ t: a, v: 0, e: [0.3, 0, 0.2, 1] }, { t: go, v: 0.16, e: [0.3, 0, 0.5, 1] }, { t: gone, v: 0.42 }] },
+      grip: { label: '捏緊', count: 1, keys: [{ t: a, v: 0, e: [0.4, 0.12, 0.5, 1] }, { t: held, v: 1 }] },
+      pull: { label: '抽', count: 1, keys: [{ t: a, v: 0, e: [0.5, 0, 0.6, 0.8] }, { t: held, v: 0.03, e: [0.4, 0.3, 0.8, 0.7] }, { t: go, v: 0.058, e: [0.5, 0.05, 0.8, 0.66] }, { t: gone, v: 1 }] },
+      lift: { label: '提起', count: 1, keys: [{ t: a, v: 0, e: [0.4, 0, 0.5, 1] }, { t: go, v: 0.16, e: [0.3, 0, 0.5, 1] }, { t: gone, v: 0.42 }] },
       fly: { label: '拋回', count: 1, keys: [{ t: hold, v: 0, e: [0.2, 0.45, 0.4, 1] }, { t: land, v: 1 }] },
       high: { label: '拋高', count: 1, keys: [{ t: hold, v: 0.36, e: [0.3, 0.2, 0.6, 1] }, { t: hold + 0.34, v: 0.56, e: [0.5, 0, 0.7, 1] }, { t: land + 0.42, v: 0 }] },
-      calm: { label: '貼平', count: 1, keys: [{ t: land - 0.05, v: 0, e: [0.3, 0.2, 0.6, 1] }, { t: end - 0.03, v: 1 }] },
+      calm: { label: '貼平', count: 1, keys: [{ t: land - 0.05, v: 0, e: [0.3, 0.2, 0.7, 0.85] }, { t: end - 0.03, v: 1 }] },
     },
     marks: [{ t: go, label: '抽' }, { t: gone, label: '離場' }, { t: land, label: '落下' }],
     hold,
@@ -64,6 +64,7 @@ function yankMount(host: Host<YankOptions>): Renderer {
 
   /* ---- pictures: one texture each, filled again when the picture changes ---- */
   const crisp = gl.getExtension('EXT_texture_filter_anisotropic');
+  let sharp = 0;
   const seen: Record<string, { version: number; tex: Tex }> = {};
   const picture = (key: 'from' | 'to'): Tex => {
     const plate = host.plate(key);
@@ -82,7 +83,7 @@ function yankMount(host: Host<YankOptions>): Renderer {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      if (crisp) gl.texParameterf(gl.TEXTURE_2D, crisp.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+      sharp = 0;
     }
     return known.tex;
   };
@@ -141,7 +142,7 @@ function yankMount(host: Host<YankOptions>): Renderer {
       start: s.tracks.grip.keys[0].t, hold: s.hold, end: s.end,
       cue: (t) => ({ grip: at(s, 'grip', t), pull: at(s, 'pull', t), lift: at(s, 'lift', t), fly: at(s, 'fly', t), high: at(s, 'high', t), calm: at(s, 'calm', t) }),
     });
-    sim = new Sim<YankState>({ dt: YANK_DT, every: 18, init: world.init, clone: world.clone, advance: world.advance }, host.input);
+    sim = new Sim<YankState>({ dt: YANK_DT, every: 16, init: world.init, clone: world.clone, advance: world.advance }, host.input);
     shown = null;
     /* one square of the mesh to a square of the simulation while playing, four of them for a still */
     meshes.forEach((m) => m.dispose());
@@ -214,7 +215,8 @@ function yankMount(host: Host<YankOptions>): Renderer {
   const sheet = (fine = false) => g.draw(meshes[fine ? 1 : 0]);
 
   return {
-    layout: () => { wake(); return 1; },
+    // Both pictures are asked for at once, so the second one has arrived by the time it is uncovered.
+    layout: () => { host.plate('from'); host.plate('to'); wake(); return 1; },
     onInput: (t) => sim?.forget(t),
     grab: (x, y) => !!world && !!shown && !shown.thrown && world.under(shown, x, y) >= 0,
     draw({ t, clock, still, quality }) {
@@ -232,6 +234,7 @@ function yankMount(host: Host<YankOptions>): Renderer {
         return;
       }
       const print = picture('from'), under = picture('to');
+      if (crisp && sharp !== (still ? 4 : 2)) { sharp = still ? 4 : 2; gl.bindTexture(gl.TEXTURE_2D, print.tex); gl.texParameterf(gl.TEXTURE_2D, crisp.TEXTURE_MAX_ANISOTROPY_EXT, sharp); }
       const lead = clock - Math.floor(clock / YANK_DT + 1e-6) * YANK_DT;
       const speed = pose(state, W);
       const w = g.canvas.width, h = g.canvas.height;
@@ -240,16 +243,17 @@ function yankMount(host: Host<YankOptions>): Renderer {
       const grid = [W.nx, W.ny];
 
       /* the sheet seen from the light, and ever softer copies of that */
-      const fine = still && quality > 0.5 ? 220 : 130;
+      const fine = still && quality > 0.5 ? 220 : 100, dense = still && quality > 0.5, span = dense ? 4 : 3;
+      const soft = [1, still ? 1 : 2, still ? 2 : 3, 4];
       near.forEach((m, i) => {
-        const k = [1, 1, 2, 4][i], a = Math.max(8, Math.round((field[0] * 2 * fine) / k)), b = Math.max(8, Math.round((field[1] * 2 * fine) / k));
+        const k = soft[i], a = Math.max(8, Math.round((field[0] * 2 * fine) / k)), b = Math.max(8, Math.round((field[1] * 2 * fine) / k));
         g.resize(m, a, b);
         if (i) g.resize(spare[i], a, b);
       });
       g.begin(near[0]);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
-      cast.use({ nodes, grid, moment: lead, toLight: YANK_LAMP, field });
+      cast.use({ nodes, grid, span: 3, moment: lead, toLight: YANK_LAMP, field });
       sheet();
       gl.disable(gl.DEPTH_TEST);
       [0.010, 0.035, 0.11].forEach((sigma, i) => {
@@ -260,7 +264,7 @@ function yankMount(host: Host<YankOptions>): Renderer {
 
       /* the cloth, several times while the shutter is open */
       const open = o.shutter / 360 / 24, smear = speed * open * h / tall;
-      const n = smear < 1.5 ? 1 : still ? Math.round(clamp(smear / 9, 2, 2 + 6 * quality)) : g.half ? 1 : Math.round(clamp(smear / 14, 2, 2 + 3 * quality));
+      const n = smear < 1.5 ? 1 : still ? Math.round(clamp(smear / 7, 2, 2 + 10 * quality)) : g.half ? 1 : Math.round(clamp(smear / 14, 2, 2 + 3 * quality));
       g.resize(layer, w, h);
       if (n > 1) { g.resize(sum, w, h); g.begin(sum); }
       sizeStage(w, h, finest);
@@ -272,10 +276,10 @@ function yankMount(host: Host<YankOptions>): Renderer {
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.enable(gl.DEPTH_TEST);
         cloth.use({
-          nodes, grid, moment: lead + (n > 1 ? ((i + 0.5) / n - 0.5) * open : 0), lens, print, near1: near[1], near2: near[2], near3: near[3], toLight: YANK_LAMP,
+          nodes, grid, span, moment: lead + (n > 1 ? ((i + 0.5) / n - 0.5) * open : 0), lens, print, near1: near[1], near2: near[2], near3: near[3], toLight: YANK_LAMP,
           lining: linear(o.lining).slice(0, 3), field, fingers: [state.gx, state.gy, state.thrown ? 0 : state.grip * (state.back < 0 ? 1 : clamp(1 - state.back * 3))], size: [wide, tall], sheen: o.sheen, shade: o.shadow, threads: 420 * tall,
         });
-        sheet(still && quality > 0.5);
+        sheet(dense);
         gl.disable(gl.DEPTH_TEST);
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, layer.fbo);
@@ -285,11 +289,12 @@ function yankMount(host: Host<YankOptions>): Renderer {
       /* between two of those moments the picture is drawn out along its own movement */
       const gap = g.half && smear >= 1.5 ? open / n : 0;
       if (gap) {
-        const a = Math.max(8, Math.round((90 * wide) / Math.min(wide, tall))), b = Math.max(8, Math.round((90 * tall) / Math.min(wide, tall)));
+        const flowing = still ? 90 : 56;
+        const a = Math.max(8, Math.round((flowing * wide) / Math.min(wide, tall))), b = Math.max(8, Math.round((flowing * tall) / Math.min(wide, tall)));
         flow.forEach((m) => g.resize(m, a, b));
         g.begin(flow[0]);
         gl.enable(gl.DEPTH_TEST);
-        rush.use({ nodes, grid, moment: lead, lens });
+        rush.use({ nodes, grid, span: 3, moment: lead, lens });
         sheet();
         gl.disable(gl.DEPTH_TEST);
         const k = 0.03 / 1.75;
@@ -297,7 +302,7 @@ function yankMount(host: Host<YankOptions>): Renderer {
         g.begin(flow[2]); blur.use({ src: flow[1], dir: [0, k / tall] }); g.draw();
       }
       g.begin(null);
-      scene.use({ gap, rush: flow[2], under, cloth: (n > 1 ? sum : layer) as Target, near1: near[1], near2: near[2], near3: near[3], toLight: YANK_LAMP, lens, field, shade: o.shadow });
+      scene.use({ gap, taps: still ? 12 : 8, rush: flow[2], under, cloth: (n > 1 ? sum : layer) as Target, near1: near[1], near2: near[2], near3: near[3], toLight: YANK_LAMP, lens, field, shade: o.shadow });
       g.draw();
     },
     dispose: () => g.dispose(),

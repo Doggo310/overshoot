@@ -324,26 +324,6 @@ type Bezier = readonly [number, number, number, number];
 type Spring = { readonly spring: readonly [number, number] };
 type Ease = 'linear' | 'hold' | Bezier | Spring;
 
-/** Named curves worth remembering. All are plain data, so they survive JSON and the graph editor. */
-const curves = {
-  /** Leaves fast, lands long. The default for anything entering. */
-  settle: [0.12, 0.82, 0.18, 1],
-  /** Harder version of settle: most of the distance in the first fifth. */
-  snap: [0.05, 0.9, 0.1, 1],
-  /** Slow in, slow out, with a steep middle. */
-  swing: [0.76, 0, 0.18, 1],
-  /** Gathers weight before it goes. For exits. */
-  gather: [0.7, 0, 0.84, 0],
-  /** Pulls back first, then passes the target. */
-  windup: [0.6, -0.42, 0.2, 1.28],
-  /** Passes the target once and returns. */
-  overshoot: [0.2, 1.42, 0.36, 1],
-  /** Gravity: constant acceleration. */
-  fall: [0.33, 0, 0.67, 0.33],
-  /** Gravity in reverse. */
-  toss: [0.33, 0.67, 0.67, 1],
-} as const satisfies Record<string, Bezier>;
-
 const bezierAxis = (a: number, b: number, u: number) => {
   const v = 1 - u;
   return 3 * v * v * u * a + 3 * v * u * u * b + u * u * u;
@@ -1790,6 +1770,7 @@ const yankSurface = `
 uniform sampler2D nodes;               // positions, and under them the speeds; one point of margin all round
 uniform vec2 grid;                     // points across, up
 uniform float moment;                  // seconds away from the simulated state
+uniform int span;                      // 4 points wide; 3 are enough where a corner of the mesh sits on a simulated point
 vec4 cubic(float f) {
   float g = 1.0 - f;
   return vec4(g * g * g, 3.0 * f * f * f - 6.0 * f * f + 4.0, 3.0 * g * g * g - 6.0 * g * g + 4.0, f * f * f) / 6.0;
@@ -1800,12 +1781,13 @@ vec4 slope(float f) {
 }
 vec4 arch(float f) { return vec4(1.0 - f, 3.0 * f - 2.0, 1.0 - 3.0 * f, f); }
 void surface(vec2 at, out vec3 p, out vec3 du, out vec3 dv, out vec3 speed, out vec3 bend) {
-  vec2 cell = min(floor(at), grid - 2.0), f = at - cell;
+  vec2 cell = span < 4 ? floor(at + 0.01) : min(floor(at), grid - 2.0), f = at - cell;
   ivec2 c = ivec2(cell);
   int down = int(grid.y) + 2;
   vec4 wx = cubic(f.x), wy = cubic(f.y), sx = slope(f.x), sy = slope(f.y), ax = arch(f.x), ay = arch(f.y);
   p = du = dv = bend = vec3(0.0);
   for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+    if (i >= span || j >= span) continue;
     vec3 q = texelFetch(nodes, c + ivec2(i, j), 0).xyz;
     p += q * (wx[i] * wy[j]);
     du += q * (sx[i] * wy[j]);
@@ -1818,13 +1800,25 @@ void surface(vec2 at, out vec3 p, out vec3 du, out vec3 dv, out vec3 speed, out 
 }
 `;
 
+/* Satin: long floats of yarn lie side by side, so a highlight is stretched across them. Two lobes in one go. */
+const yankSatin = `
+vec2 satin(vec3 N, vec3 T, vec3 V, vec3 L, vec2 tight) {
+  vec3 H = normalize(L + V);
+  float th = dot(T, H), nh = dot(N, H);
+  if (nh <= 0.0) return vec2(0.0);
+  return exp2(tight * (log2(max(1.0 - th * th, 1e-5)) + 0.16 * log2(nh))) * smoothstep(-0.02, 0.35, dot(N, L));
+}
+`;
+
 const yankVert = `#version 300 es
 layout(location = 0) in vec2 at;
 uniform vec3 lens;                     // half width and height of the table, distance of the camera
+uniform vec3 toLight;
 out vec3 pos, nrm, warp;
 out vec2 uv;
 out float bow;
-${yankSurface}
+out float still;                       // the highlight a flat sheet would have here: it is part of the print
+${yankSurface}${yankSatin}
 void main() {
   vec3 p, du, dv, speed, bend;
   surface(at, p, du, dv, speed, bend);
@@ -1833,6 +1827,8 @@ void main() {
   bow = 0.62 * dot(bend, nrm) / length(du);    // how hollow the cloth is here
   pos = p;
   uv = at / (grid - 1.0);
+  vec2 lie = satin(vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), normalize(vec3(0.0, 0.0, lens.z) - p), toLight, vec2(90.0, 12.0));
+  still = lie.x * 0.75 + lie.y * 0.26;
   float far = lens.z - p.z;
   gl_Position = vec4(p.xy / lens.xy * lens.z, (far - 0.4) * 0.5 , far);
 }`;
@@ -1894,7 +1890,7 @@ const yankFrag = `#version 300 es
 precision highp float;
 in vec3 pos, nrm, warp;
 in vec2 uv;
-in float bow;
+in float bow, still;
 uniform sampler2D print, near1, near2, near3;
 uniform vec3 toLight, lining, lens;
 uniform vec4 field;
@@ -1910,22 +1906,15 @@ float grain(vec2 p) {
   vec4 h = fract((a + b + d * 2.0) * (a + d));
   return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }
-/* Satin: long floats of yarn lie side by side, so a highlight is stretched across them. */
-float satin(vec3 N, vec3 T, vec3 V, vec3 L, float tight) {
-  vec3 H = normalize(L + V);
-  float th = dot(T, H), nh = max(dot(N, H), 0.0);
-  return pow(max(1.0 - th * th, 0.0), tight) * pow(nh, tight * 0.16) * smoothstep(-0.02, 0.35, dot(N, L));
-}
-void main() {
+${yankSatin}void main() {
   bool back = !gl_FrontFacing;
   vec3 N = normalize(nrm);
   if (back) N = -N;
   /* Close to the fingers the folds are finer than the simulation can carry: they run straight to the pinch. */
   vec2 ray = (uv - 0.5) * size - fingers.xy;
-  float r = length(ray), turn = atan(ray.y, ray.x);
-  float pleat = max(fingers.z * smoothstep(0.012, 0.07, r) * exp(-r * 6.0) - 0.03, 0.0);
+  float r = length(ray), pleat = fingers.z > 0.0 && r < 0.6 ? max(fingers.z * smoothstep(0.012, 0.07, r) * exp(-r * 6.0) - 0.03, 0.0) : 0.0;
   if (pleat > 0.0) {
-    float a = turn * 9.0, e = 0.05, far = log(r + 0.03) * 1.3;
+    float a = atan(ray.y, ray.x) * 9.0, e = 0.05, far = log(r + 0.03) * 1.3;
     float h0 = grain(vec2(a - e, far) + 40.0) + 0.5 * grain(vec2((a - e) * 2.3, far) + 9.0), h1 = grain(vec2(a + e, far) + 40.0) + 0.5 * grain(vec2((a + e) * 2.3, far) + 9.0);
     vec2 round = vec2(-ray.y, ray.x) / r;
     vec3 tu = normalize(warp), tv = cross(N, tu) * (back ? -1.0 : 1.0);
@@ -1934,7 +1923,7 @@ void main() {
   /* a hem, turned over once and sewn down; at rest it lies outside what anybody looks at */
   vec2 rest = (uv - 0.5) * size, rim = 0.5 * size - abs(rest);
   float stray = smoothstep(0.0, 0.03, length(pos.xy - rest) + pos.z), edge = min(rim.x, rim.y);
-  float seam = 1.0 - 0.42 * stray * (1.0 - smoothstep(0.0, 0.0024, abs(edge - 0.0115)));
+  float thin = max(0.0024, 1.5 * fwidth(edge)), seam = 1.0 - 0.42 * stray * 0.0024 / thin * (1.0 - smoothstep(0.0, thin, abs(edge - 0.0115)));
   N = normalize(N + (rim.x < rim.y ? normalize(warp) * sign(rest.x) : cross(N, normalize(warp)) * sign(rest.y)) * (1.0 - smoothstep(0.0, 0.0035, edge)) * 0.7 * stray);
   vec3 V = normalize(vec3(0.0, 0.0, lens.z) - pos);
   vec3 T = normalize(warp - N * dot(warp, N));
@@ -1965,12 +1954,11 @@ void main() {
   float px = fwidth(uv.y) * threads;
   float fine = 1.0 - smoothstep(0.25, 0.9, px);
   float yarn = fine > 0.0 ? mix(0.5, grain(vec2(uv.x * threads * 0.05, uv.y * threads)), fine) : 0.5;
-  float wide = grain(vec2(uv.x * 7.0, uv.y * threads * 0.16));
-  float tilt = smoothstep(0.0, 0.12, 1.0 - N.z);
+  float tilt = smoothstep(0.0, 0.12, 1.0 - N.z), wide = tilt > 0.02 ? grain(vec2(uv.x * 7.0, uv.y * threads * 0.16)) : 0.5;
   vec3 F = normalize(T + N * ((yarn - 0.5) * 0.22 + (wide - 0.5) * 0.08) * tilt);
-  vec3 up = vec3(0.0, 0.0, 1.0), ex = vec3(1.0, 0.0, 0.0);
-  float shine = satin(N, F, V, L, 90.0) * 0.75 + satin(N, F, V, L, 12.0) * 0.26 - satin(up, ex, V, L, 90.0) * 0.75 - satin(up, ex, V, L, 12.0) * 0.26;
-  shine = max(shine, 0.0) * lit + satin(N, F, V, R, 34.0) * 0.5 * open * (1.0 - smoothstep(0.9, 0.999, N.z));
+  vec2 two = satin(N, F, V, L, vec2(90.0, 12.0));
+  float shine = max(two.x * 0.75 + two.y * 0.26 - still, 0.0) * lit;
+  if (N.z < 0.999) shine += satin(N, F, V, R, vec2(34.0)).x * 0.5 * open * (1.0 - smoothstep(0.9, 0.999, N.z));
 
   vec3 own = back ? lining : toLinear(texture(print, vec2(uv.x, 1.0 - uv.y)).rgb);
   body *= seam;
@@ -1992,6 +1980,7 @@ const yankSceneFrag = `#version 300 es
 precision highp float;
 in vec2 uv;
 uniform sampler2D under, cloth, near1, near2, near3, rush;
+uniform int taps;
 uniform float gap;                     // seconds between two of the moments that were drawn; 0 = nothing to fill
 uniform vec3 toLight, lens;
 uniform vec4 field;
@@ -2009,8 +1998,11 @@ void main() {
       way *= min(1.0, 90.0 / far);
       float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
       c = vec4(0.0);
-      for (int i = 0; i < 9; i++) c += texture(cloth, uv + way * ((float(i) + 0.5 + jit * 0.9) / 9.0 - 0.5));
-      c /= 9.0;
+      for (int i = 0; i < 12; i++) {
+        if (i >= taps) break;
+        c += texture(cloth, uv + way * ((float(i) + 0.5 + jit) / float(taps) - 0.5));
+      }
+      c /= float(taps);
     }
   }
   vec4 b = texture(under, vec2(uv.x, 1.0 - uv.y));
@@ -2057,7 +2049,7 @@ const smooth = (a: number, b: number, x: number) => {
  * The cloth: a sheet of points held together by lengths, lying on a table that is the picture plane.
  * Units: the short side of the stage is 1; x to the right, y up, z towards the camera.
  */
-const YANK_DT = 1 / 180;
+const YANK_DT = 1 / 120;
 /** From the camera to the table. The lens is chosen so that the table fills the stage exactly. */
 const YANK_FAR = 1.95;
 
@@ -2098,7 +2090,7 @@ type YankWorld = ReturnType<typeof yankWorld>;
 
 function yankWorld(plan: YankPlan) {
   const { wide, tall, dx, dy } = plan;
-  const cell = Math.sqrt((wide * tall) / 3800);
+  const cell = Math.sqrt((wide * tall) / 2700);
   const nx = Math.round(wide / cell) + 1, ny = Math.round(tall / cell) + 1;
   const n = nx * ny;
   const lx = wide / (nx - 1), ly = tall / (ny - 1);
@@ -2111,6 +2103,7 @@ function yankWorld(plan: YankPlan) {
   }
   const q = new Float32Array(n * 3);      // positions being solved for
   const w = new Float32Array(n);          // 0 = between the fingers
+  const push = new Float32Array(n * 3);   // what evens out the folds of the thrown sheet
   const reach = new Float32Array(n);      // length of cloth between a point and the fingers
 
   const init = (): YankState => {
@@ -2165,6 +2158,7 @@ function yankWorld(plan: YankPlan) {
       run(j * nx, 1, nx - 1, nx + 1, diag, shear, shear);
       run(j * nx + 1, 1, nx - 1, nx - 1, diag, shear, shear);
     }
+    if (!bend) return;
     for (let j = 0; j < ny; j++) run(j * nx, 1, nx - 2, 2, lx * 2, bend, 0);
     for (let j = 0; j < ny - 2; j++) run(j * nx, 1, nx, nx * 2, ly * 2, bend, 0);
   };
@@ -2272,6 +2266,8 @@ function yankWorld(plan: YankPlan) {
     /* ---- weight and air ---- */
     const airy = mix(2.6, 0.55, plan.weight), fall = 9.8 * mix(0.75, 1.05, plan.weight) * dt;
     const drag = Math.exp(-dt * mix(0.9, 0.35, plan.weight));
+    // Thrown, the sheet is full of air: only broad folds live in it, small ones are gone before they are seen.
+    const calm = s.thrown ? 0.12 : 0.06, even = s.thrown ? 0.03 + 0.05 * smooth(0.3, 0.7, cue.calm) : 0;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const k = j * nx + i, o = k * 3;
       const a = (i ? k - 1 : k) * 3, b = (i < nx - 1 ? k + 1 : k) * 3, c = (j ? k - nx : k) * 3, d = (j < ny - 1 ? k + nx : k) * 3;
@@ -2281,8 +2277,8 @@ function yankWorld(plan: YankPlan) {
       const m = Math.sqrt(mx * mx + my * my + mz * mz) || 1;
       mx /= m; my /= m; mz /= m;
       // Neighbours rub on each other: what trembles from thread to thread dies at once, what moves together does not.
-      const calm = 0.05;
       v[o] += (v[a] + v[b] + v[c] + v[d] - 4 * v[o]) * calm; v[o + 1] += (v[a + 1] + v[b + 1] + v[c + 1] + v[d + 1] - 4 * v[o + 1]) * calm; v[o + 2] += (v[a + 2] + v[b + 2] + v[c + 2] + v[d + 2] - 4 * v[o + 2]) * calm;
+      if (even) for (let e = 0; e < 3; e++) push[o + e] = (p[a + e] + p[b + e] + p[c + e] + p[d + e] - 4 * p[o + e] - (e === 0 ? rx[a / 3] + rx[b / 3] - 2 * rx[k] : e === 1 ? ry[c / 3] + ry[d / 3] - 2 * ry[k] : 0)) * even;
       const vn = v[o] * mx + v[o + 1] * my + v[o + 2] * mz;
       const e = -vn * Math.min(0.5, airy * (0.6 + Math.abs(vn)) * dt * 1.6);
       v[o] = (v[o] + mx * e) * drag; v[o + 1] = (v[o + 1] + my * e) * drag; v[o + 2] = (v[o + 2] + mz * e) * drag - fall;
@@ -2300,24 +2296,30 @@ function yankWorld(plan: YankPlan) {
         v[o + 2] = (v[o + 2] + (Math.min(0.3, Math.sqrt(X * X + Y * Y) * 0.5) - p[o + 2]) * spring) * brake + fall * c;
       }
     } else if (s.thrown) {
-      /* Air is caught under the sheet and holds it up like a sail; it leaks out, and the folds go out from the middle to the edges. */
-      const c = smooth(0.7, 1, cue.fly), last = smooth(0.6, 0.95, cue.calm), front = cue.calm * 1.95 - 0.25, far = Math.hypot(wide, tall) / 2;
-      const air = c * (1 - smooth(0.05, 0.62, cue.calm));
+      /* Air is caught under the sheet. It is pressed out from the hands towards the free edge, lifts that edge last, and is gone. */
+      const c = smooth(0.7, 1, cue.fly), front = cue.calm * 1.45 - 0.15, last = smooth(0.72, 0.98, cue.calm), full = c * (1 - 0.3 * cue.calm), run = cue.calm * 5, slack = 1 - smooth(0.25, 0.85, cue.calm), deep = 0.085 * Math.sqrt(slack);
+      // The sheet goes with the hands: it neither shoots past them nor springs back when they stop.
+      const go = (side * (plan.cue(t - dt).fly - cue.fly) * long * 1.12) / dt, along = (1 - Math.exp(-dt * 7)) * (1 - smooth(0.0, 0.3, cue.calm));
       for (let k = 0, o = 0; k < n; k++, o += 3) {
-        const r = Math.hypot(rx[k], ry[k]) / far, down = Math.max(last, smooth(-0.35, 0.2, front - r));
-        const rate = 6 * c + 17 * down, spring = rate * rate * dt, brake = Math.exp(-(1.0 + 0.9 * down) * rate * dt);
-        v[o] = (v[o] + (rx[k] - p[o]) * spring) * brake; v[o + 1] = (v[o + 1] + (ry[k] - p[o + 1]) * spring) * brake;
-        // Taut over the pocket in the middle, slack towards the corners.
-        const sail = 0.34 * Math.max(0, 1 - r * r * 1.25) * air * (0.86 + 0.14 * Math.sin(rx[k] * 5.1 - ry[k] * 7.3 + plan.seed)), hold = air * (1 - 0.6 * r) * 70;
-        v[o + 2] = (v[o + 2] + (sail - p[o + 2]) * hold * dt) * Math.exp(-air * 7 * dt) + fall * air * 0.8;
-        const most = -0.5 - 1.3 * r * r;
+        const u = 0.5 - (A[k] / long) * side, b = (B[k] / broad) * 2;
+        v[o + ia] += (go - v[o + ia]) * along;
+        const down = Math.max(last, 1 - smooth(-0.12, 0.3, u - front + 0.1 * b * Math.sin(plan.seed * 2.4))), up = 1 - down;
+        const rate = 5 * c + 17 * down, spring = rate * rate * dt, brake = Math.exp(-(1.0 + 0.9 * down) * rate * dt);
+        // What is still in the air has not opened quite as far yet: a few broad folds, and the edge a little short of its place.
+        const X = A[k] + side * long * 0.05 * u * up * slack, Y = B[k] * (1 - 0.09 * up * slack), folds = Math.sin(B[k] * 13.5 + u * 5.2 + plan.seed - run) * 0.6 + Math.sin(B[k] * 5.3 - u * 12.5 + plan.seed * 2.7 + run) * 0.6;
+        v[o + ia] = (v[o + ia] + (X - p[o + ia]) * spring) * brake; v[o + ib] = (v[o + ib] + (Y - p[o + ib]) * spring) * brake;
+        // Highest in the middle; at the free edge some of it already gets away.
+        const sail = (0.2 * (1 - 0.7 * b * b) * (1 - 0.45 * smooth(0.6, 1, u)) + deep * folds) * full * up, hold = c * up * 240;
+        v[o + 2] = (v[o + 2] + (sail - p[o + 2]) * hold * dt) * Math.exp(-c * up * 17 * dt) + fall * c * up * 0.9;
+        const most = -0.5 - 1.1 * u;
         if (v[o + 2] < most) v[o + 2] += (most - v[o + 2]) * 0.25;
         const press = (8 + 14 * down) * down;
-        v[o + 2] = (v[o + 2] - p[o + 2] * press * press * dt) * Math.exp(-1.6 * press * dt) + fall * down * (1 - air * 0.8);
+        v[o + 2] = (v[o + 2] - p[o + 2] * press * press * dt) * Math.exp(-1.6 * press * dt) + fall * down;
       }
     }
 
-    for (let k = 0; k < n * 3; k++) q[k] = p[k] + v[k] * dt;
+    if (s.thrown) for (let k = 0; k < n * 3; k++) q[k] = p[k] + v[k] * dt + push[k];
+    else for (let k = 0; k < n * 3; k++) q[k] = p[k] + v[k] * dt;
 
     /* ---- the fingers ---- */
     if (s.held) {
@@ -2334,9 +2336,10 @@ function yankWorld(plan: YankPlan) {
     if (s.thrown) hands(cue);
 
     /* ---- lengths ---- */
-    const bend = mix(0.0, 0.6, plan.stiff ** 1.5), shear = mix(0.08, 0.6, plan.stiff);
-    for (let it = 0; it < 3; it++) {
-      threads((it & 1) === 0, bend, shear);
+    const bend = s.thrown ? mix(0.3, 0.7, plan.stiff) : mix(0.0, 0.6, plan.stiff ** 1.5), shear = mix(0.08, 0.6, plan.stiff);
+    for (let it = s.thrown ? 1 : 0; it < 3; it++) {
+      threads((it & 1) === 0, it === 1 && !s.thrown ? 0 : bend, shear);
+      if (s.thrown) lip(t - plan.hold);
       if (s.held) for (let k = 0; k < n; k++) {
         if (!w[k]) continue;
         // A yarn runs from the fingers to every point: nothing can lag further behind than it is long.
@@ -2346,8 +2349,11 @@ function yankWorld(plan: YankPlan) {
       for (let o = 2; o < n * 3; o += 3) if (q[o] < 0) q[o] = 0;
     }
 
-    layers();
-    for (let o = 2; o < n * 3; o += 3) if (q[o] < 0) q[o] = 0;
+    // The thrown sheet never lies on itself; the pulled one is looked at every other step.
+    if (!s.thrown && Math.round(t / dt) & 1) {
+      layers();
+      for (let o = 2; o < n * 3; o += 3) if (q[o] < 0) q[o] = 0;
+    }
 
     /* The last fraction of a millimetre, where a real sheet would be stopped by friction, is walked home. */
     const left = s.thrown ? plan.end - 0.03 - t : s.back >= 0 ? 0.95 - s.back : 1;
@@ -2386,15 +2392,43 @@ function yankWorld(plan: YankPlan) {
     const c = plan.cue(plan.hold), d = plan.cue(plan.hold + 0.02);
     const speed = (side * (c.fly - d.fly) * long * 1.12) / 0.02, up = (d.high - c.high) / 0.02;
     for (let k = 0; k < n; k++) {
-      // u runs from the hands (0) to the free edge (1). It arrives bunched up and opens in flight.
-      const o = k * 3, u = 0.5 - (A[k] / long) * side, b = B[k] / broad;
-      const wave = Math.sin(b * 21 + u * 3 + plan.seed) * 0.016 * (0.4 + u);
-      s.p[o + ia] = A[k] + side * ((1 - c.fly) * long * 1.12 + u * long * 0.1); s.p[o + ib] = B[k] * (0.8 - 0.1 * u);
-      s.p[o + 2] = c.high + wave + Math.sin(u * 5.5) * 0.09;
-      // The free edge is still turned up; it opens on the way and shows the lining once.
-      const roll = Math.max(0, u * long - long + 0.15), turn = roll / 0.07;
-      s.p[o + ia] += side * (roll - Math.sin(turn) * 0.07); s.p[o + 2] += (1 - Math.cos(turn)) * 0.07;
-      s.v[o + ia] = speed * (1 + 0.15 * u); s.v[o + ib] = B[k] * 0.5; s.v[o + 2] = up + Math.cos(u * 5.5) * 0.5;
+      // u runs from the hands (0) to the free edge (1). It arrives bunched up in a few broad folds and opens in flight.
+      const o = k * 3, u = 0.5 - (A[k] / long) * side, b = B[k];
+      const wave = (Math.sin(b * 12.5 + u * 1.6 + plan.seed) * 0.03 + Math.sin(b * 7.1 - u * 2.3 + plan.seed * 2.7) * 0.03) * (1 - 0.6 * u);
+      s.p[o + ia] = A[k] + side * ((1 - c.fly) * long * 1.12 + u * long * 0.03); s.p[o + ib] = B[k] * (0.86 - 0.04 * u);
+      s.p[o + 2] = c.high + wave + Math.sin(u * 5.5) * 0.07;
+      s.v[o + ia] = speed * (1 + 0.12 * u); s.v[o + ib] = B[k] * 0.35; s.v[o + 2] = up + Math.cos(u * 5.5) * 0.4;
+    }
+    for (let k = 0; k < n * 3; k++) q[k] = s.p[k];
+    lip(0, 1);
+    for (let k = 0; k < n * 3; k++) s.p[k] = q[k];
+  }
+  /* The free edge comes in turned up and over, lining outside. It rolls open on the way: the middle first, the corners last. */
+  const na = across ? nx : ny, nb = across ? ny : nx, la = across ? lx : ly;
+  const lead = Math.min(0.48, long * 0.4), rows = Math.max(3, Math.round(lead / la)), root = na - 1 - rows;
+  const place = (m: number, c: number) => { const a = side > 0 ? na - 1 - m : m; return (across ? c * nx + a : a * nx + c) * 3; };
+  const slopeA = new Float32Array(nb), slopeZ = new Float32Array(nb);
+  function lip(age: number, firm = 0.55) {
+    if (age > 0.75) return;
+    for (let c = 0; c < nb; c++) { const o = place(root, c), h = place(root - 3, c); slopeA[c] = q[o + ia] - q[h + ia]; slopeZ[c] = q[o + 2] - q[h + 2]; }
+    for (let pass = 0; pass < 4; pass++) for (const s of [slopeA, slopeZ]) {
+      let before = s[0];
+      for (let c = 1; c < nb - 1; c++) { const now = s[c]; s[c] = now * 0.5 + (before + s[c + 1]) * 0.25; before = now; }
+    }
+    for (let c = 0; c < nb; c++) {
+      const b = (c / (nb - 1)) * 2 - 1, late = 0.1 * b * b + 0.05 * Math.sin(b * 2.2 + plan.seed);
+      const turn = 3.7 * (1 - smooth(0.07, 0.46, age - late));
+      // Once open it is kept from curling under until it lies down.
+      const hold = firm * Math.max(smooth(0.0, 0.9, turn), 0.4 * (1 - smooth(0.55, 0.75, age)));
+      const rise = clamp(slopeZ[c] / Math.max(1e-6, -slopeA[c] * side), -0.7, 0.7), l = Math.hypot(1, rise), ta = -side / l, tz = rise / l, back = side;
+      const o = place(root, c);
+      let x = q[o + ia], z = q[o + 2];
+      for (let m = 1; m <= rows; m++) {
+        const e = (m - 0.5) / rows, a = turn * e * e * (3 - 2 * e) * back, co = Math.cos(a) * la, si = Math.sin(a) * la;
+        x += ta * co + tz * si; z += tz * co - ta * si;
+        const i = place(root + m, c), k = hold * Math.min(1, m / rows * 3);
+        q[i + ia] += (x - q[i + ia]) * k; q[i + 2] += (Math.max(0, z) - q[i + 2]) * k;
+      }
     }
   }
   function hands(c: YankCue) {
@@ -2522,15 +2556,15 @@ const yankParams = {
 type YankOptions = Values<typeof yankParams>;
 
 function yankScore(o: YankOptions): Score {
-  const a = o.wait, go = a + 0.42, gone = go + 0.8 / o.force, hold = gone + 2.0, land = hold + 0.55, end = hold + 1.55;
+  const a = o.wait, held = a + 0.27, go = a + 0.4, gone = go + 0.8 / o.force, hold = gone + 2.0, land = hold + 0.55, end = hold + 1.55;
   return {
     tracks: {
-      grip: { label: '捏緊', count: 1, keys: [{ t: a, v: 0, e: curves.settle }, { t: a + 0.3, v: 1 }] },
-      pull: { label: '抽', count: 1, keys: [{ t: a, v: 0, e: [0.3, 0, 0.3, 1] }, { t: a + 0.28, v: 0.028, e: 'linear' }, { t: go, v: 0.046, e: [0.55, 0, 0.8, 0.65] }, { t: gone, v: 1 }] },
-      lift: { label: '提起', count: 1, keys: [{ t: a, v: 0, e: [0.3, 0, 0.2, 1] }, { t: go, v: 0.16, e: [0.3, 0, 0.5, 1] }, { t: gone, v: 0.42 }] },
+      grip: { label: '捏緊', count: 1, keys: [{ t: a, v: 0, e: [0.4, 0.12, 0.5, 1] }, { t: held, v: 1 }] },
+      pull: { label: '抽', count: 1, keys: [{ t: a, v: 0, e: [0.5, 0, 0.6, 0.8] }, { t: held, v: 0.03, e: [0.4, 0.3, 0.8, 0.7] }, { t: go, v: 0.058, e: [0.5, 0.05, 0.8, 0.66] }, { t: gone, v: 1 }] },
+      lift: { label: '提起', count: 1, keys: [{ t: a, v: 0, e: [0.4, 0, 0.5, 1] }, { t: go, v: 0.16, e: [0.3, 0, 0.5, 1] }, { t: gone, v: 0.42 }] },
       fly: { label: '拋回', count: 1, keys: [{ t: hold, v: 0, e: [0.2, 0.45, 0.4, 1] }, { t: land, v: 1 }] },
       high: { label: '拋高', count: 1, keys: [{ t: hold, v: 0.36, e: [0.3, 0.2, 0.6, 1] }, { t: hold + 0.34, v: 0.56, e: [0.5, 0, 0.7, 1] }, { t: land + 0.42, v: 0 }] },
-      calm: { label: '貼平', count: 1, keys: [{ t: land - 0.05, v: 0, e: [0.3, 0.2, 0.6, 1] }, { t: end - 0.03, v: 1 }] },
+      calm: { label: '貼平', count: 1, keys: [{ t: land - 0.05, v: 0, e: [0.3, 0.2, 0.7, 0.85] }, { t: end - 0.03, v: 1 }] },
     },
     marks: [{ t: go, label: '抽' }, { t: gone, label: '離場' }, { t: land, label: '落下' }],
     hold,
@@ -2559,6 +2593,7 @@ function yankMount(host: Host<YankOptions>): Renderer {
 
   /* ---- pictures: one texture each, filled again when the picture changes ---- */
   const crisp = gl.getExtension('EXT_texture_filter_anisotropic');
+  let sharp = 0;
   const seen: Record<string, { version: number; tex: Tex }> = {};
   const picture = (key: 'from' | 'to'): Tex => {
     const plate = host.plate(key);
@@ -2577,7 +2612,7 @@ function yankMount(host: Host<YankOptions>): Renderer {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      if (crisp) gl.texParameterf(gl.TEXTURE_2D, crisp.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+      sharp = 0;
     }
     return known.tex;
   };
@@ -2636,7 +2671,7 @@ function yankMount(host: Host<YankOptions>): Renderer {
       start: s.tracks.grip.keys[0].t, hold: s.hold, end: s.end,
       cue: (t) => ({ grip: at(s, 'grip', t), pull: at(s, 'pull', t), lift: at(s, 'lift', t), fly: at(s, 'fly', t), high: at(s, 'high', t), calm: at(s, 'calm', t) }),
     });
-    sim = new Sim<YankState>({ dt: YANK_DT, every: 18, init: world.init, clone: world.clone, advance: world.advance }, host.input);
+    sim = new Sim<YankState>({ dt: YANK_DT, every: 16, init: world.init, clone: world.clone, advance: world.advance }, host.input);
     shown = null;
     /* one square of the mesh to a square of the simulation while playing, four of them for a still */
     meshes.forEach((m) => m.dispose());
@@ -2709,7 +2744,8 @@ function yankMount(host: Host<YankOptions>): Renderer {
   const sheet = (fine = false) => g.draw(meshes[fine ? 1 : 0]);
 
   return {
-    layout: () => { wake(); return 1; },
+    // Both pictures are asked for at once, so the second one has arrived by the time it is uncovered.
+    layout: () => { host.plate('from'); host.plate('to'); wake(); return 1; },
     onInput: (t) => sim?.forget(t),
     grab: (x, y) => !!world && !!shown && !shown.thrown && world.under(shown, x, y) >= 0,
     draw({ t, clock, still, quality }) {
@@ -2727,6 +2763,7 @@ function yankMount(host: Host<YankOptions>): Renderer {
         return;
       }
       const print = picture('from'), under = picture('to');
+      if (crisp && sharp !== (still ? 4 : 2)) { sharp = still ? 4 : 2; gl.bindTexture(gl.TEXTURE_2D, print.tex); gl.texParameterf(gl.TEXTURE_2D, crisp.TEXTURE_MAX_ANISOTROPY_EXT, sharp); }
       const lead = clock - Math.floor(clock / YANK_DT + 1e-6) * YANK_DT;
       const speed = pose(state, W);
       const w = g.canvas.width, h = g.canvas.height;
@@ -2735,16 +2772,17 @@ function yankMount(host: Host<YankOptions>): Renderer {
       const grid = [W.nx, W.ny];
 
       /* the sheet seen from the light, and ever softer copies of that */
-      const fine = still && quality > 0.5 ? 220 : 130;
+      const fine = still && quality > 0.5 ? 220 : 100, dense = still && quality > 0.5, span = dense ? 4 : 3;
+      const soft = [1, still ? 1 : 2, still ? 2 : 3, 4];
       near.forEach((m, i) => {
-        const k = [1, 1, 2, 4][i], a = Math.max(8, Math.round((field[0] * 2 * fine) / k)), b = Math.max(8, Math.round((field[1] * 2 * fine) / k));
+        const k = soft[i], a = Math.max(8, Math.round((field[0] * 2 * fine) / k)), b = Math.max(8, Math.round((field[1] * 2 * fine) / k));
         g.resize(m, a, b);
         if (i) g.resize(spare[i], a, b);
       });
       g.begin(near[0]);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
-      cast.use({ nodes, grid, moment: lead, toLight: YANK_LAMP, field });
+      cast.use({ nodes, grid, span: 3, moment: lead, toLight: YANK_LAMP, field });
       sheet();
       gl.disable(gl.DEPTH_TEST);
       [0.010, 0.035, 0.11].forEach((sigma, i) => {
@@ -2755,7 +2793,7 @@ function yankMount(host: Host<YankOptions>): Renderer {
 
       /* the cloth, several times while the shutter is open */
       const open = o.shutter / 360 / 24, smear = speed * open * h / tall;
-      const n = smear < 1.5 ? 1 : still ? Math.round(clamp(smear / 9, 2, 2 + 6 * quality)) : g.half ? 1 : Math.round(clamp(smear / 14, 2, 2 + 3 * quality));
+      const n = smear < 1.5 ? 1 : still ? Math.round(clamp(smear / 7, 2, 2 + 10 * quality)) : g.half ? 1 : Math.round(clamp(smear / 14, 2, 2 + 3 * quality));
       g.resize(layer, w, h);
       if (n > 1) { g.resize(sum, w, h); g.begin(sum); }
       sizeStage(w, h, finest);
@@ -2767,10 +2805,10 @@ function yankMount(host: Host<YankOptions>): Renderer {
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.enable(gl.DEPTH_TEST);
         cloth.use({
-          nodes, grid, moment: lead + (n > 1 ? ((i + 0.5) / n - 0.5) * open : 0), lens, print, near1: near[1], near2: near[2], near3: near[3], toLight: YANK_LAMP,
+          nodes, grid, span, moment: lead + (n > 1 ? ((i + 0.5) / n - 0.5) * open : 0), lens, print, near1: near[1], near2: near[2], near3: near[3], toLight: YANK_LAMP,
           lining: linear(o.lining).slice(0, 3), field, fingers: [state.gx, state.gy, state.thrown ? 0 : state.grip * (state.back < 0 ? 1 : clamp(1 - state.back * 3))], size: [wide, tall], sheen: o.sheen, shade: o.shadow, threads: 420 * tall,
         });
-        sheet(still && quality > 0.5);
+        sheet(dense);
         gl.disable(gl.DEPTH_TEST);
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, layer.fbo);
@@ -2780,11 +2818,12 @@ function yankMount(host: Host<YankOptions>): Renderer {
       /* between two of those moments the picture is drawn out along its own movement */
       const gap = g.half && smear >= 1.5 ? open / n : 0;
       if (gap) {
-        const a = Math.max(8, Math.round((90 * wide) / Math.min(wide, tall))), b = Math.max(8, Math.round((90 * tall) / Math.min(wide, tall)));
+        const flowing = still ? 90 : 56;
+        const a = Math.max(8, Math.round((flowing * wide) / Math.min(wide, tall))), b = Math.max(8, Math.round((flowing * tall) / Math.min(wide, tall)));
         flow.forEach((m) => g.resize(m, a, b));
         g.begin(flow[0]);
         gl.enable(gl.DEPTH_TEST);
-        rush.use({ nodes, grid, moment: lead, lens });
+        rush.use({ nodes, grid, span: 3, moment: lead, lens });
         sheet();
         gl.disable(gl.DEPTH_TEST);
         const k = 0.03 / 1.75;
@@ -2792,7 +2831,7 @@ function yankMount(host: Host<YankOptions>): Renderer {
         g.begin(flow[2]); blur.use({ src: flow[1], dir: [0, k / tall] }); g.draw();
       }
       g.begin(null);
-      scene.use({ gap, rush: flow[2], under, cloth: (n > 1 ? sum : layer) as Target, near1: near[1], near2: near[2], near3: near[3], toLight: YANK_LAMP, lens, field, shade: o.shadow });
+      scene.use({ gap, taps: still ? 12 : 8, rush: flow[2], under, cloth: (n > 1 ? sum : layer) as Target, near1: near[1], near2: near[2], near3: near[3], toLight: YANK_LAMP, lens, field, shade: o.shadow });
       g.draw();
     },
     dispose: () => g.dispose(),

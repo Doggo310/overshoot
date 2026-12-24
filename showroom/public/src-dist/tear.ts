@@ -1783,58 +1783,210 @@ class GL {
 const resizers = new WeakMap<Target, (w: number, h: number) => void>();
 const longIndex = new WeakMap<Mesh, boolean>();
 
+/* =================================================================================== core/rand */
+
+/** Deterministic randomness. Nothing in Overshoot calls Math.random: same seed, same film. */
+
+/** Hash up to three numbers to 0..1. Stateless, so any frame can ask in any order. */
+function hash(a: number, b = 0, c = 0): number {
+  let h = Math.imul((a * 1000) | 0, 0x9e3779b1) ^ Math.imul((b * 1000) | 0, 0x85ebca6b) ^ Math.imul((c * 1000) | 0, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+
+/** A small seeded stream (mulberry32), for set-up code that draws many numbers in order. */
+function stream(seed: number): () => number {
+  let a = (seed * 2654435761) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let r = Math.imul(a ^ (a >>> 15), 1 | a);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Smooth 1-D value noise in -1..1. Good for hand-held drift and paper wobble. */
+function noise1(x: number, seed = 0): number {
+  const i = Math.floor(x);
+  const f = x - i;
+  const u = f * f * f * (f * (f * 6 - 15) + 10);
+  return (hash(i, seed) * (1 - u) + hash(i + 1, seed) * u) * 2 - 1;
+}
+
+const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+const mix = (a: number, b: number, p: number) => a + (b - a) * p;
+const smooth = (a: number, b: number, x: number) => {
+  const p = clamp((x - a) / (b - a));
+  return p * p * (3 - 2 * p);
+};
+
+/* =========================================================================== pieces/tear/smear */
+
 /**
- * True motion blur: draw the scene several times across the open shutter and average in linear light.
- * `degrees` is a film shutter angle at 24 fps (180 = 1/48 s).
+ * Motion blur without countable copies. The open shutter is cut into a few moments; each is drawn once, and
+ * every pixel then looks at a slightly different instant between that moment and the next, along the way things
+ * travel there. What is left of the steps is fine grain, and a single moment is enough while playing.
  */
-class Shutter {
-  private sum: Target;
+
+/** For the fragment shader of the motion pass: where a point goes from one moment to the next. */
+const tearSmearGlsl = `
+uniform vec2 smearScale;
+vec4 smearOf(vec4 a, vec4 b) {
+  vec2 v = (b.xy / b.w - a.xy / a.w) * smearScale;
+  return vec4(v / max(1.0, length(v)) * 0.5 + 0.5, 0.0, 1.0);
+}`;
+
+const tearSmearTile = 8; // texels of the motion map in one tile
+
+/** The fastest thing in every tile, then in the tiles around it. */
+const tearSmearMost = (n: number, from: string) => `#version 300 es
+precision highp float;
+uniform sampler2D src; out vec4 o;
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy), last = textureSize(src, 0) - 1;
+  vec4 most = vec4(0.5, 0.5, 0.0, 1.0); float far = 0.0;
+  for (int j = 0; j < ${n}; j++) for (int i = 0; i < ${n}; i++) {
+    vec4 c = texelFetch(src, clamp(${from} + ivec2(i, j), ivec2(0), last), 0);
+    vec2 v = c.xy - 0.5; float l = dot(v, v);
+    if (l > far) { far = l; most = c; }
+  }
+  o = most;
+}`;
+
+const tearSmearGather = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D src, own, near;
+uniform vec2 size, tile; uniform float reach, taps, seed, count, share;
+vec2 way(sampler2D m, vec2 q) { return (textureLod(m, q, 0.0).xy * 2.0 - 1.0) * reach; }
+/** The shutter opens and closes softly: hard ends would make a smear look like a solid side of the thing. */
+float open(float d) { float x = (seed + 0.5 + d) / count * 2.0 - 1.0; return 1.0 - 0.92 * x * x; }
+void main() {
+  vec2 p = gl_FragCoord.xy + 5.588238 * seed;
+  float noise = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+  float other = fract(52.9829189 * fract(dot(p.yx + 17.0, vec2(0.06711056, 0.00583715))));
+  vec4 here = textureLod(src, uv, 0.0);
+  here.a = 1.0 - here.a;
+  // Borders between tiles are blurred by looking a little aside.
+  vec2 big = way(near, uv * tile + (vec2(noise, other) - 0.5) * 0.5 / vec2(textureSize(near, 0)));
+  if (dot(big, big) < 0.3) { o = here * share; return; }
+  // The map is coarse: at an outline the pixel belongs to whatever moves most around it.
+  vec2 cell = 0.7 / vec2(textureSize(own, 0)), mine = way(own, uv);
+  float far = length(mine);
+  for (int i = 0; i < 4; i++) {
+    vec2 v = way(own, uv + cell * vec2(float(i & 1), float(i >> 1)) * 2.0 - cell);
+    if (length(v) > far) { far = length(v); mine = v; }
+  }
+  vec4 sum = vec4(0.0); float all = 0.0;
+  // Alpha tells the last pass how far things were spread here.
+  for (int i = 0; i < 16; i++) {
+    if (float(i) >= taps) break;
+    // Every other look follows the pixel's own way, if it has one.
+    vec2 step1 = (i & 1) == 1 && far > 0.5 ? mine : big;
+    float when = (float(i) + noise) / taps - 0.5, w = open(when);
+    vec2 d = step1 * when, q = uv + d / size;
+    // What is seen there passes over this pixel, or this pixel moves off and lets it be seen. Otherwise both stand still.
+    float need = max(length(d) - 0.75, 0.2);
+    vec4 there = here;
+    if (far * 0.5 >= need || length(way(own, q)) * 0.5 >= need) {
+      there = textureLod(src, q, 0.0);
+      there.a = max(1.0 - there.a, clamp(length(step1) * 0.2 - 0.3, 0.0, 1.0));
+    }
+    sum += there * w;
+    all += w;
+  }
+  o = sum / all * share;
+}`;
+
+class TearSmear {
   private scene: Target;
-  private add: Program;
+  private sum: Target;
+  private own: Target;
+  private tiles: Target;
+  private near: Target;
+  private most: Program[];
+  private gather: Program;
   private out: Program;
   private g: GL;
-  constructor(g: GL, o: { depth?: boolean } = {}) {
+  constructor(g: GL) {
     this.g = g;
-    this.scene = g.target(4, 4, { float: true, depth: o.depth });
+    this.scene = g.target(4, 4, { float: true });
     this.sum = g.target(4, 4, { float: true });
-    this.add = g.program(quadVert, `#version 300 es
-precision highp float; in vec2 uv; uniform sampler2D src; uniform float weight; out vec4 o;
-void main() { o = texture(src, uv) * weight; }`);
+    this.own = g.target(4, 4, { float: true, depth: true, linear: false });
+    this.tiles = g.target(4, 4, { float: true, linear: false });
+    this.near = g.target(4, 4, { float: true, linear: false });
+    this.most = [g.program(quadVert, tearSmearMost(tearSmearTile, `at * ${tearSmearTile}`)), g.program(quadVert, tearSmearMost(3, 'at - 1'))];
+    this.gather = g.program(quadVert, tearSmearGather);
     this.out = g.program(quadVert, `#version 300 es
-precision highp float; in vec2 uv; uniform sampler2D src; out vec4 o;${glslKit}
-void main() { vec4 c = texture(src, uv); vec3 s = c.a > 0.0 ? toSrgb(c.rgb / c.a) : vec3(0.0); o = vec4((s + dither(gl_FragCoord.xy)) * c.a, c.a); }`);
+precision highp float; in vec2 uv; uniform sampler2D src; uniform float mend, raw; out vec4 o;${glslKit}
+void main() {
+  vec4 c = textureLod(src, uv, 0.0);
+  if (raw > 0.5) c.a = 1.0 - c.a;
+  float k = mend * smoothstep(0.05, 0.3, c.a);
+  if (k > 0.0) {
+    // The grain of a few looks, spread over its neighbours; what stands still is not touched.
+    vec2 e = 1.0 / vec2(textureSize(src, 0));
+    vec4 s = textureLod(src, uv + e * vec2(1.5, 0.5), 0.0) + textureLod(src, uv + e * vec2(-0.5, 1.5), 0.0) + textureLod(src, uv + e * vec2(-1.5, -0.5), 0.0) + textureLod(src, uv + e * vec2(0.5, -1.5), 0.0);
+    c = mix(c, c * 0.12 + s * 0.22, k);
+  }
+  o = vec4(toSrgb(c.rgb) + dither(gl_FragCoord.xy), 1.0);
+}`);
   }
   /**
-   * Call `scene(t)` for each sub-frame. It must draw linear, premultiplied colour into the bound target.
-   * Sub-frames are centred on t, so a paused frame does not lean into the past.
+   * `scene(t, target)` draws one moment in linear light; an alpha below 1 is no transparency
+   * but asks for the grain there to be smoothed while playing. `motion(t, gap, uniforms)` draws the same shapes into
+   * a small map, each point with its place at t and at t + gap. `far` is how many pixels anything travels in all.
    */
-  expose(t: number, degrees: number, samples: number, scene: (t: number, target: Target) => void) {
+  expose(t: number, open: number, samples: number, far: number, still: boolean,
+    scene: (t: number, target: Target, gap: number) => void, motion: (t: number, gap: number, uniforms: { smearScale: number[] }) => void) {
     const { g } = this;
-    const w = g.canvas.width;
-    const h = g.canvas.height;
+    const { gl } = g;
+    const w = g.canvas.width, h = g.canvas.height;
+    const n = Math.max(1, Math.round(samples));
+    const gap = open / n;
+    const reach = Math.max(2, (far / n) * 1.15);
+    const smear = far / n > 1.2;
     g.resize(this.scene, w, h);
-    const n = degrees <= 0 ? 1 : Math.max(1, Math.round(samples));
-    if (n > 1) {
-      g.resize(this.sum, w, h);
-      g.begin(this.sum);
+    if (n > 1 || smear) { g.resize(this.sum, w, h); g.begin(this.sum); }
+    if (smear) {
+      const cell = Math.max(still ? 2 : 3, Math.ceil(reach / 2 / (tearSmearTile * 0.7)));
+      const mw = Math.ceil(w / cell), mh = Math.ceil(h / cell);
+      g.resize(this.own, mw, mh);
+      for (const m of [this.tiles, this.near]) g.resize(m, Math.ceil(mw / tearSmearTile), Math.ceil(mh / tearSmearTile));
     }
-    const open = degrees / 360 / 24;
+    const taps = clamp(Math.ceil((far / n) / (still ? 1.6 : 2.5)), 2, still ? 12 : 16);
+    // How long each moment counts: see open() in the shader.
+    const shares = Array.from({ length: n }, (_, i) => { const x = ((i + 0.5) / n) * 2 - 1; return 1 - 0.92 * (x * x + 1 / (3 * n * n)); });
+    const all = shares.reduce((a, b) => a + b, 0);
     for (let i = 0; i < n; i++) {
+      const at = t + ((i + 0.5) / n - 0.5) * open;
       g.blend('off');
       g.begin(this.scene);
-      scene(n > 1 ? t + ((i + 0.5) / n - 0.5) * open : t, this.scene);
-      if (n > 1) {
-        g.gl.disable(g.gl.DEPTH_TEST);
-        g.blend('add');
-        g.begin(this.sum, null);
-        this.add.use({ src: this.scene, weight: 1 / n });
+      scene(at, this.scene, gap);
+      if (n < 2 && !smear) break;
+      g.blend('off');
+      if (smear) {
+        g.begin(this.own, [0.5, 0.5, 0, 1]);
+        motion(at, gap, { smearScale: [(w * 0.5) / reach, (h * 0.5) / reach] });
+        gl.disable(gl.DEPTH_TEST);
+        g.begin(this.tiles, null);
+        this.most[0].use({ src: this.own });
+        g.draw();
+        g.begin(this.near, null);
+        this.most[1].use({ src: this.tiles });
         g.draw();
       }
+      gl.disable(gl.DEPTH_TEST);
+      g.blend('add');
+      g.begin(this.sum, null);
+      this.gather.use({ src: this.scene, own: this.own, near: this.near, size: [w, h], tile: [this.own.width / tearSmearTile / this.near.width, this.own.height / tearSmearTile / this.near.height], reach: smear ? reach : 0, taps, seed: i, count: n, share: smear || n > 1 ? shares[i] / all : 1 });
+      g.draw();
     }
-    g.gl.disable(g.gl.DEPTH_TEST);
+    gl.disable(gl.DEPTH_TEST);
     g.blend('off');
     g.begin(null);
-    this.out.use({ src: n > 1 ? this.sum : this.scene });
+    this.out.use({ src: n > 1 || smear ? this.sum : this.scene, mend: still ? 0 : 1, raw: n > 1 || smear ? 0 : 1 });
     g.draw();
   }
 }
@@ -1885,7 +2037,7 @@ void main() {
 
 const tearCastVert = `#version 300 es
 precision highp float;
-in vec2 rest; in vec4 pos;
+layout(location = 0) in vec2 rest; layout(location = 1) in vec4 pos;
 uniform vec2 area; uniform vec3 fall;
 out vec2 p; out float z;
 void main() {
@@ -1908,10 +2060,33 @@ void main() {
 
 const tearPaperVert = `#version 300 es
 precision highp float;
-in vec2 rest; in vec4 pos;
+layout(location = 0) in vec2 rest; layout(location = 1) in vec4 pos;
 uniform mat4 view;
 out vec2 p; out vec4 w;
 void main() { p = rest; w = pos; gl_Position = view * vec4(pos.xyz, 1.0); }`;
+
+/** The same paper twice, now and a moment later: how far every point of it travels. */
+const tearMoveVert = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 rest; layout(location = 1) in vec4 pos; layout(location = 2) in vec4 next;
+uniform mat4 view, view2;
+out vec2 p; out vec4 a, b;
+void main() { p = rest; a = view * vec4(pos.xyz, 1.0); b = view2 * vec4(next.xyz, 1.0); gl_Position = a; }`;
+const tearMoveFrag = `#version 300 es
+precision highp float;
+in vec2 p; in vec4 a, b; out vec4 o;
+uniform float loose; // 0 = the table
+${tearCutGlsl}${tearSmearGlsl}
+void main() {
+  if (loose > 0.5) {
+    if (abs(p.x) > sheet.x || abs(p.y) > sheet.y) discard;
+    if (span.z != 0.0) {
+      vec3 t = tearAt(p);
+      if (t.z <= span.y && t.x * span.z < -abs(t.y)) discard;
+    }
+  }
+  o = smearOf(a, b);
+}`;
 
 /** The picture on the table. */
 const tearTableFrag = `#version 300 es
@@ -1935,7 +2110,8 @@ in vec2 p; in vec4 w; out vec4 o;
 uniform sampler2D picture, grit;
 uniform vec4 bend;   // the way across the rulings, the line where bending starts, gloss
 uniform vec2 feel;   // roughness, tension
-uniform vec2 nib;    // where the tear has got to
+uniform vec2 nib;    // where the tear hangs
+uniform vec4 creases[8]; // each: direction, start, length; width, depth, bow, how far aside
 uniform vec3 core, back, eye, fall;
 ${glslKit}${tearCutGlsl}${tearLightGlsl}
 void main() {
@@ -1950,7 +2126,8 @@ void main() {
   float facing = dot(N, V);
   bool front = facing > 0.0;
   // The outline of a fold is no edge of the sheet; it needs its own soft pixel.
-  cover *= clamp(abs(facing) / max(fwidth(facing), 1e-4) + 0.3, 0.0, 1.0);
+  // A strip of the back thinner than that would only show as a dotted line.
+  cover *= clamp(abs(facing) / max(fwidth(facing), 1e-4) + (front ? 0.3 : -0.6), 0.0, 1.0);
   float u = dot(p, bend.xy) - bend.z;
   float naked = 0.0, height = 0.0, along = 0.0;
   vec4 g = vec4(0.5);
@@ -1992,13 +2169,21 @@ void main() {
   vec3 col = back * (0.72 + 0.105 * textureGrad(grit, p * 2.3, dx * 2.3, dy * 2.3).x + 0.3 * textureGrad(grit, p * 3.1, dx * 3.1, dy * 3.1).y);
   if (front) col = toLinear(textureGrad(picture, p / sheet.xy * 0.5 + 0.5, dx / sheet.xy * 0.5, dy / sheet.xy * 0.5).rgb);
   if (feel.y > 0.0 && span.z != 0.0) {
-    // The sheet is under load around the tip: short creases fan out from it.
+    // The sheet is under load where the tear hangs: a shallow dent ahead of it and a few creases of their own length.
     vec2 r = p - nib;
     float far = length(r);
-    if (far < 0.4) {
-      float ang = atan(r.x * cut.w - r.y * cut.z, dot(r, cut.zw) + 0.02);
-      float crease = textureLod(grit, vec2(ang * 0.42 + 0.31, far * 0.05), 1.0).z - 0.5;
-      N = normalize(N + vec3(vec2(cut.w, -cut.z) * crease * feel.y * 0.26 * exp(-far * 11.0) * smoothstep(0.0, 0.03, far), 0.0));
+    if (far < 0.42) {
+      vec2 tilt = vec2(0.0);
+      for (int i = 0; i < 4; i++) {
+        vec4 way = creases[i * 2], form = creases[i * 2 + 1];
+        float l = dot(r, way.xy) - way.z, k = l / way.w;
+        // Never quite straight, and folded harder on one side than on the other.
+        float c = (r.x * way.y - r.y * way.x + form.w + form.z * l * l) / (form.x * (0.55 + 0.9 * clamp(k, 0.0, 1.0)));
+        c *= c > 0.0 ? 0.45 : 1.6;
+        tilt += vec2(way.y, -way.x) * form.y * c * exp(1.0 - c * c * 1.6) * smoothstep(0.0, 0.22, k) * (1.0 - smoothstep(0.35, 1.0, k));
+      }
+      tilt += r / 0.09 * exp(-far * far / 0.009) * 0.016;
+      N = normalize(N + vec3(tilt * feel.y * smoothstep(0.002, 0.02, far), 0.0));
     }
   }
   if (!front) N = -N;
@@ -2024,44 +2209,6 @@ void main() {
   }
   o = vec4((col * light + shine) * cover, cover);
 }`;
-
-/* =================================================================================== core/rand */
-
-/** Deterministic randomness. Nothing in Overshoot calls Math.random: same seed, same film. */
-
-/** Hash up to three numbers to 0..1. Stateless, so any frame can ask in any order. */
-function hash(a: number, b = 0, c = 0): number {
-  let h = Math.imul((a * 1000) | 0, 0x9e3779b1) ^ Math.imul((b * 1000) | 0, 0x85ebca6b) ^ Math.imul((c * 1000) | 0, 0xc2b2ae35);
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
-  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
-}
-
-/** A small seeded stream (mulberry32), for set-up code that draws many numbers in order. */
-function stream(seed: number): () => number {
-  let a = (seed * 2654435761) >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let r = Math.imul(a ^ (a >>> 15), 1 | a);
-    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
-    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Smooth 1-D value noise in -1..1. Good for hand-held drift and paper wobble. */
-function noise1(x: number, seed = 0): number {
-  const i = Math.floor(x);
-  const f = x - i;
-  const u = f * f * f * (f * (f * 6 - 15) + 10);
-  return (hash(i, seed) * (1 - u) + hash(i + 1, seed) * u) * 2 - 1;
-}
-
-const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
-const mix = (a: number, b: number, p: number) => a + (b - a) * p;
-const smooth = (a: number, b: number, x: number) => {
-  const p = clamp((x - a) / (b - a));
-  return p * p * (3 - 2 * p);
-};
 
 /* =========================================================================== pieces/tear/paper */
 
@@ -2173,8 +2320,8 @@ function tearOutline(hw: number, hh: number, c: TearCut | null, side: number, ma
 }
 
 const TEAR_ROWS = 84;
-interface TearStrip { rest: Float32Array; pos: Float32Array }
-const tearStrip = (): TearStrip => ({ rest: new Float32Array(TEAR_ROWS * 4), pos: new Float32Array(TEAR_ROWS * 8) });
+interface TearStrip { u: Float32Array; rest: Float32Array; pos: Float32Array }
+const tearStrip = (): TearStrip => ({ u: new Float32Array(TEAR_ROWS), rest: new Float32Array(TEAR_ROWS * 4), pos: new Float32Array(TEAR_ROWS * 8) });
 const tearIndex = () => {
   const out = new Uint16Array((TEAR_ROWS - 1) * 6);
   for (let i = 0; i < TEAR_ROWS - 1; i++) out.set([0, 1, 2, 2, 1, 3].map((k) => k + i * 2), i * 6);
@@ -2197,14 +2344,15 @@ interface TearBend {
  * Bends a sheet without stretching it: rulings stay straight, and the way across them is integrated from the
  * angle. Rows run from the flat part to the free end, which is also from far to near: painted in that order
  * the paper covers itself correctly without a depth buffer, so every edge can be soft.
+ * With `like`, the rows are those of another strip: the same points of the paper at another time.
  */
-function tearBend(out: TearStrip, poly: number[][], b: TearBend, dense = 1.6) {
+function tearBend(out: TearStrip, poly: number[][], b: TearBend, dense = 1.6, like?: TearStrip) {
   const { nx, ny } = b;
   const us = poly.map(([x, y]) => x * nx + y * ny), ws = poly.map(([x, y]) => y * nx - x * ny);
   const lo = Math.min(...us), hi = Math.max(...us);
   const from = Math.max(lo, Math.min(hi, b.q));
-  const u: number[] = [];
-  for (let i = 0; i < TEAR_ROWS; i++) u.push(i === 0 ? lo : from + (hi - from) * ((i - 1) / (TEAR_ROWS - 2)) ** dense);
+  const u = out.u;
+  for (let i = 0; i < TEAR_ROWS; i++) u[i] = like ? like.u[i] : i === 0 ? lo : from + (hi - from) * ((i - 1) / (TEAR_ROWS - 2)) ** dense;
   /** The stretch of the ruling at u that is inside the outline. */
   const wide = (at: number): [number, number] => {
     let a = 1e9, z = -1e9;
@@ -2218,7 +2366,7 @@ function tearBend(out: TearStrip, poly: number[][], b: TearBend, dense = 1.6) {
     }
     return a > z ? [0, 0] : [a, z];
   };
-  const ranges = u.map(wide);
+  const ranges = Array.from(u, wide);
   const cos = Math.cos(b.turn), sin = Math.sin(b.turn);
   let x = u[0], z = 0, last = 0;
   if (lo > b.q) { // the line has left the sheet: start where the paper would be by now
@@ -2590,13 +2738,27 @@ function score(o: { wait: number; weight: number }): Score {
   };
 }
 
+/** Creases around a tear that hangs, against its direction: angle, start, length, width, depth, bow, how far aside. They do not meet in one point. */
+const TEAR_CREASES = [[-0.7, 0.004, 0.19, 0.008, 0.085, 1.3, 0.004], [-0.98, 0.02, 0.1, 0.006, 0.06, 1.9, -0.032], [0.34, 0.045, 0.085, 0.005, 0.05, -2.4, 0.016], [1.32, 0.022, 0.13, 0.009, 0.07, 1.5, -0.012]];
+/** Every stop has its own: turned over and stretched a little. */
+function tearCreases(c: TearCut, stop: number): Float32Array {
+  const out = new Float32Array(32), flip = stop % 2 ? -1 : 1;
+  TEAR_CREASES.forEach(([a, start, length, width, depth, bow, aside], i) => {
+    const f = (a + 0.35 * (hash(stop, i, 4) - 0.5)) * flip, k = 0.75 + 0.5 * hash(stop, i, 5);
+    const cs = Math.cos(f), sn = Math.sin(f);
+    out.set([c.ax * cs - c.ay * sn, c.ay * cs + c.ax * sn, start, length * k, width, depth * k, bow * flip, aside * flip], i * 8);
+  });
+  return out;
+}
+
 const TEAR_EYE = 2.45; // distance of the camera, in short sides: about 75 mm on full frame
-const tearPosSlots = ['rest', 'pos'] as const;
+const tearPosSlots = ['rest', 'pos', 'next'] as const;
 
 function mount(host: Host<Values<typeof params>>): Renderer {
   const g = new GL(host.canvas());
   const { gl } = g;
-  const film = new Shutter(g);
+  const film = new TearSmear(g);
+  const move = g.program(tearMoveVert, tearMoveFrag);
   const paper = g.program(tearPaperVert, tearPaperFrag);
   const table = g.program(tearPaperVert, tearTableFrag);
   const cast = g.program(tearCastVert, tearCastFrag);
@@ -2606,11 +2768,11 @@ precision highp float; in vec2 uv; uniform sampler2D src; out vec4 o; void main(
   const shades = [0, 1, 2].map(() => g.target(8, 8, { float: true }));
   const spares = [0, 1, 2].map(() => g.target(8, 8, { float: true }));
   const grit = g.texture(tearGrit(), { repeat: true, mipmap: true });
-  const strips = [tearStrip(), tearStrip()];
-  const meshes = strips.map((s) => g.mesh({ rest: { size: 2, data: s.rest }, pos: { size: 4, data: s.pos } }, tearPosSlots, tearIndex()));
+  const strips = [tearStrip(), tearStrip()], later = [tearStrip(), tearStrip()];
+  const meshes = strips.map((s) => g.mesh({ rest: { size: 2, data: s.rest }, pos: { size: 4, data: s.pos }, next: { size: 4, data: s.pos } }, tearPosSlots, tearIndex()));
+  const plane = new Float32Array([-9, -9, 0, 0, 9, -9, 0, 0, -9, 9, 0, 0, 9, 9, 0, 0]);
   const flat = g.mesh({
-    rest: { size: 2, data: new Float32Array([-9, -9, 9, -9, -9, 9, 9, 9]) },
-    pos: { size: 4, data: new Float32Array([-9, -9, 0, 0, 9, -9, 0, 0, -9, 9, 0, 0, 9, 9, 0, 0]) },
+    rest: { size: 2, data: new Float32Array([-9, -9, 9, -9, -9, 9, 9, 9]) }, pos: { size: 4, data: plane }, next: { size: 4, data: plane },
   }, tearPosSlots, new Uint16Array([0, 1, 2, 2, 1, 3]));
 
   const smoother = gl.getExtension('EXT_texture_filter_anisotropic');
@@ -2764,50 +2926,32 @@ precision highp float; in vec2 uv; uniform sampler2D src; out vec4 o; void main(
       });
 
       const open = o.shutter / 360 / 24;
-      const poseAt = (moment: number) => (hand ? sim.at(clock + Math.min(0, moment - t - open / 2)) : scripted(clamp(moment, 0, s.end)));
+      // Nobody knows where a hand will be: its exposure ends now.
+      let late = open / 2;
+      const poseAt = (moment: number) => (hand ? sim.at(clock + Math.min(0, moment - t - late)) : scripted(clamp(moment, 0, s.end)));
       const bendsAt = (moment: number, pose: TearPose) => (landing ? [bendSheet(clamp(moment, 0, s.end))] : [0, 1].map((i) => (pose.mode === 4 ? null : bendHalf(i, pose, pose.cut ?? cut))));
+      const lay = (to: typeof strips, bends: (TearBend | null)[], like?: typeof strips) =>
+        bends.forEach((b, i) => { if (b) tearBend(to[i], landing ? whole : outlines[i], b, landing ? 1 : 1.6, like?.[i]); });
       // How far does anything travel while the shutter is open? That many moments are worth drawing.
       let sweep = 0;
       if (o.shutter >= 1) {
-        const ends = [t - open / 2, t + open / 2].map((m) => {
-          const bends = bendsAt(m, poseAt(m));
-          return bends.map((b, i) => { if (!b) return null; tearBend(strips[i], landing ? whole : outlines[i], b, landing ? 1 : 1.6); return strips[i].pos.slice(); });
-        });
-        ends[0].forEach((a, i) => {
-          const b = ends[1][i];
-          if (a && b) for (let k = 0; k < a.length; k += 4) sweep = Math.max(sweep, Math.min(1, Math.hypot(a[k] - b[k], a[k + 1] - b[k + 1])) * (1 + a[k + 2] / 2));
+        const [a, b] = [t - open / 2, t + open / 2].map((m) => bendsAt(m, poseAt(m)));
+        lay(strips, a);
+        lay(later, b, strips);
+        a.forEach((_, i) => {
+          const p = strips[i].pos, q = later[i].pos;
+          if (a[i] && b[i]) for (let k = 0; k < p.length; k += 4) sweep = Math.max(sweep, Math.min(1.2, Math.hypot(p[k] - q[k], p[k + 1] - q[k + 1])) * (1 + p[k + 2] / 2));
         });
       }
       const steps = (sweep * g.canvas.height) / (2 * hh);
-      const samples = clamp(Math.ceil(steps / (still ? 2.5 : 5)), still && quality > 0.6 ? 5 : 1, still ? 4 + 12 * quality : Math.max(1, Math.round(4 * quality)));
+      const samples = still ? clamp(Math.ceil(steps / 4), quality > 0.6 ? 5 : 1, 4 + 12 * quality) : steps > 90 && quality > 0.6 ? 2 : 1;
+      late += open / samples / 2;
       let round = 0;
 
-      film.expose(t, o.shutter, samples, (moment, target: Target) => {
-        const time = clamp(moment, 0, s.end);
-        const pose = poseAt(moment), bends = bendsAt(moment, pose);
-        bends.forEach((b, i) => {
-          if (!b) return;
-          tearBend(strips[i], landing ? whole : outlines[i], b, landing ? 1 : 1.6);
-          meshes[i].update('rest', strips[i].rest);
-          meshes[i].update('pos', strips[i].pos);
-        });
-        const spanOf = (i: number) => [cut.span, pose.tip, landing ? 0 : i ? 1 : -1, 0];
-
-        // Shadows are soft: one set serves several moments, while playing the whole exposure.
-        if (round % (still ? Math.ceil(samples / 6) : samples) === 0) {
-          g.blend('over');
-          g.begin(shades[0]);
-          bends.forEach((b, i) => { if (b) { cast.use({ area, fall, path: fracture, cut: [cut.ex, cut.ey, cut.ax, cut.ay], span: spanOf(i), sheet }); g.draw(meshes[i]); } });
-          g.blend('off');
-          [0.007, 0.03, 0.085].forEach((sigma, i) => {
-            const k = sigma / 2.1 / 2;
-            g.begin(spares[i]); blur.use({ src: shades[Math.max(0, i - 1)], dir: [k / area[0], 0] }); g.draw();
-            g.begin(shades[i]); blur.use({ src: spares[i], dir: [0, k / area[1]] }); g.draw();
-          });
-          g.begin(target, null);
-        }
-
-        const c = hand ? 0 : at(s, 'camera', time);
+      const spanOf = (i: number, tip: number) => [cut.span, tip, landing ? 0 : i ? 1 : -1, 0];
+      /** The camera at a moment, moved aside by a fraction of a pixel. */
+      const look = (time: number, aside: number[]) => {
+        const c = hand ? 0 : at(s, 'camera', clamp(time, 0, s.end));
         const zoom = 1 + 0.055 * Math.abs(c);
         const px = 0.045 * c, py = -0.03 * c;
         const cx = Math.cos(px), sx = Math.sin(px), cy = Math.cos(py), sy = Math.sin(py);
@@ -2817,14 +2961,38 @@ precision highp float; in vec2 uv; uniform sampler2D src; out vec4 o; void main(
         const view = new Float32Array(16);
         for (let j = 0; j < 3; j++) { view[j * 4] = (R[0][j] * TEAR_EYE) / hw; view[j * 4 + 1] = (-R[1][j] * TEAR_EYE) / hh; view[j * 4 + 3] = -R[2][j]; }
         view[15] = D;
+        for (let j = 0; j < 4; j++) { view[j * 4] += (view[j * 4 + 3] * aside[0] * 2) / g.canvas.width; view[j * 4 + 1] += (view[j * 4 + 3] * aside[1] * 2) / g.canvas.height; }
+        return { view, eye: [R[2][0] * D, R[2][1] * D, R[2][2] * D] };
+      };
+
+      film.expose(t, open, samples, steps, still, (moment, target: Target) => {
+        const pose = poseAt(moment), bends = bendsAt(moment, pose);
+        lay(strips, bends);
+        bends.forEach((b, i) => { if (b) { meshes[i].update('rest', strips[i].rest); meshes[i].update('pos', strips[i].pos); } });
+
+        // Shadows are soft: one set serves several moments, while playing the whole exposure.
+        if (round % (still ? Math.ceil(samples / 6) : samples) === 0) {
+          g.blend('over');
+          g.begin(shades[0]);
+          bends.forEach((b, i) => { if (b) { cast.use({ area, fall, path: fracture, cut: [cut.ex, cut.ey, cut.ax, cut.ay], span: spanOf(i, pose.tip), sheet }); g.draw(meshes[i]); } });
+          g.blend('off');
+          [0.007, 0.03, 0.085].forEach((sigma, i) => {
+            const k = sigma / 2.1 / 2;
+            g.begin(spares[i]); blur.use({ src: shades[Math.max(0, i - 1)], dir: [k / area[0], 0] }); g.draw();
+            g.begin(shades[i]); blur.use({ src: spares[i], dir: [0, k / area[1]] }); g.draw();
+          });
+          g.begin(target, null);
+        }
+
         // Every moment looks from a fraction of a pixel further on: smooth outlines for free.
         // Only while there are outlines to smooth: flat paper must come to rest as sharp as the picture is.
         const soft = samples < 2 || !bends.some(Boolean) ? 0 : 0.7 * (landing ? smooth(0, 1.5, steps) : smooth(0, 0.25, Math.max(...pose.lift)));
         const shift = [soft * (((round * 0.7549) % 1) - 0.5), soft * (((round * 0.5698) % 1) - 0.5)];
         round++;
-        for (let j = 0; j < 4; j++) { view[j * 4] += (view[j * 4 + 3] * shift[0] * 2) / g.canvas.width; view[j * 4 + 1] += (view[j * 4 + 3] * shift[1] * 2) / g.canvas.height; }
-        const eye = [R[2][0] * D, R[2][1] * D, R[2][2] * D];
+        const { view, eye } = look(moment, shift);
 
+        const stop = hand ? 0 : Math.max(0, TEAR_STALLS.findIndex((k) => pose.tip <= k * cut.end + 0.004));
+        const nib = tearPoint(cut, hand ? pose.tip : TEAR_STALLS[stop] * cut.end), creases = tearCreases(cut, stop);
         const under = landing ? 1 : pose.mode === 4 ? pose.top : 1 - pose.top;
         const lights = { shade0: shades[0], shade1: shades[1], shade2: shades[2], area, lamp };
         // Nobody sees the table under paper that lies flat: do not paint it there.
@@ -2839,14 +3007,26 @@ precision highp float; in vec2 uv; uniform sampler2D src; out vec4 o; void main(
           if (!b) return;
           const cs = Math.cos(b.turn), sn = Math.sin(b.turn);
           paper.use({
-            ...lights, view, eye, fall, picture: pictures[1 - under], grit, sheet, path: fracture, cut: [cut.ex, cut.ey, cut.ax, cut.ay], span: spanOf(i),
+            ...lights, view, eye, fall, picture: pictures[1 - under], grit, sheet, path: fracture, cut: [cut.ex, cut.ey, cut.ax, cut.ay], span: spanOf(i, pose.tip),
             bend: [b.nx * cs - b.ny * sn, b.nx * sn + b.ny * cs, b.q, o.gloss * 2],
-            feel: [0.3 + o.rough * 1.4, landing ? 0 : pose.strain], nib: tearPoint(cut, pose.tip),
+            feel: [0.3 + o.rough * 1.4, landing ? 0 : smooth(0.14, 1, pose.strain)], nib, creases,
             core: linear(o.core).slice(0, 3), back: linear(o.back).slice(0, 3),
           });
           g.draw(meshes[i]);
         });
         g.blend('off');
+      }, (moment, gap, scale) => {
+        const pose = poseAt(moment), bends = bendsAt(moment, pose), then = bendsAt(moment + gap, poseAt(moment + gap));
+        const shared = { ...scale, view: look(moment, [0, 0]).view, view2: look(moment + gap, [0, 0]).view, path: fracture, sheet, cut: [cut.ex, cut.ey, cut.ax, cut.ay] };
+        move.use({ ...shared, loose: 0, span: [1, 0, 0, 0] });
+        g.draw(flat);
+        lay(later, then, strips);
+        bends.forEach((b, i) => {
+          if (!b) return;
+          meshes[i].update('next', then[i] ? later[i].pos : strips[i].pos);
+          move.use({ ...shared, loose: 1, span: spanOf(i, pose.tip) });
+          g.draw(meshes[i]);
+        });
       });
     },
     dispose: () => g.dispose(),

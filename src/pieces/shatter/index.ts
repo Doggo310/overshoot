@@ -5,7 +5,7 @@ import {
 import { shatterNoise, shatterPattern, type ShatterPattern } from './fracture';
 import { SHATTER_G, shatterClone, shatterLaw, shatterSpin, shatterStart, shatterStep, type ShatterBodies, type ShatterLaw } from './body';
 import {
-  shatterAddFrag, shatterBlurFrag, shatterCastFrag, shatterCrumbFrag, shatterCrumbVert, shatterDepthFrag, shatterDustFrag, shatterDustVert,
+  shatterAddFrag, shatterBlurFrag, shatterCastFrag, shatterCrumbFrag, shatterCrumbVert, shatterDepthFrag, shatterDustFrag, shatterDustVert, shatterFlowFrag, shatterFlowVert,
   shatterFilmFrag, shatterFrag, shatterPlainFrag, shatterPlaneFrag, shatterPlaneVert, shatterRockFrag, shatterSmearFrag, shatterVert,
 } from './shaders';
 
@@ -35,21 +35,21 @@ type Options = Values<typeof params>;
 const GAP = 0.15;       // from the slab's face to the picture behind it
 const FAR = 2.1;        // from the camera to the slab, in slab units
 const TICK = 0.24;      // the first small crack, until the others run
-const LET_GO = 0.84;    // … until the slab gives way
+const LET_GO = 0.72;    // … until the slab gives way
 const POP = 0.21;       // the slab goes at full speed for an instant before time slows down
 const MEND = 1.75;      // the way back
 const CLOSE = 0.5;      // from the last chunk to a slab without a seam
 const FULL = 1.4;       // every crack has run to its end
 const SETTLE = 5.2;     // how long a take goes on: long enough to fall, stand and come back
 const DT = 1 / 120;
-const MOMENTS = 23;     // poses kept for one exposure: two for every sample's share, and the middle
+const MOMENTS = 35;     // poses kept for one exposure: two for every sample's share, and the middle
 
 /** Falling seconds until the last chunk has left the picture. */
 const shatterFall = (gravity: number) => 0.48 + Math.sqrt((2 * 1.35) / (SHATTER_G * gravity));
 
 function score(o: Options): Score {
   const hit = o.wait, bang = hit + TICK, free = hit + LET_GO;
-  const floor = 0.085 + 0.915 * (1 - o.slow) ** 2, long = 0.05 + 0.5 * o.slow, ramp = 0.26;
+  const floor = 0.13 + 0.87 * (1 - o.slow) ** 2, long = 0.04 + 0.11 * o.slow, ramp = 0.24;
   const go = free + POP + long;
   const clear = go + ramp + Math.max(0.1, shatterFall(o.gravity) - 0.15 - long * floor - ramp * 0.45);
   const hold = clear + 1.65, end = hold + MEND;
@@ -57,7 +57,8 @@ function score(o: Options): Score {
     tracks: {
       crack: { label: '裂紋', count: 1, keys: [
         { t: hit, v: 0, e: curves.snap }, { t: hit + 0.06, v: 0.15, e: 'linear' }, { t: bang, v: 0.17, e: [0.2, 0.5, 0.5, 1] },
-        { t: bang + 0.1, v: 0.88, e: 'linear' }, { t: bang + 0.27, v: 0.93, e: curves.snap }, { t: bang + 0.33, v: FULL, e: 'hold' },
+        // Dead still, but for one late hairline.
+        { t: bang + 0.1, v: 0.9, e: 'hold' }, { t: bang + 0.31, v: 0.9, e: curves.snap }, { t: bang + 0.36, v: FULL, e: 'hold' },
         { t: end - CLOSE, v: 1.08, e: [0.45, 0, 0.6, 1] }, { t: end - 0.03, v: -0.02 },
       ] },
       pace: { label: '時間流速', unit: '×', count: 1, keys: [
@@ -169,11 +170,13 @@ function mount(host: Host<Options>): Renderer {
   const add = g.program(quadVert, shatterAddFrag);
   const film = g.program(quadVert, shatterFilmFrag);
   const smear = g.program(quadVert, shatterSmearFrag);
+  const rush = g.program(shatterFlowVert, shatterFlowFrag);
   const scene = g.target(8, 8, { float: true, depth: true });
   const sum = g.target(8, 8, { float: true });
   const near = g.target(8, 8, { float: true, depth: true });
   const nears = [0, 1].map(() => g.target(8, 8, { float: true }));
   const veil = g.target(8, 8, { float: true });
+  const flow = g.target(8, 8, { float: true });
   const shade = g.target(720, 720, { float: true, depth: true, linear: false });
   const casts = [0, 1].map(() => g.target(8, 8));
   const rock = g.target(256, 256);
@@ -376,11 +379,11 @@ function mount(host: Host<Options>): Renderer {
       look.set([rnd() * 6.283, rnd() * 6.283, (rnd() - 0.5) * 22, rnd()], i * 4);
     }
     crumbs = g.mesh({ ...shatterCrumb(), from: { size: 4, data: from, instanced: true }, way: { size: 4, data: way, instanced: true }, look: { size: 4, data: look, instanced: true } }, ['corner', 'side', 'from', 'way', 'look']);
-    const m = 44, f = new Float32Array(m * 4), w = new Float32Array(m * 4), l = new Float32Array(m * 4);
+    const m = 60, f = new Float32Array(m * 4), w = new Float32Array(m * 4), l = new Float32Array(m * 4);
     for (let i = 0; i < m; i++) {
-      const early = i < 7, s = pickSpot(), [x, y] = early ? p.hit : [s.x, s.y], a = rnd() * 6.283, k = law.force * (early ? 0.5 : 0.35 + rnd() * 0.5);
-      f.set([x, y, early ? 0.01 : -0.02, early ? 0.03 + rnd() * 0.03 : 0.07 + rnd() * 0.09], i * 4);
-      w.set([Math.cos(a) * k, Math.sin(a) * k * 0.8, k * (0.3 + rnd() * 0.5), early ? -1 - rnd() * 0.03 : law.release[s.k] + rnd() * 0.06], i * 4);
+      const early = i < 12, s = pickSpot(), [x, y] = early ? p.hit : [s.x, s.y], a = rnd() * 6.283, k = law.force * (early ? 0.5 : 0.3 + rnd() * 0.7), out = Math.atan2(y - p.hit[1], x - p.hit[0]) + (a - 3.14) * (early ? 1 : 0.28);
+      f.set([x, y, early ? 0.01 : -0.02, early ? 0.012 + rnd() * 0.012 : 0.02 + rnd() * 0.035], i * 4);
+      w.set([Math.cos(out) * k, Math.sin(out) * k * 0.9, k * (0.3 + rnd() * 0.5), early ? -1 - rnd() * 0.03 : law.release[s.k] + rnd() * 0.06], i * 4);
       l.set([rnd() * 6.283, (early ? 0.5 : 0.75) * (0.75 + rnd() * 0.6), rnd(), rnd()], i * 4);
     }
     puffs = g.mesh({ corner: { size: 2, data: new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]) }, from: { size: 4, data: f, instanced: true }, way: { size: 4, data: w, instanced: true }, look: { size: 4, data: l, instanced: true } }, ['corner', 'from', 'way', 'look']);
@@ -514,6 +517,8 @@ function mount(host: Host<Options>): Renderer {
 
   return {
     layout(changed) {
+      host.plate('from'); // asked for at once, so that both have arrived before the first crack
+      host.plate('to');
       const m = Math.sqrt(host.width * host.height);
       wide = host.width / m;
       tall = host.height / m;
@@ -552,7 +557,7 @@ function mount(host: Host<Options>): Renderer {
       const wall = [half[0] * 1.12, half[1] * 1.12, GAP, 0];
       const core = linear(o.core).slice(0, 3);
       const light = { rock, shade, toLight, lightU, lightV, core, glass: o.material === 'glass' ? 1 : 0, loose: S >= free ? 1 : 0 };
-      const hair = 0.85 / Math.min(W / wide, 900);
+      const hair = (still ? 0.85 : 1.15) / Math.min(W / wide, 900);
       const rate = falling ? mix(at(sc, 'pace', S), 0.05, s.owned ? s.grip : 0) : 0;
       const tau = s.bodies?.tau ?? 0;
       const moment = (d: number) => (falling ? (ahead + d) * rate : 0);
@@ -568,7 +573,7 @@ function mount(host: Host<Options>): Renderer {
       put(-open / 2, 1);
       put(open / 2, 2);
       const blurred = loose ? travel(1, 2, eye[2]) * (W / wide) : 0;
-      const samples = !loose ? (still ? 6 : 3) : still ? Math.round(clamp(blurred / 3, 7, MOMENTS - 3)) : Math.round(mix(3, clamp(blurred / 8, 3, 5), quality));
+      const samples = !loose ? (still ? 6 : 3) : still ? Math.round(clamp(blurred / 2, 7, MOMENTS - 3)) : Math.round(mix(3, clamp(blurred / 9, 3, 4), quality));
       for (let i = 0; i <= samples; i++) put((i / samples - 0.5) * open, i + 1);
       send();
       const flat = !loose || allBack; // nothing has moved: only faces and chips are in sight
@@ -657,10 +662,10 @@ function mount(host: Host<Options>): Renderer {
       }
       const dusty = o.dust > 0.01 && !s.back && s.since > 0 && tau < 1.6;
       if (dusty) {
-        g.resize(veil, Math.max(4, W >> 2), Math.max(4, H >> 2));
+        g.resize(veil, Math.max(4, W >> (still ? 1 : 2)), Math.max(4, H >> (still ? 1 : 2)));
         g.begin(veil);
         g.blend('over');
-        puff.use({ eye, lens: [FAR / half[0], FAR / half[1], 0, 0], focus, jitter: [0, 0], clocks: [falling ? tau + moment(0) : -1, s.since], fall, rock, core, amount: o.dust });
+        puff.use({ eye, lens: [FAR / half[0], FAR / half[1], 0, 0], focus, jitter: [0, 0], clocks: [falling ? tau + moment(0) : -1, s.since], fall, rock, core, toLight, amount: o.dust });
         g.draw(puffs!, gl.TRIANGLE_STRIP);
         g.blend('off');
       }
@@ -677,8 +682,23 @@ function mount(host: Host<Options>): Renderer {
       });
       g.blend('off');
       gl.disable(gl.SCISSOR_TEST);
+      const moving = loose && (blurred / samples > 0.7 || focused > 0);
+      if (moving) {
+        g.resize(flow, Math.round(120 * wide), Math.round(120 * tall));
+        g.begin(flow);
+        g.blend('add');
+        const stamps = still ? 5 : 2;
+        for (let j = 0; j < stamps; j++) {
+          rush.use({ iris: aperture, poses, thick: o.thickness, eye, lens: shared.lens, focus, jitter: [0, 0], slots: [1, samples + 1, 1 + Math.round((j / (stamps - 1)) * samples)] });
+          if (still) g.draw(mesh!); else paintFaces();
+        }
+        g.blend('off');
+        gl.bindTexture(gl.TEXTURE_2D, flow.tex);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      }
       g.begin(null);
-      film.use({ sharp: sum, dust: veil, veil: dusty ? 1 : 0 });
+      film.use({ sharp: sum, dust: veil, veil: dusty ? 1 : 0, flow, round: [(FAR / half[0]) * 2.2 / Math.sqrt(samples), (FAR / half[1]) * 2.2 / Math.sqrt(samples)], gap: moving ? [still ? Math.min(0.4, 7 / samples) : 1.5 / samples, still ? 12 : 5] : [0, 0] });
       g.draw();
     },
     dispose() { gl.deleteTexture(poses.tex); g.dispose(); },

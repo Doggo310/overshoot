@@ -108,8 +108,8 @@ export function tearOutline(hw: number, hh: number, c: TearCut | null, side: num
 }
 
 export const TEAR_ROWS = 84;
-export interface TearStrip { rest: Float32Array; pos: Float32Array }
-export const tearStrip = (): TearStrip => ({ rest: new Float32Array(TEAR_ROWS * 4), pos: new Float32Array(TEAR_ROWS * 8) });
+export interface TearStrip { u: Float32Array; rest: Float32Array; pos: Float32Array }
+export const tearStrip = (): TearStrip => ({ u: new Float32Array(TEAR_ROWS), rest: new Float32Array(TEAR_ROWS * 4), pos: new Float32Array(TEAR_ROWS * 8) });
 export const tearIndex = () => {
   const out = new Uint16Array((TEAR_ROWS - 1) * 6);
   for (let i = 0; i < TEAR_ROWS - 1; i++) out.set([0, 1, 2, 2, 1, 3].map((k) => k + i * 2), i * 6);
@@ -132,14 +132,15 @@ export interface TearBend {
  * Bends a sheet without stretching it: rulings stay straight, and the way across them is integrated from the
  * angle. Rows run from the flat part to the free end, which is also from far to near: painted in that order
  * the paper covers itself correctly without a depth buffer, so every edge can be soft.
+ * With `like`, the rows are those of another strip: the same points of the paper at another time.
  */
-export function tearBend(out: TearStrip, poly: number[][], b: TearBend, dense = 1.6) {
+export function tearBend(out: TearStrip, poly: number[][], b: TearBend, dense = 1.6, like?: TearStrip) {
   const { nx, ny } = b;
   const us = poly.map(([x, y]) => x * nx + y * ny), ws = poly.map(([x, y]) => y * nx - x * ny);
   const lo = Math.min(...us), hi = Math.max(...us);
   const from = Math.max(lo, Math.min(hi, b.q));
-  const u: number[] = [];
-  for (let i = 0; i < TEAR_ROWS; i++) u.push(i === 0 ? lo : from + (hi - from) * ((i - 1) / (TEAR_ROWS - 2)) ** dense);
+  const u = out.u;
+  for (let i = 0; i < TEAR_ROWS; i++) u[i] = like ? like.u[i] : i === 0 ? lo : from + (hi - from) * ((i - 1) / (TEAR_ROWS - 2)) ** dense;
   /** The stretch of the ruling at u that is inside the outline. */
   const wide = (at: number): [number, number] => {
     let a = 1e9, z = -1e9;
@@ -153,7 +154,7 @@ export function tearBend(out: TearStrip, poly: number[][], b: TearBend, dense = 
     }
     return a > z ? [0, 0] : [a, z];
   };
-  const ranges = u.map(wide);
+  const ranges = Array.from(u, wide);
   const cos = Math.cos(b.turn), sin = Math.sin(b.turn);
   let x = u[0], z = 0, last = 0;
   if (lo > b.q) { // the line has left the sheet: start where the paper would be by now

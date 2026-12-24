@@ -4,7 +4,7 @@ import {
 } from '../../core';
 import { halftoneFelt } from './felt';
 import { HALFTONE_DT, halftoneHand, type HalftoneHand } from './hand';
-import { HALFTONE_MOMENTS, halftoneDiveFrag, halftoneFilmsFrag, halftonePaperFrag, halftoneRestFrag, halftoneSplitFrag } from './shaders';
+import { HALFTONE_LOOKS, HALFTONE_MOMENTS, halftoneDiveFrag, halftoneFilmsFrag, halftonePaperFrag, halftoneRestFrag, halftoneSplitFrag } from './shaders';
 
 /**
  * Halftone: the lens falls into a printed picture until one dot of ink fills the stage, and comes back out of
@@ -33,7 +33,7 @@ function score(o: { wait: number }): Score {
     tracks: {
       depth: { label: '深度', count: 1, keys: [
         { t: w, v: 0, e: [0.45, 0.1, 0.55, 0.9] }, { t: w + 0.52, v: 0.15, e: [0.62, 0.06, 0.5, 0.92] },
-        { t: hit, v: 1, e: [0.5, 0.05, 0.36, 0.93] }, { t: land, v: 2 },
+        { t: hit, v: 1, e: [0.5, 0.05, 0.6, 0.9] }, { t: hit + 0.58, v: 1.91, e: [0.16, 0.56, 0.4, 1] }, { t: land, v: 2 },
       ] },
       turn: { label: '旋轉', count: 1, keys: [
         { t: w + 0.05, v: 0, e: [0.6, 0, 0.7, 0.72] }, { t: hit, v: 1, e: [0.3, 0.3, 0.2, 1] }, { t: land, v: 2 },
@@ -86,8 +86,10 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let baked = false;
   const shown = new Map<string, HalftonePicture>();
 
-  const lens = new Float32Array(9 * HALFTONE_MOMENTS);
-  const [where, world, going, plane] = [0, 1, 2, 3].map(() => new Float32Array(4 * HALFTONE_MOMENTS));
+  /* The camera at the borders between the moments of one exposure, everything else in the middle of each. */
+  const lens = new Float32Array(9 * (HALFTONE_MOMENTS + 1)), home = new Float32Array(2 * (HALFTONE_MOMENTS + 1));
+  const seen = new Float32Array(2 * HALFTONE_MOMENTS), lie = new Float32Array(HALFTONE_MOMENTS);
+  const [world, plane] = [0, 1].map(() => new Float32Array(4 * HALFTONE_MOMENTS));
 
   let hand: ReturnType<typeof halftoneHand> | null = null;
   let sim: Sim<HalftoneHand> | null = null;
@@ -142,8 +144,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     return { s: h.held ? h.s : Math.max(0, h.s + h.rate * lead * Number(h.s < host.score.hold)), rate: h.rate, x: h.tx, y: h.ty, exit: h.s > host.score.hold };
   }
 
-  /** Everything one instant of the dive needs, written into the uniform arrays at slot i. */
-  function instant(i: number, s: number, x: number, y: number) {
+  /** One instant of the dive, written into the uniform arrays at slot i: the camera at a border, or what the paper is like. */
+  function instant(i: number, s: number, x: number, y: number, border: boolean) {
     const o = host.opts, k = host.score, W = host.width, H = host.height;
     const depth = clamp(at(k, 'depth', s), 0, 2);
     const near = 1 - Math.abs(1 - depth);
@@ -157,8 +159,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const th = twist * (second ? turn - 2 : turn);
     const ph = (at(k, 'tilt', s) * Math.PI) / 180 * smooth(0, 0.16, near);
     // The dot drifts to the middle once the picture is large enough to be moved.
-    const home = smooth(0.16, 0.8, near);
-    const ax = W * (x + (0.5 - x) * home), ay = H * (y + (0.5 - y) * home);
+    const middle = smooth(0.16, 0.8, near);
+    const ax = W * (x + (0.5 - x) * middle), ay = H * (y + (0.5 - y) * middle);
     /* Paper to lens: turn, tilt about an axis across the stage, move away; then the inverse of that projection. */
     const lean = 0.42;
     const [ct, st, cp, sp, cl, sl] = [Math.cos(th), Math.sin(th), Math.cos(ph), Math.sin(ph), Math.cos(lean), Math.sin(lean)];
@@ -169,24 +171,26 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const f = H * HALFTONE_FAR;
     const a = scale * r11, b = scale * r12, c = scale * r21, d = scale * r22, e = (scale * r31) / f, h = (scale * r32) / f;
     const det = a * d - b * c;
-    // [a b 0; c d 0; e h 1] inverted, stored by columns
-    lens.set([d / det, -c / det, (c * h - d * e) / det, -b / det, a / det, (b * e - a * h) / det, 0, 0, 1], i * 9);
-    const print = smooth(0.015, 0.75, log);
-    const close = smooth(1.2, 3.6, log);
-    where.set([ax, ay, print, close], i * 4);
+    if (border) {
+      // [a b 0; c d 0; e h 1] inverted, stored by columns
+      lens.set([d / det, -c / det, (c * h - d * e) / det, -b / det, a / det, (b * e - a * h) / det, 0, 0, 1], i * 9);
+      home.set([ax, ay], i * 2);
+      return { log, th };
+    }
+    seen.set([smooth(0.015, 0.75, log), smooth(1.2, 3.6, log)], i * 2);
     const red = second ? HALFTONE_CORE / HALFTONE_FINER + (0.40 - HALFTONE_CORE / HALFTONE_FINER) * smooth(0.96, 0.7, near) : 0.30 + (HALFTONE_CORE - 0.30) * smooth(0.02, 0.3, near);
     world.set([second ? 1 : 0, cell, red, smooth(1.0, 2.6, log)], i * 4);
-    going.set([log, twist * turn, second ? -2 * twist : 0, 0], i * 4);
+    lie[i] = second ? -2 * twist : 0;
     const normal = [sl * sp, -cl * sp];
     plane.set([normal[0], normal[1], 0, at(k, 'wave', s)], i * 4);
-    return log;
+    return { log, th };
   }
 
   return {
     layout: () => (screen(), 1),
     onInput: (t) => sim?.forget(t),
     grab: () => !exiting,
-    draw({ t, clock, still, quality }) {
+    draw({ t, clock, still }) {
       const { opts: o, score: s } = host;
       const now = moment(t, clock);
       exiting = now.exit && now.s > s.hold;
@@ -218,24 +222,23 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         });
         return g.draw();
       }
-      const log = instant(0, now.s, now.x, now.y);
+      const { log } = instant(0, now.s, now.x, now.y, false);
       const second = world[0] > 0.5;
       g.begin(null);
       if (Math.abs(log) < 1e-5 && Math.abs(at(s, 'turn', now.s) - (second ? 2 : 0)) < 1e-5) { rest.use({ pic: second ? B.tex : A.tex }); return g.draw(); }
-      /* the shutter: a 180° film shutter, cut into as many moments as the speed asks for */
+      /* A 180° film shutter. The shader draws every place out along its way; only a way that bends asks for more than one moment. */
       const open = (now.rate || 0) / 48;
-      const before = instant(0, now.s - open / 2, now.x, now.y), turned = going[1];
-      const after = instant(1, now.s + open / 2, now.x, now.y);
-      const smear = (Math.abs(after - before) + Math.abs(going[5] - turned)) * Math.hypot(host.width, host.height) * 0.5;
-      const n = Math.round(clamp(smear / (still ? 20 : 34), 1, still ? HALFTONE_MOMENTS : 1 + 2 * quality));
-      // What moves within one moment is smeared by the shader itself, along its way.
-      const dl = (after - before) / n, dth = (going[5] - turned) / n;
-      for (let i = 0; i < n; i++) {
-        instant(i, now.s + ((i + 0.5) / n - 0.5) * open, now.x, now.y);
-        going[i * 4] = dl;
-        going[i * 4 + 1] = dth;
+      // Behind the red dot the other picture begins: an exposure stays on its own side.
+      const side = (t: number) => { const d = at(s, 'depth', t); return second === d > 1 ? t : now.s; };
+      const from = side(now.s - open / 2), to = side(now.s + open / 2);
+      const a = instant(0, from, now.x, now.y, true), b = instant(1, to, now.x, now.y, true);
+      const bend = Math.hypot(b.log - a.log, b.th - a.th) * Math.sqrt(Math.hypot(host.width, host.height));
+      const n = Math.round(clamp(bend / (still ? 1.5 : 14) + 0.6, 1, still ? HALFTONE_MOMENTS : 2));
+      for (let i = 0; i <= n; i++) {
+        instant(i, from + ((to - from) * i) / n, now.x, now.y, true);
+        if (i < n) instant(i, from + ((to - from) * (i + 0.5)) / n, now.x, now.y, false);
       }
-      screen().dive.use({ ...shared, felt, moments: n, lens, where, world, going, plane, pitch0: p, focus: o.focus, gloss: o.gloss, rough: 1 });
+      screen().dive.use({ ...shared, felt, moments: n, looks: still ? HALFTONE_LOOKS : 3, lens, home, seen, lie, world, plane, pitch0: p, focus: o.focus, gloss: o.gloss, rough: 1 });
       g.draw();
     },
     dispose: () => g.dispose(),

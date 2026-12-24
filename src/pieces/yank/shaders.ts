@@ -5,6 +5,7 @@ const yankSurface = `
 uniform sampler2D nodes;               // positions, and under them the speeds; one point of margin all round
 uniform vec2 grid;                     // points across, up
 uniform float moment;                  // seconds away from the simulated state
+uniform int span;                      // 4 points wide; 3 are enough where a corner of the mesh sits on a simulated point
 vec4 cubic(float f) {
   float g = 1.0 - f;
   return vec4(g * g * g, 3.0 * f * f * f - 6.0 * f * f + 4.0, 3.0 * g * g * g - 6.0 * g * g + 4.0, f * f * f) / 6.0;
@@ -15,12 +16,13 @@ vec4 slope(float f) {
 }
 vec4 arch(float f) { return vec4(1.0 - f, 3.0 * f - 2.0, 1.0 - 3.0 * f, f); }
 void surface(vec2 at, out vec3 p, out vec3 du, out vec3 dv, out vec3 speed, out vec3 bend) {
-  vec2 cell = min(floor(at), grid - 2.0), f = at - cell;
+  vec2 cell = span < 4 ? floor(at + 0.01) : min(floor(at), grid - 2.0), f = at - cell;
   ivec2 c = ivec2(cell);
   int down = int(grid.y) + 2;
   vec4 wx = cubic(f.x), wy = cubic(f.y), sx = slope(f.x), sy = slope(f.y), ax = arch(f.x), ay = arch(f.y);
   p = du = dv = bend = vec3(0.0);
   for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+    if (i >= span || j >= span) continue;
     vec3 q = texelFetch(nodes, c + ivec2(i, j), 0).xyz;
     p += q * (wx[i] * wy[j]);
     du += q * (sx[i] * wy[j]);
@@ -33,13 +35,25 @@ void surface(vec2 at, out vec3 p, out vec3 du, out vec3 dv, out vec3 speed, out 
 }
 `;
 
+/* Satin: long floats of yarn lie side by side, so a highlight is stretched across them. Two lobes in one go. */
+const yankSatin = `
+vec2 satin(vec3 N, vec3 T, vec3 V, vec3 L, vec2 tight) {
+  vec3 H = normalize(L + V);
+  float th = dot(T, H), nh = dot(N, H);
+  if (nh <= 0.0) return vec2(0.0);
+  return exp2(tight * (log2(max(1.0 - th * th, 1e-5)) + 0.16 * log2(nh))) * smoothstep(-0.02, 0.35, dot(N, L));
+}
+`;
+
 export const yankVert = `#version 300 es
 layout(location = 0) in vec2 at;
 uniform vec3 lens;                     // half width and height of the table, distance of the camera
+uniform vec3 toLight;
 out vec3 pos, nrm, warp;
 out vec2 uv;
 out float bow;
-${yankSurface}
+out float still;                       // the highlight a flat sheet would have here: it is part of the print
+${yankSurface}${yankSatin}
 void main() {
   vec3 p, du, dv, speed, bend;
   surface(at, p, du, dv, speed, bend);
@@ -48,6 +62,8 @@ void main() {
   bow = 0.62 * dot(bend, nrm) / length(du);    // how hollow the cloth is here
   pos = p;
   uv = at / (grid - 1.0);
+  vec2 lie = satin(vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), normalize(vec3(0.0, 0.0, lens.z) - p), toLight, vec2(90.0, 12.0));
+  still = lie.x * 0.75 + lie.y * 0.26;
   float far = lens.z - p.z;
   gl_Position = vec4(p.xy / lens.xy * lens.z, (far - 0.4) * 0.5 , far);
 }`;
@@ -109,7 +125,7 @@ export const yankFrag = `#version 300 es
 precision highp float;
 in vec3 pos, nrm, warp;
 in vec2 uv;
-in float bow;
+in float bow, still;
 uniform sampler2D print, near1, near2, near3;
 uniform vec3 toLight, lining, lens;
 uniform vec4 field;
@@ -125,22 +141,15 @@ float grain(vec2 p) {
   vec4 h = fract((a + b + d * 2.0) * (a + d));
   return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }
-/* Satin: long floats of yarn lie side by side, so a highlight is stretched across them. */
-float satin(vec3 N, vec3 T, vec3 V, vec3 L, float tight) {
-  vec3 H = normalize(L + V);
-  float th = dot(T, H), nh = max(dot(N, H), 0.0);
-  return pow(max(1.0 - th * th, 0.0), tight) * pow(nh, tight * 0.16) * smoothstep(-0.02, 0.35, dot(N, L));
-}
-void main() {
+${yankSatin}void main() {
   bool back = !gl_FrontFacing;
   vec3 N = normalize(nrm);
   if (back) N = -N;
   /* Close to the fingers the folds are finer than the simulation can carry: they run straight to the pinch. */
   vec2 ray = (uv - 0.5) * size - fingers.xy;
-  float r = length(ray), turn = atan(ray.y, ray.x);
-  float pleat = max(fingers.z * smoothstep(0.012, 0.07, r) * exp(-r * 6.0) - 0.03, 0.0);
+  float r = length(ray), pleat = fingers.z > 0.0 && r < 0.6 ? max(fingers.z * smoothstep(0.012, 0.07, r) * exp(-r * 6.0) - 0.03, 0.0) : 0.0;
   if (pleat > 0.0) {
-    float a = turn * 9.0, e = 0.05, far = log(r + 0.03) * 1.3;
+    float a = atan(ray.y, ray.x) * 9.0, e = 0.05, far = log(r + 0.03) * 1.3;
     float h0 = grain(vec2(a - e, far) + 40.0) + 0.5 * grain(vec2((a - e) * 2.3, far) + 9.0), h1 = grain(vec2(a + e, far) + 40.0) + 0.5 * grain(vec2((a + e) * 2.3, far) + 9.0);
     vec2 round = vec2(-ray.y, ray.x) / r;
     vec3 tu = normalize(warp), tv = cross(N, tu) * (back ? -1.0 : 1.0);
@@ -149,7 +158,7 @@ void main() {
   /* a hem, turned over once and sewn down; at rest it lies outside what anybody looks at */
   vec2 rest = (uv - 0.5) * size, rim = 0.5 * size - abs(rest);
   float stray = smoothstep(0.0, 0.03, length(pos.xy - rest) + pos.z), edge = min(rim.x, rim.y);
-  float seam = 1.0 - 0.42 * stray * (1.0 - smoothstep(0.0, 0.0024, abs(edge - 0.0115)));
+  float thin = max(0.0024, 1.5 * fwidth(edge)), seam = 1.0 - 0.42 * stray * 0.0024 / thin * (1.0 - smoothstep(0.0, thin, abs(edge - 0.0115)));
   N = normalize(N + (rim.x < rim.y ? normalize(warp) * sign(rest.x) : cross(N, normalize(warp)) * sign(rest.y)) * (1.0 - smoothstep(0.0, 0.0035, edge)) * 0.7 * stray);
   vec3 V = normalize(vec3(0.0, 0.0, lens.z) - pos);
   vec3 T = normalize(warp - N * dot(warp, N));
@@ -180,12 +189,11 @@ void main() {
   float px = fwidth(uv.y) * threads;
   float fine = 1.0 - smoothstep(0.25, 0.9, px);
   float yarn = fine > 0.0 ? mix(0.5, grain(vec2(uv.x * threads * 0.05, uv.y * threads)), fine) : 0.5;
-  float wide = grain(vec2(uv.x * 7.0, uv.y * threads * 0.16));
-  float tilt = smoothstep(0.0, 0.12, 1.0 - N.z);
+  float tilt = smoothstep(0.0, 0.12, 1.0 - N.z), wide = tilt > 0.02 ? grain(vec2(uv.x * 7.0, uv.y * threads * 0.16)) : 0.5;
   vec3 F = normalize(T + N * ((yarn - 0.5) * 0.22 + (wide - 0.5) * 0.08) * tilt);
-  vec3 up = vec3(0.0, 0.0, 1.0), ex = vec3(1.0, 0.0, 0.0);
-  float shine = satin(N, F, V, L, 90.0) * 0.75 + satin(N, F, V, L, 12.0) * 0.26 - satin(up, ex, V, L, 90.0) * 0.75 - satin(up, ex, V, L, 12.0) * 0.26;
-  shine = max(shine, 0.0) * lit + satin(N, F, V, R, 34.0) * 0.5 * open * (1.0 - smoothstep(0.9, 0.999, N.z));
+  vec2 two = satin(N, F, V, L, vec2(90.0, 12.0));
+  float shine = max(two.x * 0.75 + two.y * 0.26 - still, 0.0) * lit;
+  if (N.z < 0.999) shine += satin(N, F, V, R, vec2(34.0)).x * 0.5 * open * (1.0 - smoothstep(0.9, 0.999, N.z));
 
   vec3 own = back ? lining : toLinear(texture(print, vec2(uv.x, 1.0 - uv.y)).rgb);
   body *= seam;
@@ -207,6 +215,7 @@ export const yankSceneFrag = `#version 300 es
 precision highp float;
 in vec2 uv;
 uniform sampler2D under, cloth, near1, near2, near3, rush;
+uniform int taps;
 uniform float gap;                     // seconds between two of the moments that were drawn; 0 = nothing to fill
 uniform vec3 toLight, lens;
 uniform vec4 field;
@@ -224,8 +233,11 @@ void main() {
       way *= min(1.0, 90.0 / far);
       float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
       c = vec4(0.0);
-      for (int i = 0; i < 9; i++) c += texture(cloth, uv + way * ((float(i) + 0.5 + jit * 0.9) / 9.0 - 0.5));
-      c /= 9.0;
+      for (int i = 0; i < 12; i++) {
+        if (i >= taps) break;
+        c += texture(cloth, uv + way * ((float(i) + 0.5 + jit) / float(taps) - 0.5));
+      }
+      c /= float(taps);
     }
   }
   vec4 b = texture(under, vec2(uv.x, 1.0 - uv.y));

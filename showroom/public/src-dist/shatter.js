@@ -1651,16 +1651,19 @@ void main() {
   float gloss = max(0.0, studio(reflect(-V, mix(N, normalize(N + vec3(texture(rock, info.xy * 0.9).gg - 0.5, 0.0) * 0.05), open)), 0.1) - studio(rest, 0.1));
   // A clear coat, so that a black plate shows which way it leans.
   float coat = max(0.0, pow(max(dot(reflect(-V, N), toLight), 0.0), 5.0) - pow(max(dot(rest, toLight), 0.0), 5.0)) * 0.075 + 0.05 * (1.0 - max(N.z, 0.0));
+  // A narrow light from behind, opposite the key: it draws the edge of a dark plate that has turned away from rest.
+  vec3 behind = normalize(vec3(-toLight.x * 1.3, 0.55, -0.35)), bounce = reflect(-V, N);
+  float edge = open * (0.55 * pow(max(dot(bounce, behind), 0.0), 6.0) + 0.5 * pow(1.0 - abs(dot(N, V)), 4.0));
   float graze = 0.085 + 0.6 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
   if (part < 1.5) {
     vec3 M = part < 0.5 ? N : normalize(N);
     c = print * (0.28 + 0.72 * facing * shadow) / reach;
-    c = c * (1.0 + state.x) + max(state.x, 0.0) * 0.045 + (gloss * graze + coat * shadow) * (1.0 + glass * 1.2);
+    c = c * (1.0 + state.x) + max(state.x, 0.0) * 0.045 + (gloss * graze + coat * shadow) * (1.0 + glass * 1.2) + edge * 0.16;
     if (part > 0.5) {
       // The chip along the crack: glaze broken at a slant, bright towards the light, dark away from it.
       vec3 grit = texture(rock, info.xy * 6.0).rgb;
       vec3 raw = mix(vec3(0.72), core * 1.1, 0.92 * open) * (0.6 + 0.8 * grit.g);
-      vec3 own = raw * (0.03 + 1.3 * mix(smoothstep(0.5, 0.98, facing), smoothstep(0.3, 1.05, facing) * 0.8 * shadow, open)) + studio(reflect(-V, N), 0.3) * 0.12;
+      vec3 own = raw * (0.03 + 1.3 * mix(smoothstep(0.5, 0.98, facing), smoothstep(0.3, 1.05, facing) * 0.8 * shadow, open)) + studio(reflect(-V, N), 0.3) * 0.12 + open * vec3(0.3, 0.29, 0.28) * smoothstep(0.1, 0.8, dot(N, normalize(behind + V * 0.8))) + edge * 0.5;
       c = mix(print, own, cracked);
       // Closing: light runs along the seam just ahead of the point where it is whole again.
       float line = (state.z + glowAt * smoothstep(crack - 0.3, crack, state.w)) * cracked;
@@ -1676,7 +1679,7 @@ void main() {
     float deep = mix(0.12 + 0.3 * (1.0 - info.z), 1.0, open);
     vec3 stuff = core * (0.38 + 1.05 * g.r) * mix(1.12, 0.62, info.z);
     c = stuff * (0.2 * deep + 1.25 * turnTo * shadow * mix(0.35, 1.0, open)) + studio(reflect(-V, bump), 0.4) * 0.03 * deep;
-    c = mix(print * (0.3 + 0.7 * facing * shadow) + 0.06 * facing, c, smoothstep(0.05, 0.075, info.z + (g.g - 0.5) * 0.03));
+    c = mix(print * (0.3 + 0.7 * facing * shadow) + 0.06 * facing + edge * 0.5 + open * 0.1, c, smoothstep(0.05, 0.075, info.z + (g.g - 0.5) * 0.03));
     if (glass > 0.5) {
       // Glass: the edge carries light along inside and lets it out where it broke.
       float inner = studio(reflect(-V, bump), 0.18) + studio(refract(-V, bump, 0.7), 0.25) * 0.7;
@@ -1854,7 +1857,7 @@ void main() {
   o = vec4(c, 1.0) * thin;
 }`;
 
-/** Dust: broad thin veils that hang where the slab was. Soft everywhere, so it is drawn very small. */
+/** Dust: thin sheets blown out of the cracks, drawn out along the way they fly. */
 const shatterDustVert = `#version 300 es
 precision highp float;
 layout(location = 0) in vec2 corner;
@@ -1865,37 +1868,72 @@ uniform vec2 clocks;
 uniform float fall;
 ${shatterView}
 out vec2 at;
-out vec4 tone;
+out vec4 tone;       // offset in the tile, strength, how far it is drawn out
+out vec4 frame;      // the two directions of the sheet on the film
 void main() {
   float t = way.w < 0.0 ? (clocks.y + way.w + 1.0) * 0.6 : clocks.x - way.w;
-  float u = max(t, 0.0), slow = (1.0 - exp(-5.0 * u)) / 5.0;
-  vec3 p = from.xyz + way.xyz * slow;
-  p.y -= fall * 0.09 * u * u;
-  float size = from.w * (0.35 + 3.4 * slow + 0.25 * u);
+  float u = max(t, 0.0), slow = (1.0 - exp(-4.0 * u)) / 4.0;
+  vec3 p = from.xyz + way.xyz * slow * 1.5;
+  p.y -= fall * 0.16 * u * u;
+  vec2 go = way.xy * exp(-4.0 * u) * 1.5 - vec2(0.0, fall * 0.32 * u);
+  go = normalize(go + vec2(cos(look.x), sin(look.x)) * 0.05);
+  float broad = from.w * (0.3 + 1.5 * slow + 0.25 * u), reach = broad + from.w * (0.8 + 9.0 * slow);
   at = corner;
-  tone = vec4(look.zw, look.y * smoothstep(0.0, 0.035, t) * exp(-2.7 * u), look.x + u * 0.5);
-  gl_Position = tone.z < 0.002 ? vec4(0.0, 0.0, 4.0, 1.0) : film(p + vec3(corner * size, 0.0));
+  frame = vec4(go, -go.y, go.x);
+  tone = vec4(look.zw, look.y * smoothstep(0.0, 0.03, t) * exp(-3.0 * u), reach / broad);
+  // It trails behind: the head is where the grains are, the tail still hangs at the crack.
+  gl_Position = tone.z < 0.004 ? vec4(0.0, 0.0, 4.0, 1.0) : film(p + vec3(go * (corner.x - 0.55) * reach + frame.zw * corner.y * broad, 0.0));
 }`;
 const shatterDustFrag = `#version 300 es
 precision highp float;
 in vec2 at;
-in vec4 tone;
+in vec4 tone, frame;
 uniform sampler2D rock;
-uniform vec3 core;
+uniform vec3 core, toLight;
 uniform float amount;
 out vec4 o;
+float thick(vec2 p) {
+  vec2 q = vec2(p.x * 0.16, p.y * 0.3);
+  float broad = textureLod(rock, q * vec2(tone.w * 0.35, 1.0) + tone.xy, 0.0).g, fine = textureLod(rock, q * vec2(tone.w * 0.4, 3.4) + tone.yx, 0.0).r;
+  float head = smoothstep(1.0, 0.45, p.x) * smoothstep(-1.0, 0.5, p.x), side = 1.0 - p.y * p.y;
+  return smoothstep(0.36, 0.95, broad * 0.75 + fine * 0.5) * head * side * side;
+}
 void main() {
-  float r = dot(at, at);
-  if (r > 1.0) discard;
-  float c = cos(tone.w), s = sin(tone.w);
-  vec2 q = vec2(at.x * c - at.y * s, at.x * s + at.y * c);
-  float cloud = textureLod(rock, q * 0.17 + tone.xy, 0.0).g * 0.62 + textureLod(rock, q * 0.43 + tone.yx, 0.0).g * 0.38;
-  // Torn at the rim by its own cloud, so that no disc shows.
-  float a = smoothstep(0.2 + 0.55 * r, 0.75 + 0.35 * r, cloud) * (1.0 - r) * tone.z * amount;
-  // Lit from the upper left: the far side of every puff is darker.
-  float light = 0.42 + 0.5 * clamp(0.5 + (at.y - at.x * 0.6) * 0.6, 0.0, 1.0);
-  o = vec4(mix(vec3(0.82, 0.81, 0.79), core, 0.1) * light * a, a);
+  float d = thick(at);
+  if (d < 0.003) discard;
+  // The light comes in from one side: grains on that side are bright, the ones behind them stand in their shade.
+  vec2 L = vec2(dot(frame.xy, toLight.xy) / tone.w, dot(frame.zw, toLight.xy)) * 0.34;
+  float before = thick(at + L) + thick(at + L * 2.2) * 0.6, lit = exp(-2.6 * before) * (0.75 + 0.5 * d);
+  float a = 1.0 - exp(-d * tone.z * amount * 3.0);
+  o = vec4(mix(vec3(0.84, 0.82, 0.8), core, 0.08) * (0.1 + 0.95 * lit) * a, a);
 }`;
+
+/** How far every place of the picture moves while the shutter is open: small. */
+const shatterFlowVert = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+layout(location = 0) in vec4 shape;
+uniform sampler2D poses;
+uniform float thick;
+uniform vec3 slots;      // first and last moment of the exposure, and the one this stamp is drawn at
+${shatterView}
+uniform float iris;      // radius of the aperture
+out vec3 rush;           // half the way across the film, and how far out of focus
+vec3 turn(vec4 q, vec3 v) { vec3 t = 2.0 * cross(q.xyz, v); return v + q.w * t + cross(q.xyz, t); }
+vec3 put(float slot, int k, vec3 v) { int s = int(slot + 0.5) * 3; return texelFetch(poses, ivec2(s, k), 0).xyz + turn(texelFetch(poses, ivec2(s + 1, k), 0), v); }
+void main() {
+  int k = int(shape.w + 0.5);
+  vec3 v = vec3(shape.xy, thick * (0.5 - shape.z));
+  vec4 a = film(put(slots.x, k, v)), b = film(put(slots.y, k, v)), c = film(put(slots.z, k, v));
+  rush = vec3((b.xy / max(b.w, 0.05) - a.xy / max(a.w, 0.05)) * 0.5, iris * abs(1.0 / max(c.w, 0.2) - 1.0 / (eye.z - focus)) * 0.5);
+  float show = texelFetch(poses, ivec2(0, k), 0).w;
+  gl_Position = show < 0.0 ? vec4(0.0, 0.0, 4.0, 1.0) : c;
+}`;
+const shatterFlowFrag = `#version 300 es
+precision highp float;
+in vec3 rush;
+out vec4 o;
+void main() { float w = 0.004 + min(length(rush.xy), 0.5) + rush.z; o = vec4(clamp(rush.xy, -0.5, 0.5) * w, rush.z * w, w); }`;
 
 /** Adds one sample of the open shutter to the sum. */
 const shatterAddFrag = `#version 300 es
@@ -1911,11 +1949,30 @@ const shatterFilmFrag = `#version 300 es
 precision highp float;
 in vec2 uv;
 uniform sampler2D sharp, dust;
+uniform sampler2D flow;
+uniform vec2 round;      // what is out of focus, in widths and heights of the film
+uniform vec2 gap;        // share of the exposure between two of the moments that were drawn, and how many readings fill it; 0 = nothing moves
 uniform float veil;
 out vec4 o;
 ${glslKit}
 void main() {
   vec3 c = textureLod(sharp, uv, 0.0).rgb;
+  if (gap.x > 0.0) {
+    // The few moments of the exposure are drawn into one another along their way; every point of the film starts elsewhere, so no copy can be counted.
+    vec4 v = textureLod(flow, uv, 1.0) + textureLod(flow, uv, 2.5) * 0.3;
+    float sure = smoothstep(0.0, 0.08, v.a) / max(v.a, 1e-4); // fades out at the rim of the small map
+    vec2 way = v.xy * sure * gap.x, blurred = v.z * sure * round, size = vec2(textureSize(sharp, 0));
+    if (length(way * size) + length(blurred * size) > 0.7) {
+      float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      c = vec3(0.0);
+      for (int i = 0; i < 12; i++) {
+        if (float(i) >= gap.y) break;
+        float a = float(i) * 2.399963 + jit * 6.283;
+        c += textureLod(sharp, uv + way * ((float(i) + jit) / gap.y - 0.5) + blurred * sqrt((float(i) + 0.5) / gap.y) * vec2(cos(a), sin(a)), 0.0).rgb;
+      }
+      c /= gap.y;
+    }
+  }
   if (veil > 0.5) { vec4 d = textureLod(dust, uv, 0.0); c = c * (1.0 - d.a) + d.rgb; }
   o = vec4(toSrgb(min(c, 1.0)) + dither(gl_FragCoord.xy) * 0.9, 1.0);
 }`;
@@ -2539,21 +2596,21 @@ const params = {
 const GAP = 0.15;       // from the slab's face to the picture behind it
 const FAR = 2.1;        // from the camera to the slab, in slab units
 const TICK = 0.24;      // the first small crack, until the others run
-const LET_GO = 0.84;    // … until the slab gives way
+const LET_GO = 0.72;    // … until the slab gives way
 const POP = 0.21;       // the slab goes at full speed for an instant before time slows down
 const MEND = 1.75;      // the way back
 const CLOSE = 0.5;      // from the last chunk to a slab without a seam
 const FULL = 1.4;       // every crack has run to its end
 const SETTLE = 5.2;     // how long a take goes on: long enough to fall, stand and come back
 const DT = 1 / 120;
-const MOMENTS = 23;     // poses kept for one exposure: two for every sample's share, and the middle
+const MOMENTS = 35;     // poses kept for one exposure: two for every sample's share, and the middle
 
 /** Falling seconds until the last chunk has left the picture. */
 const shatterFall = (gravity) => 0.48 + Math.sqrt((2 * 1.35) / (SHATTER_G * gravity));
 
 function score(o) {
   const hit = o.wait, bang = hit + TICK, free = hit + LET_GO;
-  const floor = 0.085 + 0.915 * (1 - o.slow) ** 2, long = 0.05 + 0.5 * o.slow, ramp = 0.26;
+  const floor = 0.13 + 0.87 * (1 - o.slow) ** 2, long = 0.04 + 0.11 * o.slow, ramp = 0.24;
   const go = free + POP + long;
   const clear = go + ramp + Math.max(0.1, shatterFall(o.gravity) - 0.15 - long * floor - ramp * 0.45);
   const hold = clear + 1.65, end = hold + MEND;
@@ -2561,7 +2618,8 @@ function score(o) {
     tracks: {
       crack: { label: '裂紋', count: 1, keys: [
         { t: hit, v: 0, e: curves.snap }, { t: hit + 0.06, v: 0.15, e: 'linear' }, { t: bang, v: 0.17, e: [0.2, 0.5, 0.5, 1] },
-        { t: bang + 0.1, v: 0.88, e: 'linear' }, { t: bang + 0.27, v: 0.93, e: curves.snap }, { t: bang + 0.33, v: FULL, e: 'hold' },
+        // Dead still, but for one late hairline.
+        { t: bang + 0.1, v: 0.9, e: 'hold' }, { t: bang + 0.31, v: 0.9, e: curves.snap }, { t: bang + 0.36, v: FULL, e: 'hold' },
         { t: end - CLOSE, v: 1.08, e: [0.45, 0, 0.6, 1] }, { t: end - 0.03, v: -0.02 },
       ] },
       pace: { label: '時間流速', unit: '×', count: 1, keys: [
@@ -2648,11 +2706,13 @@ function mount(host) {
   const add = g.program(quadVert, shatterAddFrag);
   const film = g.program(quadVert, shatterFilmFrag);
   const smear = g.program(quadVert, shatterSmearFrag);
+  const rush = g.program(shatterFlowVert, shatterFlowFrag);
   const scene = g.target(8, 8, { float: true, depth: true });
   const sum = g.target(8, 8, { float: true });
   const near = g.target(8, 8, { float: true, depth: true });
   const nears = [0, 1].map(() => g.target(8, 8, { float: true }));
   const veil = g.target(8, 8, { float: true });
+  const flow = g.target(8, 8, { float: true });
   const shade = g.target(720, 720, { float: true, depth: true, linear: false });
   const casts = [0, 1].map(() => g.target(8, 8));
   const rock = g.target(256, 256);
@@ -2855,11 +2915,11 @@ function mount(host) {
       look.set([rnd() * 6.283, rnd() * 6.283, (rnd() - 0.5) * 22, rnd()], i * 4);
     }
     crumbs = g.mesh({ ...shatterCrumb(), from: { size: 4, data: from, instanced: true }, way: { size: 4, data: way, instanced: true }, look: { size: 4, data: look, instanced: true } }, ['corner', 'side', 'from', 'way', 'look']);
-    const m = 44, f = new Float32Array(m * 4), w = new Float32Array(m * 4), l = new Float32Array(m * 4);
+    const m = 60, f = new Float32Array(m * 4), w = new Float32Array(m * 4), l = new Float32Array(m * 4);
     for (let i = 0; i < m; i++) {
-      const early = i < 7, s = pickSpot(), [x, y] = early ? p.hit : [s.x, s.y], a = rnd() * 6.283, k = law.force * (early ? 0.5 : 0.35 + rnd() * 0.5);
-      f.set([x, y, early ? 0.01 : -0.02, early ? 0.03 + rnd() * 0.03 : 0.07 + rnd() * 0.09], i * 4);
-      w.set([Math.cos(a) * k, Math.sin(a) * k * 0.8, k * (0.3 + rnd() * 0.5), early ? -1 - rnd() * 0.03 : law.release[s.k] + rnd() * 0.06], i * 4);
+      const early = i < 12, s = pickSpot(), [x, y] = early ? p.hit : [s.x, s.y], a = rnd() * 6.283, k = law.force * (early ? 0.5 : 0.3 + rnd() * 0.7), out = Math.atan2(y - p.hit[1], x - p.hit[0]) + (a - 3.14) * (early ? 1 : 0.28);
+      f.set([x, y, early ? 0.01 : -0.02, early ? 0.012 + rnd() * 0.012 : 0.02 + rnd() * 0.035], i * 4);
+      w.set([Math.cos(out) * k, Math.sin(out) * k * 0.9, k * (0.3 + rnd() * 0.5), early ? -1 - rnd() * 0.03 : law.release[s.k] + rnd() * 0.06], i * 4);
       l.set([rnd() * 6.283, (early ? 0.5 : 0.75) * (0.75 + rnd() * 0.6), rnd(), rnd()], i * 4);
     }
     puffs = g.mesh({ corner: { size: 2, data: new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]) }, from: { size: 4, data: f, instanced: true }, way: { size: 4, data: w, instanced: true }, look: { size: 4, data: l, instanced: true } }, ['corner', 'from', 'way', 'look']);
@@ -2993,6 +3053,8 @@ function mount(host) {
 
   return {
     layout(changed) {
+      host.plate('from'); // asked for at once, so that both have arrived before the first crack
+      host.plate('to');
       const m = Math.sqrt(host.width * host.height);
       wide = host.width / m;
       tall = host.height / m;
@@ -3031,7 +3093,7 @@ function mount(host) {
       const wall = [half[0] * 1.12, half[1] * 1.12, GAP, 0];
       const core = linear(o.core).slice(0, 3);
       const light = { rock, shade, toLight, lightU, lightV, core, glass: o.material === 'glass' ? 1 : 0, loose: S >= free ? 1 : 0 };
-      const hair = 0.85 / Math.min(W / wide, 900);
+      const hair = (still ? 0.85 : 1.15) / Math.min(W / wide, 900);
       const rate = falling ? mix(at(sc, 'pace', S), 0.05, s.owned ? s.grip : 0) : 0;
       const tau = s.bodies?.tau ?? 0;
       const moment = (d) => (falling ? (ahead + d) * rate : 0);
@@ -3047,7 +3109,7 @@ function mount(host) {
       put(-open / 2, 1);
       put(open / 2, 2);
       const blurred = loose ? travel(1, 2, eye[2]) * (W / wide) : 0;
-      const samples = !loose ? (still ? 6 : 3) : still ? Math.round(clamp(blurred / 3, 7, MOMENTS - 3)) : Math.round(mix(3, clamp(blurred / 8, 3, 5), quality));
+      const samples = !loose ? (still ? 6 : 3) : still ? Math.round(clamp(blurred / 2, 7, MOMENTS - 3)) : Math.round(mix(3, clamp(blurred / 9, 3, 4), quality));
       for (let i = 0; i <= samples; i++) put((i / samples - 0.5) * open, i + 1);
       send();
       const flat = !loose || allBack; // nothing has moved: only faces and chips are in sight
@@ -3136,10 +3198,10 @@ function mount(host) {
       }
       const dusty = o.dust > 0.01 && !s.back && s.since > 0 && tau < 1.6;
       if (dusty) {
-        g.resize(veil, Math.max(4, W >> 2), Math.max(4, H >> 2));
+        g.resize(veil, Math.max(4, W >> (still ? 1 : 2)), Math.max(4, H >> (still ? 1 : 2)));
         g.begin(veil);
         g.blend('over');
-        puff.use({ eye, lens: [FAR / half[0], FAR / half[1], 0, 0], focus, jitter: [0, 0], clocks: [falling ? tau + moment(0) : -1, s.since], fall, rock, core, amount: o.dust });
+        puff.use({ eye, lens: [FAR / half[0], FAR / half[1], 0, 0], focus, jitter: [0, 0], clocks: [falling ? tau + moment(0) : -1, s.since], fall, rock, core, toLight, amount: o.dust });
         g.draw(puffs, gl.TRIANGLE_STRIP);
         g.blend('off');
       }
@@ -3156,8 +3218,23 @@ function mount(host) {
       });
       g.blend('off');
       gl.disable(gl.SCISSOR_TEST);
+      const moving = loose && (blurred / samples > 0.7 || focused > 0);
+      if (moving) {
+        g.resize(flow, Math.round(120 * wide), Math.round(120 * tall));
+        g.begin(flow);
+        g.blend('add');
+        const stamps = still ? 5 : 2;
+        for (let j = 0; j < stamps; j++) {
+          rush.use({ iris: aperture, poses, thick: o.thickness, eye, lens: shared.lens, focus, jitter: [0, 0], slots: [1, samples + 1, 1 + Math.round((j / (stamps - 1)) * samples)] });
+          if (still) g.draw(mesh); else paintFaces();
+        }
+        g.blend('off');
+        gl.bindTexture(gl.TEXTURE_2D, flow.tex);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      }
       g.begin(null);
-      film.use({ sharp: sum, dust: veil, veil: dusty ? 1 : 0 });
+      film.use({ sharp: sum, dust: veil, veil: dusty ? 1 : 0, flow, round: [(FAR / half[0]) * 2.2 / Math.sqrt(samples), (FAR / half[1]) * 2.2 / Math.sqrt(samples)], gap: moving ? [still ? Math.min(0.4, 7 / samples) : 1.5 / samples, still ? 12 : 5] : [0, 0] });
       g.draw();
     },
     dispose() { gl.deleteTexture(poses.tex); g.dispose(); },

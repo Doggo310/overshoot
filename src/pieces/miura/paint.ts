@@ -1,7 +1,8 @@
 import { glslKit } from '../../core';
+import { miuraSmearGlsl } from './smear';
 
 /** Paper, light and shadow of the Miura sheet. One vertex list for panels, cut edges and the picture underneath. */
-export const miuraSlots = ['place', 'flat2', 'normal', 'along', 'across', 'gaps', 'folds', 'kind'] as const;
+export const miuraSlots = ['place', 'flat2', 'normal', 'along', 'across', 'gaps', 'folds', 'kind', 'next'] as const;
 
 const project = `
 uniform vec3 eye, camR, camU, camF; uniform vec2 lens, aside;
@@ -29,6 +30,34 @@ ${project}
 void main() {
   vPlace = place; vFlat = flat2; vNormal = normal; vAlong = along; vAcross = across; vGaps = gaps; vFolds = folds; vKind = kind;
   gl_Position = project(place);
+}`;
+
+const later = `
+uniform vec3 eye2, camR2, camU2, camF2;
+vec4 projectLater(vec3 p) { vec3 d = p - eye2; return vec4(dot(d, camR2) * lens.x, dot(d, camU2) * lens.y, 0.0, dot(d, camF2)); }`;
+
+/** How far every point of the paper and of the table travels until the next moment. */
+export const miuraMoveVert = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 place;
+layout(location = 8) in vec3 next;
+out vec4 a, b;
+${project}${later}
+void main() { a = project(place); b = projectLater(next); gl_Position = a; }`;
+export const miuraMoveFrag = `#version 300 es
+precision highp float;
+in vec4 a, b; out vec4 o;
+${miuraSmearGlsl}
+void main() { o = smearOf(a, b); }`;
+export const miuraMoveGroundFrag = `#version 300 es
+precision highp float;
+in vec2 at; out vec4 o;
+uniform float thick;
+${project}${later}${miuraSmearGlsl}
+void main() {
+  vec3 d = camF + camR * at.x / lens.x + camU * at.y / lens.y;
+  vec3 p = eye + d * ((-thick - eye.z) / d.z);
+  o = smearOf(vec4(at, 0.0, 1.0), projectLater(p));
 }`;
 
 /** The same vertices seen from the lamp: only depth is kept. */
@@ -198,12 +227,17 @@ void main() {
   vec3 p = eye + d * ((-thick - eye.z) / d.z);
   vec4 f = texture(foot, p.xy / spread * 0.5 + 0.5);
   float open = (1.0 - 0.62 * f.r) * (1.0 - 0.5 * f.g);
-  float shadow = lit(p, 0.002) * lane(p);
+  float open1 = lit(p, 0.002);
+  // Four neighbours looked in different directions: share what they found.
+  vec2 odd = mod(floor(gl_FragCoord.xy), 2.0) - 0.5;
+  open1 = clamp(open1 - dFdx(open1) * odd.x, 0.0, 1.0);
+  open1 = clamp(open1 - dFdy(open1) * odd.y, 0.0, 1.0);
+  float shadow = open1 * lane(p);
   // One lamp: brighter on its side, falling off across the floor.
   vec2 pool = p.xy - toLamp.xy * 0.4;
   float fall = 1.0 / (1.0 + dot(pool, pool) * 0.9);
   float mottle = 1.0 + (texture(tooth, p.xy * 1.7).b - 0.5) * 0.07;
-  o = vec4(ground * mottle * (0.2 * open * (0.4 + 0.6 * fall) + 1.0 * fall * shadow * (0.5 + 0.5 * open)), 1.0);
+  o = vec4(ground * mottle * (0.2 * open * (0.4 + 0.6 * fall) + 1.0 * fall * shadow * (0.5 + 0.5 * open)), 0.5); // the table has nothing sharp on it: its grain may be smoothed
 }`;
 
 /** Paper tooth, baked once: two directions of slope and the fibres themselves. */

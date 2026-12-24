@@ -21,7 +21,7 @@ const params = {
   y: num(0.46, '熱點上下', { min: 0.1, max: 0.9 }),
   heat: num(1, '火勢', { min: 0.5, max: 2, step: 0.05, unit: '×', hint: '燒穿整格的速度' }),
   bubble: num(0.6, '氣泡大小', { min: 0, max: 1, hint: '小 = 細密的泡沫，大 = 少數幾個大水泡' }),
-  slip: num(0.5, '卡片滑動', { min: 0, max: 1.5, step: 0.05, unit: '齒孔', hint: '卡住時膠卷滑開多少' }),
+  slip: num(-0.4, '卡片滑動', { min: -1.5, max: 1.5, step: 0.05, unit: '齒孔', hint: '卡住時膠卷滑開多少；正 = 往上，會切到畫面上緣的字' }),
   scratches: num(0.5, '刮痕', { min: 0, max: 1, hint: '只在機器出狀況時看得到' }),
   emulsion: color('#e8861c', '燒焦的顏色', { hint: '乳劑受熱後透出的顏色' }),
   lamp: color('#fff0d8', '燈光顏色'),
@@ -38,7 +38,7 @@ const GONE = 2.35;
 
 /** The moments everything else hangs on. */
 const moments = (o: Options) => {
-  const jam = o.wait, open = jam + 0.72, white = open + 1.3 / o.heat, run = white + 0.14, lock = run + 0.62;
+  const jam = o.wait, open = jam + 0.72, white = open + 1.3 / o.heat, run = white - 0.16, lock = run + 0.62;
   return { jam, open, white, run, lock, hold: lock + 2.05 };
 };
 
@@ -61,19 +61,19 @@ function score(o: Options): Score {
       burn: { label: '燒穿', count: 1, keys: [
         { t: jam, v: COLD, e: [0.2, 0.3, 0.6, 1] }, { t: open - 0.12, v: -0.09, e: 'linear' }, { t: open + 0.06, v: 0.0, e: [0.1, 0.7, 0.5, 1] },
         { t: open + 0.36 * k, v: 0.24, e: [0.5, 0, 0.5, 1] }, { t: open + 0.56 * k, v: 0.72, e: [0.2, 0.5, 0.6, 1] },
-        { t: open + 0.8 * k, v: 0.9, e: [0.5, 0, 0.7, 0.7] }, { t: white, v: GONE, e: 'hold' }, { t: hold, v: COLD },
+        { t: open + 0.8 * k, v: 0.9, e: [0.5, 0, 0.7, 0.8] }, { t: white - 0.1, v: 1.9, e: 'linear' }, { t: white + 0.1, v: GONE, e: 'hold' }, { t: hold, v: COLD },
       ] },
       focus: { label: '失焦', count: 1, keys: [
-        { t: jam + 0.2, v: 0, e: curves.swing }, { t: open - 0.05, v: 1, e: 'linear' }, { t: white, v: 1, e: 'linear' }, { t: run, v: 0.5, e: 'linear' },
+        { t: jam + 0.2, v: 0, e: curves.swing }, { t: open - 0.05, v: 1, e: 'linear' }, { t: run, v: 1, e: 'linear' }, { t: run + 0.2, v: 0.5, e: 'linear' },
         { t: lock + 0.05, v: 0.5, e: curves.swing }, { t: lock + 0.34, v: 0, e: 'linear' }, { t: home - 0.3, v: 0, e: 'linear' }, { t: home, v: 0.2, e: curves.swing }, { t: home + 0.24, v: 0 },
       ] },
       zoom: { label: '畫面大小', unit: '×', count: 1, keys: [
-        { t: jam, v: 1, e: curves.snap }, { t: jam + 0.1, v: 1.012, e: 'linear' }, { t: white, v: 1.07, e: curves.swing }, { t: run + 0.24, v: 0.77, e: 'linear' },
+        { t: jam, v: 1, e: curves.snap }, { t: jam + 0.1, v: 1.012, e: 'linear' }, { t: run - 0.22, v: 1.06, e: [0.5, 0, 0.4, 1] }, { t: run + 0.2, v: 0.77, e: 'linear' },
         { t: lock - 0.04, v: 0.8, e: [0.5, 0, 0.1, 1] }, { t: lock + 0.24, v: 1.008, e: curves.swing }, { t: lock + 0.5, v: 1, e: 'linear' }, { t: hold + 0.24, v: 1, e: [0.5, 0, 0.15, 1] }, { t: red - 0.04, v: 0.44, e: 'linear' },
         { t: red + 0.12, v: 0.45, e: [0.6, 0, 0.2, 1] }, { t: home + 0.12, v: 1.012, e: curves.swing }, { t: end - 0.02, v: 1 },
       ] },
       shake: { label: '機身抖動', count: 1, keys: [
-        { t: jam, v: 0, e: 'hold' }, { t: jam + 0.001, v: 1, e: 'linear' }, { t: jam + 0.3, v: 0.25, e: 'linear' }, { t: white, v: 0.3, e: 'linear' }, { t: run, v: 1, e: 'linear' },
+        { t: jam, v: 0, e: 'hold' }, { t: jam + 0.001, v: 1, e: 'linear' }, { t: jam + 0.3, v: 0.25, e: 'linear' }, { t: run - 0.05, v: 0.3, e: 'linear' }, { t: run + 0.05, v: 1, e: 'linear' },
         { t: lock, v: 1, e: curves.settle }, { t: lock + 0.5, v: 0, e: 'linear' }, { t: hold + 0.2, v: 0, e: 'linear' }, { t: pull, v: 0.5, e: 'linear' },
         { t: home, v: 0.5, e: curves.settle }, { t: home + 0.36, v: 0 },
       ] },
@@ -199,7 +199,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     s.x = nx; s.y = ny; s.down = q.down;
 
     if (pressed && s.mode !== 'fire') {
-      if (s.tau < m.white - 0.25) {
+      if (s.tau < m.run - 0.1) {
         s.tau = Math.max(s.tau, m.jam);
         s.mode = 'hold';
         const reach = at(host.score, 'burn', s.tau);
@@ -246,9 +246,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     } else if (s.mode === 'fire') {
       if (s.front > 0) s.rate = Math.min(3.6, s.rate + STEP * 3.2 * o.heat);
       const left = Math.max(STEP, (s.last - s.front) / s.rate);
-      s.tauRate = Math.min(4, Math.max(0, (m.white - s.tau) / left));
+      s.tauRate = Math.min(4, Math.max(0, (m.run - s.tau) / left));
       s.front += (s.front < 0 ? 2.2 : s.rate) * STEP; // catching up with what is hot already, then through the rest
-      if (s.front >= s.last) { s.tau = Math.max(s.tau, m.white); s.tauRate = 1; s.mode = 'free'; }
+      if (s.front >= s.last) { s.tau = Math.max(s.tau, m.run); s.tauRate = 1; s.mode = 'free'; }
     } else s.tauRate = 1;
 
     if (s.mode === 'pull' && s.down) {
@@ -366,7 +366,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           g.begin(frame);
           reach = 0;
           map = touched;
-          if (tau >= m.white) reach = GONE;
+          if (tau >= m.run) reach = GONE;
         }
         film.use({ ...shared, pic: one, level: map, big, small, reach, fine, amber, taps: still ? 14 : 6 });
         g.draw();

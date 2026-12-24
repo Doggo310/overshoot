@@ -1,14 +1,16 @@
 import {
-  GL, Sim, clamp, color, curves, define, linear, media, mediaKit, num, pick, quadVert, smooth, stream,
+  GL, Sim, clamp, color, curves, define, linear, media, mediaKit, num, pick, quadVert, smooth,
   type Host, type Mesh, type Renderer, type Score, type Tex, type Values,
 } from '../../core';
-import { whipBay, whipBox, whipLampSlots, whipLamps, whipPlan, whipSlots, type WhipPlan } from './hall';
+import { WHIP_FLOOR, WHIP_RIM, WHIP_ROOF, whipBakeSlots, whipHall, whipPlan, whipSlots, type WhipPlan } from './hall';
 import { whipHands, whipLook, whipPlane, whipPose, whipScript, whipView, type WhipFrame, type WhipHand, type WhipPose, type WhipRig } from './rig';
-import { WHIP_MOST, whipCombFrag, whipFilmFrag, whipHallFrag, whipHallVert, whipLampFrag, whipLampVert, whipRestFrag } from './shaders';
+import {
+  WHIP_MOST, whipBakeFrag, whipBakeVert, whipCombFrag, whipFilmFrag, whipHallFrag, whipHallVert, whipPrintFrag, whipRestFrag, whipStoneFrag,
+} from './shaders';
 
 /**
- * Whip: two pictures hang in one dark hall as large light boxes, and an operator throws the camera from one to
- * the other. The way back is the lens: it zooms out until both are in the room, then crashes into the first.
+ * Whip: two large prints hang in one concrete hall, and an operator throws the camera from one to the other. The way
+ * back is the lens: it zooms out until both are in the room, then crashes into the first.
  * Every frame is exposed for real: the hall is drawn once, and each pixel walks its own curved path through it.
  */
 const params = {
@@ -23,9 +25,9 @@ const params = {
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '拖影的長度，0 = 每格都清楚' }),
   rolling: num(12, '捲簾快門', { min: 0, max: 30, step: 1, unit: '毫秒', hint: '由上往下讀完一格的時間；越久，直線甩得越斜' }),
   focus: num(0.6, '追焦', { min: 0, max: 1.5, step: 0.05, hint: '停下時失焦多少，再來回找到焦點' }),
-  lights: num(1, '場燈', { min: 0, max: 2, step: 0.05, hint: '燈點拉出的光線有多亮' }),
-  lamp: color('#fff6ec', '燈光顏色'),
-  red: color('#f0240a', '燈管顏色', { hint: '立在兩張圖之間的三支燈管' }),
+  lights: num(1, '天光', { min: 0, max: 2, step: 0.05, hint: '展場有多亮；兩張圖不受影響' }),
+  lamp: color('#f4f8fb', '天光顏色'),
+  red: color('#f0240a', '鋼柱顏色', { hint: '立在兩張圖之間，甩過去的那道顏色' }),
 };
 
 function score(o: Values<typeof params>): Score {
@@ -37,12 +39,12 @@ function score(o: Values<typeof params>): Score {
   const lock = back + 0.42 + 0.26 * w;
   const hold = lock + 1.8;
   const mid = throwAt + (reach - throwAt) * 0.45;
-  const lean = 0.075 / o.gap;
+  const lean = 0.062 / o.gap;
   const wide = hold + 0.52, crash = hold + 1.0, tight = hold + 1.34, end = hold + 1.78;
   return {
     tracks: {
       pan: { label: '搖鏡', count: 1, keys: [
-        { t: go, v: 0, e: [0.2, 0.42, 0.35, 1] }, { t: throwAt, v: -lean, e: [0.6, 0, 0.25, 1] },
+        { t: go, v: 0, e: [0.3, 0.3, 0.5, 0.94] }, { t: throwAt, v: -lean, e: [0.6, 0, 0.25, 1] },
         { t: reach, v: 1 + o.over, e: [0.45, 0, 0.35, 1] }, { t: back, v: 1 - o.over * 0.24, e: [0.45, 0, 0.4, 1] }, { t: lock, v: 1, e: 'hold' },
         { t: hold + 0.12, v: 1, e: [0.5, 0, 0.3, 0.86] }, { t: wide, v: 0.57, e: 'linear' }, { t: crash, v: 0.47, e: [0.55, 0.08, 0.35, 1] }, { t: tight, v: 0 },
       ] },
@@ -82,14 +84,23 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const g = new GL(host.canvas());
   const { gl } = g;
   const hall = g.program(whipHallVert, whipHallFrag);
-  const lamps = g.program(whipLampVert, whipLampFrag);
+  const print = g.program(whipHallVert, whipPrintFrag);
+  const bake = g.program(whipBakeVert, whipBakeFrag);
   const film = g.program(quadVert, whipFilmFrag);
   const comb = g.program(quadVert, whipCombFrag);
   const rest = g.program(quadVert, whipRestFrag);
   const finest = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
 
-  const random = stream(7);
-  const dust = g.texture({ data: Uint8Array.from({ length: 256 * 256 }, () => random() * 256), width: 256, height: 256, channels: 1 }, { repeat: true });
+  /* The concrete is made once, the light in the hall once per layout. */
+  const stone = g.target(1024, 512);
+  g.begin(stone);
+  g.program(quadVert, whipStoneFrag).use();
+  g.draw();
+  gl.bindTexture(gl.TEXTURE_2D, stone.tex);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  for (const q of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, q, gl.REPEAT);
+  const light = g.target(4, 4, { float: true });
 
   /* The hall is drawn with multisampling and resolved into a texture that the exposure reads. */
   const view = g.target(4, 4, { float: true });
@@ -99,15 +110,16 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const stageDepth = gl.createRenderbuffer()!;
   const format = g.half ? gl.RGBA16F : gl.RGBA8;
   const most = (gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) as Int32Array | null)?.[0] ?? 0;
-  let stageW = 0, stageH = 0;
-  const sizeStage = (w: number, h: number) => {
-    if (w === stageW && h === stageH) return;
+  let stageW = 0, stageH = 0, stageN = 0;
+  const sizeStage = (w: number, h: number, n: number) => {
+    if (w === stageW && h === stageH && n === stageN) return;
     stageW = w;
     stageH = h;
+    stageN = n;
     gl.bindRenderbuffer(gl.RENDERBUFFER, stageColor);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, Math.min(4, most), format, w, h);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, format, w, h);
     gl.bindRenderbuffer(gl.RENDERBUFFER, stageDepth);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, Math.min(4, most), gl.DEPTH_COMPONENT24, w, h);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.DEPTH_COMPONENT24, w, h);
     gl.bindFramebuffer(gl.FRAMEBUFFER, stage);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, stageColor);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, stageDepth);
@@ -132,9 +144,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   };
 
   let plan: WhipPlan = whipPlan(1.6, 1, 8, 0.2);
-  let bay: Mesh | null = null;
-  let box: Mesh | null = null;
-  let dots: Mesh | null = null;
+  let built: Mesh[] = [];
   const frame: WhipFrame = { pitch: 1, halfX: 0.2, halfY: 0.13 };
   const rig: WhipRig = { nodal: WHIP_NODAL, tanX: 0.2, tanY: 0.13, open: 4, back: 1.5 };
 
@@ -152,10 +162,21 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     // Zoomed out, both pictures fit; a frame that would get absurdly wide shows most of them.
     rig.open = Math.min(1.25, Math.tan(Math.min(1.3, pitch / 2 + frame.halfX * 1.2))) / rig.tanX;
     rig.back = plan.radius * 0.12;
-    for (const m of [bay, box, dots]) m?.dispose();
-    bay = g.mesh(whipBay(plan), whipSlots);
-    box = g.mesh(whipBox(aspect, plan.radius), whipSlots);
-    dots = g.mesh(whipLamps(plan), whipLampSlots);
+    built.forEach((m) => m.dispose());
+    const made = whipHall(plan);
+    built = [made.bay, made.box, made.front, made.leaning].map((m) => g.mesh(m, whipSlots));
+    const all = g.mesh(made.bake, whipBakeSlots);
+    const b = made.blocks;
+    g.resize(light, made.map.width, made.map.height);
+    g.blend('off');
+    gl.disable(gl.DEPTH_TEST);
+    g.begin(light);
+    bake.use({
+      where: b.flatMap((q) => [q[0], q[1], Math.cos(q[2]), Math.sin(q[2])]), size: b.flatMap((q) => q.slice(4, 8)), more: b.flatMap((q) => [q[3], q[8]]),
+      room: [plan.wall, plan.slot, plan.lantern, Math.tan(pitch / 2)], door: [plan.door.x, plan.door.half, plan.door.top], steel: plan.steel,
+    });
+    g.draw(all);
+    all.dispose();
   }
 
   /* ---- the camera ---- */
@@ -258,7 +279,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       /* How far does the picture travel while one row is open, and which part of the hall is seen meanwhile? */
       const share = open / 2 / half, late = read / 2 / half;
       const pixel = [(2 * mid.tx) / W, (2 * mid.ty) / H];
-      let runX = 0, runY = 0;
+      let runX = 0, runY = 0, inside = 0;
       const box_ = [-mid.tx, -mid.ty, mid.tx, mid.ty];
       const blur = Math.abs(pose.focus) * o.focus * 0.034; // share of half the frame height
       const barrel = 0.07 * smooth(0, 1, pose.wide);
@@ -271,6 +292,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           walk(toView, X, Y, e, spot);
           box_[0] = Math.min(box_[0], spot[0]); box_[1] = Math.min(box_[1], spot[1]);
           box_[2] = Math.max(box_[2], spot[0]); box_[3] = Math.max(box_[3], spot[1]);
+          walk(toPlate, X, Y, e, spot);
+          inside = Math.max(inside, Math.abs(spot[0]), Math.abs(spot[1]));
         }
         walk(toView, X, Y, -share, first);
         walk(toView, X, Y, share, spot);
@@ -278,11 +301,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         runY = Math.max(runY, Math.abs(spot[1] - first[1]) / pixel[1]);
       }
 
-      /* As many samples as the streak is long, up to what this frame may cost. */
+      /* As many samples as the streak is long, up to what this frame may cost. Long streaks are smeared between samples as well. */
       const run = Math.hypot(runX, runY);
       const soft = blur * H * 0.5;
-      const cap = still ? 56 : Math.round(6 + 10 * quality);
-      const samples = Math.round(clamp(Math.max(run < 24 ? run * 1.2 : run / 3, Math.min(soft * soft * 0.8, cap * 0.7)) + (run + soft > 0.4 ? 3 : 1), 1, Math.min(cap, WHIP_MOST)));
+      const cap = still ? 48 : Math.round(3 + 5 * quality);
+      const samples = Math.round(clamp(Math.max(run < 14 ? run * 0.8 : run / (still ? 5 : 16) + 5, Math.min(soft * soft * 0.8, cap * 0.75)) + (run + soft > 0.4 ? 2 : 1), 1, Math.min(cap, WHIP_MOST)));
       // Between two samples the view itself is averaged: along a fast turn it is drawn with fewer, wider pixels.
       const along = runX > 12 && runY < runX * 0.4 ? clamp(runX / samples / 1.8, 1, still ? 2.5 : 5) : 1;
       // Four samples per pixel in half floats add up: on a large screen the hall is drawn a little coarser.
@@ -297,86 +320,90 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       window[2] = window[0] + (across + nl + nr) * wideX;
       window[3] = window[1] + (upwards + nb + nt) * wideY;
 
-      g.resize(view, vw, vh);
-      sizeStage(vw, vh);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, stage);
-      gl.viewport(0, 0, vw, vh);
-      gl.clearColor(0, 0, 0, 1);
-      gl.depthMask(true);
-      gl.enable(gl.DEPTH_TEST);
-      gl.depthFunc(gl.LEQUAL);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      const lamp = linear(o.lamp).slice(0, 3), red = linear(o.red).slice(0, 3);
-      const deep = Math.floor(Math.log2(Math.max(front.width, front.height)));
-      const look = { eye: mid.eye, axes: A, window };
-      const h2 = side / 2;
-      const [ex, ey, ez, et, ehw, ehh] = plan_.extra;
-      const part = 0.46, partY = Math.min(1, (part * plan_.aspect * ehh) / ehw);
-      const crop = partY < 1 ? [0.3, (1 - partY) / 2, part, partY] : [0.3, 0, ehw / ehh / plan_.aspect, 1];
-      const tubes = plan_.tubes.each.flatMap(([dx, y0, y1]) => [plan_.tubes.x + dx, plan_.tubes.z + dx * 0.5, y0, y1]);
-      const shared = {
-        ...look, dust, seat: plan_.seat, left: pics[0], right: pics[1], hang: [Math.sin(h2), Math.cos(h2), plan_.radius, plan_.aspect],
-        box: [ex, ey, ez], boxed: [Math.cos(et), Math.sin(et), ehw, ehh], crop, tube: tubes,
-        door: [plan_.door.x, plan_.door.half, plan_.door.top, plan_.wall], lamp, red, deep: [deep, o.lights > 0 ? Math.min(1.4, 0.35 + 0.65 * o.lights) : 0],
-      };
-      const heat = 1.6 * smooth(1.5, 6, swift);
-      const full = Math.max(Math.abs(Math.atan(window[0])), Math.abs(Math.atan(window[2]))) + 0.12;
-      /** Bays or pictures whose slice of the ring can be in view. */
-      const each = (shift: number, width: number, fn: (k: number, turn: number[]) => void) => {
-        const from = Math.ceil((pose.yaw - full - width) / side - shift), to = Math.floor((pose.yaw + full + width) / side - shift);
-        for (let k = from; k <= to; k++) {
-          const q = (k + shift) * side;
-          const flip = shift && k % 2 ? -1 : 1;
-          fn(k, [Math.cos(q), Math.sin(q), flip, 0]);
-        }
-      };
-      const nearAt = (turn: number[]) => [(mid.eye[0] * turn[0] - mid.eye[2] * turn[1]) * turn[2], mid.eye[1], mid.eye[0] * turn[1] + mid.eye[2] * turn[0]];
-      const lapse = Math.atan2(plan_.aspect + 0.1, plan_.radius) + 0.05;
-      each(0, lapse, (k, turn) => {
-        hall.use({ ...shared, turn, near: nearAt(turn), levels: [((k % 2) + 2) % 2, heat, along] });
-        g.draw(box!);
-      });
-      each(0.5, h2, (_, turn) => {
-        hall.use({ ...shared, turn, near: nearAt(turn), levels: [0, heat, along] });
-        g.draw(bay!);
-      });
-      gl.depthMask(false);
-      g.blend('add');
-      each(0.5, h2, (_, turn) => {
-        lamps.use({ ...look, turn, dot_: [wideX * 1.3, wideY * 1.1], lamp, red, power: o.lights });
-        g.draw(dots!);
-      });
-      gl.depthMask(true);
-      gl.disable(gl.DEPTH_TEST);
-      g.blend('off');
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, view.fbo);
-      gl.blitFramebuffer(0, 0, vw, vh, 0, 0, vw, vh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-
+      const sharp = (1 - smooth(0.5, 0.8, off)) * (1 - smooth(0.12, 0.25, Math.abs(pose.wide))) * (1 - smooth(8, 18, run));
+      const only = sharp === 1 && inside < 0.995; // nothing but the picture in the frame: no need for the room
       let seen = view;
-      if (run > samples * 0.8) {
-        g.resize(combed, vw, vh);
-        g.begin(combed);
-        comb.use({ view, window: [window[0], window[1], window[2] - window[0], window[3] - window[1]], tangent: [mid.tx, mid.ty], v1: toView[1], stride: share / samples });
-        g.draw();
-        seen = combed;
+      if (!only) {
+        g.resize(view, vw, vh);
+        sizeStage(vw, vh, run > 40 && !still ? 0 : Math.min(4, most)); // a long smear hides every step
+        gl.bindFramebuffer(gl.FRAMEBUFFER, stage);
+        gl.viewport(0, 0, vw, vh);
+        gl.clearColor(0, 0, 0, 1);
+        gl.depthMask(true);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LEQUAL);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        const day = 0.05 + 0.95 * o.lights;
+        const lamp = linear(o.lamp).slice(0, 3).map((v) => v * day), red = linear(o.red).slice(0, 3).map((v) => v * (1 + 0.8 * smooth(1.5, 6, swift))); // paint in the sun, thinned out by the smear
+        const look = { eye: mid.eye, axes: A, window, lamp, red, light, stone, hollow: 0, steel: plan_.steel, seat: plan_.seat, wall: plan_.wall, beam: [3.1, 2.95, 2.75].map((v, i) => v * lamp[i]) };
+        // The sun stands still while the operator turns, so every bay sees it from another side. It falls on the first column.
+        const [px, pz] = plan_.steel, lost = 0.78, long = (WHIP_ROOF - WHIP_FLOOR) / lost;
+        const world = (x: number, z: number, a: number) => [x * Math.cos(a) + z * Math.sin(a), z * Math.cos(a) - x * Math.sin(a)];
+        const [dx, dz] = world(Math.sin(0.72), Math.cos(0.72), side / 2), [cx, cz] = world(px + 0.55, pz + 0.35, side / 2), [ax, az] = world(1, 0, side / 2);
+        const sun = (turn: number[]) => {
+          const bay = (x: number, z: number) => [(x * turn[0] - z * turn[1]) * turn[2], x * turn[1] + z * turn[0]];
+          return { sun: [...bay(dx, dz), lost, Math.min(1.9, plan_.gap * 0.85)], gate: [...bay(cx - dx * long, cz - dz * long), ...bay(ax, az)] };
+        };
+        const [bay, box, front_, leaning] = built;
+        const full = Math.max(Math.abs(Math.atan(window[0])), Math.abs(Math.atan(window[2]))) + 0.12;
+        /** Bays or pictures whose slice of the ring can be in view. */
+        const each = (shift: number, width: number, fn: (k: number, turn: number[]) => void) => {
+          const from = Math.ceil((pose.yaw - full - width) / side - shift), to = Math.floor((pose.yaw + full + width) / side - shift);
+          for (let k = from; k <= to; k++) {
+            const q = (k + shift) * side;
+            fn(k, [Math.cos(q), Math.sin(q), shift && k % 2 ? -1 : 1, 0]);
+          }
+        };
+        const lapse = Math.atan2(plan_.aspect + 0.1, plan_.radius) + 0.05;
+        each(0, lapse, (_, turn) => { hall.use({ ...look, turn, ...sun(turn) }); g.draw(box); });
+        each(0.5, side / 2, (_, turn) => { hall.use({ ...look, turn, ...sun(turn) }); g.draw(bay); });
+        /* Prints last: they soften their own edges against what stands behind them. */
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        const [, , ew, eh] = plan_.extra, part = 0.5, tall = Math.min(1, (part * plan_.aspect * eh) / 2 / ew);
+        each(0.5, side / 2, (_, turn) => {
+          print.use({ ...look, turn, pic: pics[0], crop: [0.27, (1 - tall) / 2, turn[2] * (tall < 1 ? part : (2 * ew) / eh / plan_.aspect), tall], edge: [WHIP_RIM / ew / 2, WHIP_RIM / eh, 0.9, along] });
+          g.draw(leaning);
+        });
+        const lit = 0.8 * smooth(0.15, 0.8, pose.wide);
+        each(0, lapse, (k, turn) => {
+          print.use({ ...look, turn, pic: pics[((k % 2) + 2) % 2], crop: [0, 0, 1, 1], edge: [WHIP_RIM / plan_.aspect / 2, WHIP_RIM / 2, lit, along], hollow: sharp === 1 && k === nearest ? 1 : 0 });
+          g.draw(front_);
+        });
+        gl.disable(gl.DEPTH_TEST);
+        g.blend('off');
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, view.fbo);
+        gl.blitFramebuffer(0, 0, vw, vh, 0, 0, vw, vh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+
+        if (run > samples * 0.8) {
+          g.resize(combed, vw, vh);
+          g.begin(combed);
+          comb.use({ view, window: [window[0], window[1], window[2] - window[0], window[3] - window[1]], tangent: [mid.tx, mid.ty], v1: toView[1], stride: share / samples });
+          g.draw();
+          seen = combed;
+        }
       }
       const level = Math.max(0, Math.log2(Math.max(1, (soft * 2) / Math.sqrt(samples))));
       gl.bindTexture(gl.TEXTURE_2D, seen.tex);
       if (level > 0) gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, level > 0 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
 
+      gl.bindTexture(gl.TEXTURE_2D, front.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, level > 0 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+
       /* Expose. */
       g.begin(null);
-      const sharp = (1 - smooth(0.5, 0.8, off)) * (1 - smooth(0.12, 0.25, Math.abs(pose.wide))) * (1 - smooth(10, 24, run));
       film.use({
-        view: seen, plate: front, level, crisp: (1 - smooth(2, 7, run)) * (1 - smooth(0.4, 1.2, soft)), loose: seen === combed ? 0.2 : 1, v0: toView[0], v1: toView[1], v2: toView[2], p0: toPlate[0], p1: toPlate[1], p2: toPlate[2],
+        view: seen, plate: front, level, crisp: (1 - smooth(1.5, 4, run)) * (1 - smooth(0.4, 1.2, soft)), loose: [(seen === combed ? 0.2 : 1) * smooth(1.2, 2.5, run / samples), smooth(1.6, 4, (soft * 2) / Math.sqrt(samples) / 2 ** level)], v0: toView[0], v1: toView[1], v2: toView[2], p0: toPlate[0], p1: toPlate[1], p2: toPlate[2],
         window: [window[0], window[1], 1 / (window[2] - window[0]), 1 / (window[3] - window[1])], px: [1 / W, 1 / H],
         time: [share, late, samples, sharp],
         // A sample off its line would tear a long streak, and there nobody can tell one blur from the other.
         lens: [bend, ((blur * H) / W) * (1 - smooth(8, 30, run)), blur * (1 - smooth(24, 110, run)), 0.3 * smooth(1, 6, swift) + 0.12 * smooth(0, 1, pose.wide)],
       });
       g.draw();
+      gl.bindTexture(gl.TEXTURE_2D, front.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     },
     dispose() {
       gl.deleteFramebuffer(stage);

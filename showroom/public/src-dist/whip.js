@@ -25,11 +25,11 @@
  * 軌道　pan 搖鏡、tilt 俯仰、roll 側傾、focus 失焦、zoom 焦距、hand 手持
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
- * · 開頭是「前」、停格是「後」，都和原圖逐像素相同；中間才有燈光、鏡頭變形和暗角。
+ * · 開頭是「前」、停格是「後」，都和原圖逐像素相同；中間才有展場、鏡頭變形和暗角。
  * · 用在點擊換頁時把「開始前停留」設為 0，第一格就會往反方向蓄力。
- * · 兩張圖的距離、雲台重量和快門角度一起決定拖影：距離 3 以上加快門 300°，中段幾乎只剩光線。
+ * · 兩張圖的距離、雲台重量和快門角度一起決定拖影：距離 3 以上加快門 300°，中段幾乎只剩拖影。
  * · 拖曳就是掌鏡：慢慢拉可以看展場，甩出去會停在下一張，兩個方向都能一直甩下去。
- * · 燈管顏色只出現在兩張圖之間，換成品牌色時，甩過去的那道光就是它。
+ * · 展場是清水混凝土和天光，只有一根上漆的鋼柱；鋼柱顏色換成品牌色，甩過去的那道顏色就是它。
  *
  * 選項
  *   from         ''                    網址、<img>、<canvas>、<video>  前
@@ -43,9 +43,9 @@
  *   shutter      180                   0–360 °                   快門角度：拖影的長度，0 = 每格都清楚
  *   rolling      12                    0–30 毫秒                 捲簾快門：由上往下讀完一格的時間；越久，直線甩得越斜
  *   focus        0.6                   0–1.5                     追焦：停下時失焦多少，再來回找到焦點
- *   lights       1                     0–2                       場燈：燈點拉出的光線有多亮
- *   lamp         '#fff6ec'             顏色                      燈光顏色
- *   red          '#f0240a'             顏色                      燈管顏色：立在兩張圖之間的三支燈管
+ *   lights       1                     0–2                       天光：展場有多亮；兩張圖不受影響
+ *   lamp         '#f4f8fb'             顏色                      天光顏色
+ *   red          '#f0240a'             顏色                      鋼柱顏色：立在兩張圖之間，甩過去的那道顏色
  *
  * 每件作品都有的選項
  *   speed        1                     0.1–3 ×                   速度：播放速率，不影響曲線形狀
@@ -1489,152 +1489,244 @@ const longIndex = new WeakMap();
 /* ============================================================================ pieces/whip/hall */
 
 /**
- * The hall is a ring of identical bays seen from its middle. A picture hangs where two bays meet; every second bay
- * is mirrored, so the picture on its left is always the first one. All lengths are in half picture heights.
+ * The hall is a ring of identical bays seen from its middle: raw concrete, daylight falling down the walls from a slot
+ * in the roof. A picture hangs under every rib, where two bays meet; every second bay is mirrored, so the picture on
+ * its left is always the first one. All lengths are in half picture heights.
  */
 
 const WHIP_FLOOR = -1.24;
-const WHIP_ROOF = 2.5;
+const WHIP_ROOF = 3.1;
 /** Kinds of surface, as the shader knows them. */
-const WHIP_KIND = { floor: 1, roof: 2, wall: 3, steel: 4, extra: 5, room: 6, tube: 7, picture: 8 };
+const WHIP_KIND = { floor: 1, roof: 2, wall: 3, dark: 4, metal: 5, room: 6, paint: 7, sky: 8, blind: 9 };
+/** World units that one repeat of the concrete covers. */
+const WHIP_TILE = 4.8;
 
 function whipPlan(aspect, pitch, radius, halfX) {
   const gap = radius * Math.max(0.12, Math.sin(Math.max(0.05, pitch / 2 - halfX)));
-  const wall = radius * 1.32 + 0.6;
-  const s = Math.min(1, gap / 2);
+  const wall = radius * 1.3 + 0.6;
   return {
-    aspect, pitch, radius, gap, wall,
-    extra: [-gap * 0.5, -0.16, radius * 1.1, -0.42, Math.min(0.95, gap * 0.36), 0.78],
-    tubes: { x: gap * 0.16, z: radius * 0.8, each: [[0, WHIP_FLOOR + 0.02, 0.98], [0.17 * s + 0.05, WHIP_FLOOR + 0.02, 0.42], [0.34 * s + 0.1, WHIP_FLOOR + 0.02, -0.2]] },
-    seat: [-gap * 0.62, radius * 0.66, Math.min(0.62, gap * 0.3), 0.13],
-    door: { x: gap * 1.02, half: Math.min(0.42, gap * 0.2), top: 0.62 },
+    aspect, pitch, radius, gap, wall, slot: 1.15, lantern: Math.min(2.7, wall * 0.25),
+    extra: [-gap * 0.62, wall - 0.5, Math.min(0.95, gap * 0.3), Math.min(2.1, gap * 0.3 * 2.5)],
+    steel: [gap * 0.13, radius * 0.64, 0.62, Math.min(0.3, gap * 0.15)],
+    seat: [gap * 0.5, radius * 0.86, Math.min(0.62, gap * 0.26), 0.15],
+    door: { x: gap * 0.86, half: Math.min(0.46, gap * 0.2), top: 0.36 },
   };
 }
-class WhipMesh {
+const whipMix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+
+/** Every surface owns a rectangle of one small light map; this deals them out, row by row. */
+const WHIP_MAP_W = 256;
+class WhipAtlas {
+  x = 0;
+  y = 0;
+  row = 0;
   pos = [];
   normal = [];
-  data = []; // u, v, kind
-  quad(a, b, c, d, kind, uv = [0, 0, 1, 0, 1, 1, 0, 1]) {
-    const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], f = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
-    const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
-    const l = Math.hypot(n[0], n[1], n[2]) || 1;
-    [a, b, c, a, c, d].forEach((p, i) => {
-      const q = [0, 1, 2, 0, 2, 3][i];
-      this.pos.push(...p);
-      this.normal.push(n[0] / l, n[1] / l, n[2] / l);
-      this.data.push(uv[q * 2], uv[q * 2 + 1], kind);
-    });
+  spot = [];
+  take(w, h) {
+    if (this.x + w > WHIP_MAP_W) { this.x = 0; this.y += this.row; this.row = 0; }
+    const r = { x: this.x, y: this.y, w, h };
+    this.x += w;
+    this.row = Math.max(this.row, h);
+    return r;
   }
-  /** An upright box standing at (x, z), turned by `turn`; without its front when that shows something else. */
-  box(x, z, turn, hw, y0, y1, front, back, kind, open = false) {
+  /** Light the parallelogram a, a + (b - a), a + (d - a) into a rectangle whose outermost texel centres lie on its edges. */
+  light(r, a, b, d, n) {
+    const pu = 0.5 / (r.w - 1), pv = 0.5 / (r.h - 1);
+    for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+      const s = u ? 1 + pu : -pu, t = v ? 1 + pv : -pv;
+      this.pos.push(...[0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * s + (d[i] - a[i]) * t));
+      this.normal.push(...n);
+      this.spot.push(r.x + u * r.w, r.y + v * r.h);
+    }
+  }
+}
+
+class WhipMesh {
+  pos = [];
+  data = []; // u, v of the concrete, kind
+  lit = [];  // place in the light map, texels
+  atlas;
+  /** From the coordinates of this mesh to those of the bay. */
+  place;
+  constructor(atlas, place = (p) => p) {
+    this.atlas = atlas;
+    this.place = place;
+  }
+  /** `behind` is a point on the solid side. `fine` is texels of light per unit. */
+  quad(a, b, c, d, kind, uv, behind, fine = 4) {
+    const long = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+    const size = (l) => Math.min(96, Math.max(3, Math.round(l * fine) + 1));
+    const r = this.atlas.take(size(long(a, b)), size(long(a, d)));
+    this.atlas.light(r, this.place(a), this.place(b), this.place(d), this.facing(a, b, d, behind));
+    const L = r.x + 0.5, R = r.x + r.w - 0.5, B = r.y + 0.5, T = r.y + r.h - 0.5;
+    this.piece([a, b, c, d], kind, uv, [L, B, R, B, R, T, L, T]);
+    return r;
+  }
+  facing(a, b, d, behind) {
+    const [A, B, D, S] = [a, b, d, behind].map(this.place);
+    const e = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], f = [D[0] - A[0], D[1] - A[1], D[2] - A[2]];
+    const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+    const away = n[0] * (A[0] - S[0]) + n[1] * (A[1] - S[1]) + n[2] * (A[2] - S[2]);
+    const l = (Math.hypot(n[0], n[1], n[2]) || 1) * (away < 0 ? -1 : 1);
+    return [n[0] / l, n[1] / l, n[2] / l];
+  }
+  piece(at, kind, uv, lit) {
+    for (const q of [0, 1, 2, 0, 2, 3]) {
+      this.pos.push(...at[q]);
+      this.data.push(uv[q * 2], uv[q * 2 + 1], kind);
+      this.lit.push(lit[q * 2] / WHIP_MAP_W, lit[q * 2 + 1]);
+    }
+  }
+  /** An upright box at (x, z), turned by `turn`, from `front` nearer to `back` farther than that line. */
+  box(x, z, turn, hw, y0, y1, front, back, kind, faces = 'flrtb', fine = 4) {
     const c = Math.cos(turn), s = Math.sin(turn);
     const at = (u, y, d) => [x + u * c + d * s, y, z - u * s + d * c];
-    const f = -front, b = back;
-    if (!open) this.quad(at(-hw, y0, f), at(hw, y0, f), at(hw, y1, f), at(-hw, y1, f), kind);
-    this.quad(at(-hw, y0, b), at(-hw, y0, f), at(-hw, y1, f), at(-hw, y1, b), kind);
-    this.quad(at(hw, y0, f), at(hw, y0, b), at(hw, y1, b), at(hw, y1, f), kind);
-    this.quad(at(-hw, y1, f), at(hw, y1, f), at(hw, y1, b), at(-hw, y1, b), kind);
-    this.quad(at(-hw, y0, b), at(hw, y0, b), at(hw, y0, f), at(-hw, y0, f), kind);
+    const f = -front, b = back, mid = at(0, (y0 + y1) / 2, (b + f) / 2);
+    const T = WHIP_TILE, H = T / 2;
+    const side = (p, q) => [p / T, y0 / H, q / T, y0 / H, q / T, y1 / H, p / T, y1 / H];
+    const flat = [-hw / T, f / H, hw / T, f / H, hw / T, b / H, -hw / T, b / H];
+    if (faces.includes('f')) this.quad(at(-hw, y0, f), at(hw, y0, f), at(hw, y1, f), at(-hw, y1, f), kind, side(-hw, hw), mid, fine);
+    if (faces.includes('l')) this.quad(at(-hw, y0, b), at(-hw, y0, f), at(-hw, y1, f), at(-hw, y1, b), kind, side(b, f), mid, fine);
+    if (faces.includes('r')) this.quad(at(hw, y0, f), at(hw, y0, b), at(hw, y1, b), at(hw, y1, f), kind, side(f, b), mid, fine);
+    if (faces.includes('t')) this.quad(at(-hw, y1, f), at(hw, y1, f), at(hw, y1, b), at(-hw, y1, b), kind, flat, mid, fine);
+    if (faces.includes('b')) this.quad(at(-hw, y0, f), at(hw, y0, f), at(hw, y0, b), at(-hw, y0, b), kind, flat, mid, fine);
   }
-  attributes() {
-    return { pos: { size: 3, data: new Float32Array(this.pos) }, normal: { size: 3, data: new Float32Array(this.normal) }, data: { size: 3, data: new Float32Array(this.data) } };
+  attributes(rows) {
+    return {
+      pos: { size: 3, data: new Float32Array(this.pos) },
+      data: { size: 3, data: new Float32Array(this.data) },
+      lit: { size: 2, data: Float32Array.from(this.lit, (v, i) => (i % 2 ? v / rows : v)) },
+    };
   }
 }
-const whipSlots = ['pos', 'normal', 'data'];
+const whipSlots = ['pos', 'data', 'lit'];
+const whipBakeSlots = ['pos', 'normal', 'spot'];
 
-/** One picture: a light box on a low foot. The rim lies outside the printed area, so it is out of frame at rest. */
-function whipBox(aspect, radius) {
-  const m = new WhipMesh();
-  const w = aspect, rim = 0.022;
-  m.quad([-w, -1, radius], [w, -1, radius], [w, 1, radius], [-w, 1, radius], WHIP_KIND.picture);
-  for (const [x0, y0, x1, y1] of [[-w - rim, 1, w + rim, 1 + rim], [-w - rim, -1 - rim, w + rim, -1], [-w - rim, -1, -w, 1], [w, -1, w + rim, 1]]) {
-    m.quad([x0, y0, radius - 0.012], [x1, y0, radius - 0.012], [x1, y1, radius - 0.012], [x0, y1, radius - 0.012], WHIP_KIND.steel, [0, 2, 0, 2, 0, 2, 0, 2]);
-  }
-  m.box(0, radius, 0, w + rim, -1 - rim, 1 + rim, 0.012, 0.34, WHIP_KIND.steel, true);
-  m.box(0, radius, 0, w * 0.86, WHIP_FLOOR, -1 - rim, -0.06, 0.28, WHIP_KIND.steel);
-  return m.attributes();
-}
+/** A flat print with its edge. `data` runs -1..1 over the printed area and a little past the edge, so the shader can soften it. */
+const WHIP_RIM = 0.02;
+const WHIP_PAST = 0.06;
+const WHIP_BLOCKS = 13;
 
-function whipBay(p) {
-  const m = new WhipMesh();
-  const t = Math.tan(p.pitch / 2);
-  const W = p.wall;
-  /* Floor and ceiling: the slice of the ring that belongs to this bay. */
-  for (const [y, kind] of [[WHIP_FLOOR, WHIP_KIND.floor], [WHIP_ROOF, WHIP_KIND.roof]]) {
-    let a = 0.5;
-    for (const b of [1.5, 3, 5, 7, 9, 12, W + 3].filter((q, i, all) => q < W || i === all.length - 1)) {
-      const z = Math.min(b, W);
-      m.quad([-a * t, y, a], [a * t, y, a], [z * t, y, z], [-z * t, y, z], kind);
-      a = z;
+function whipHall(p) {
+  const { aspect, pitch, radius, wall: W, slot, lantern } = p;
+  const h = pitch / 2, t = Math.tan(h), e = W * t;
+  const atlas = new WhipAtlas();
+  const blocks = [];
+
+  /* ---- one bay ---- */
+  const m = new WhipMesh(atlas);
+  const F = WHIP_FLOOR, R = WHIP_ROOF, T = WHIP_TILE, H = T / 2;
+  // Floor and roof: the slice of the ring that belongs to this bay, over a rectangle of light.
+  for (const [y, z0, z1, kind, scale, fine] of [[F, 0.3, W, WHIP_KIND.floor, 1.7, 96], [R, lantern * 0.8, W - slot, WHIP_KIND.roof, 1, 72]]) {
+    const rect = atlas.take(fine, Math.round(fine * 0.72));
+    atlas.light(rect, [-e, y, 0], [e, y, 0], [-e, y, W], [0, y < 0 ? 1 : -1, 0]);
+    const n = 6;
+    for (let i = 0; i < n; i++) {
+      const a = z0 + ((z1 - z0) * i) / n, b = z0 + ((z1 - z0) * (i + 1)) / n;
+      const at = [[-a * t, a], [a * t, a], [b * t, b], [-b * t, b]];
+      m.piece(at.map(([x, z]) => [x, y, z]), kind, at.flatMap(([x, z]) => [x / T / scale, z / H / scale]),
+        at.flatMap(([x, z]) => [rect.x + 0.5 + (x / e * 0.5 + 0.5) * (rect.w - 1), rect.y + 0.5 + (z / W) * (rect.h - 1)]));
     }
   }
-  /* The wall, with a doorway into a lit room. */
-  const { x, half, top } = p.door;
-  const e = W * t;
-  const l = x - half, r = x + half;
-  m.quad([-e, WHIP_FLOOR, W], [l, WHIP_FLOOR, W], [l, WHIP_ROOF, W], [-e, WHIP_ROOF, W], WHIP_KIND.wall);
-  m.quad([r, WHIP_FLOOR, W], [e, WHIP_FLOOR, W], [e, WHIP_ROOF, W], [r, WHIP_ROOF, W], WHIP_KIND.wall);
-  m.quad([l, top, W], [r, top, W], [r, WHIP_ROOF, W], [l, WHIP_ROOF, W], WHIP_KIND.wall);
-  const deep = W + 2.4, far = half + 1.6;
-  m.quad([x - far, WHIP_FLOOR, deep], [x + far, WHIP_FLOOR, deep], [x + far, 1.6, deep], [x - far, 1.6, deep], WHIP_KIND.room);
-  m.quad([x - far, WHIP_FLOOR, W], [x + far, WHIP_FLOOR, W], [x + far, WHIP_FLOOR, deep], [x - far, WHIP_FLOOR, deep], WHIP_KIND.room);
+  // The wall, one light map around a doorway. It goes on behind the slot, up into the light well.
+  const { x, half, top } = p.door, l = x - half, r = x + half, up = R + 0.5;
+  {
+    const rect = atlas.take(96, 48);
+    atlas.light(rect, [-e, F, W], [e, F, W], [-e, up, W], [0, 0, -1]);
+    for (const [x0, y0, x1, y1] of [[-e, F, l, up], [r, F, e, up], [l, top, r, up]]) {
+      const at = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+      m.piece(at.map(([X, Y]) => [X, Y, W]), WHIP_KIND.wall, at.flatMap(([X, Y]) => [X / T, (Y - F) / H]),
+        at.flatMap(([X, Y]) => [rect.x + 0.5 + (X / e * 0.5 + 0.5) * (rect.w - 1), rect.y + 0.5 + ((Y - F) / (up - F)) * (rect.h - 1)]));
+    }
+  }
+  const none = [0, 0, 0, 0, 0, 0, 0, 0];
+  m.piece([[-e, up, W], [e, up, W], [e - slot * t, up, W - slot], [slot * t - e, up, W - slot]], WHIP_KIND.sky, [0, 1, 0, 1, 0, 0, 0, 0], none);
+  // The next room is lit by its own roof; the shader knows that light by height alone.
+  const deep = W + 2.6, far = half + 1.8;
+  const room = (a, b, c, d, shade) => m.piece([a, b, c, d], WHIP_KIND.room, [a, b, c, d].flatMap((q) => [shade, q[1]]), none);
+  room([x - far, F, deep], [x + far, F, deep], [x + far, 1.6, deep], [x - far, 1.6, deep], 1);
+  room([x - far, F, W], [x + far, F, W], [x + far, F, deep], [x - far, F, deep], 0.42);
   for (const s of [-1, 1]) {
-    m.quad([x + s * half, WHIP_FLOOR, W], [x + s * half, WHIP_FLOOR, W + 0.3], [x + s * half, top, W + 0.3], [x + s * half, top, W], WHIP_KIND.room);
-    m.quad([x + s * far, WHIP_FLOOR, W], [x + s * far, WHIP_FLOOR, deep], [x + s * far, 1.6, deep], [x + s * far, 1.6, W], WHIP_KIND.room);
+    room([x + s * half, F, W], [x + s * half, F, W + 0.3], [x + s * half, top, W + 0.3], [x + s * half, top, W], s < 0 ? 0.5 : 0.75);
+    room([x + s * far, F, W], [x + s * far, F, deep], [x + s * far, 1.6, deep], [x + s * far, 1.6, W], 0.8);
   }
-  m.quad([l, top, W], [r, top, W], [r, top, W + 0.3], [l, top, W + 0.3], WHIP_KIND.room);
-  /* The light box in between. */
-  const [ex, ey, ez, turn, hw, hh] = p.extra;
-  const c = Math.cos(turn), s = Math.sin(turn);
-  m.quad([ex - hw * c, ey - hh, ez + hw * s], [ex + hw * c, ey - hh, ez - hw * s], [ex + hw * c, ey + hh, ez - hw * s], [ex - hw * c, ey + hh, ez + hw * s], WHIP_KIND.extra);
-  m.box(ex, ez, turn, hw + 0.02, ey - hh - 0.02, ey + hh + 0.02, -0.004, 0.3, WHIP_KIND.steel);
-  m.box(ex, ez, turn, hw * 0.8, WHIP_FLOOR, ey - hh - 0.02, -0.08, 0.24, WHIP_KIND.steel);
-  /* A bench, for scale. */
+  room([l, top, W], [r, top, W], [r, top, W + 0.3], [l, top, W + 0.3], 0.2);
+  // Beams across the bay; half a rib on either side, on its pilaster.
+  for (const k of [0.4, 0.62, 0.84]) {
+    const z = (W - slot) * k;
+    m.box(0, z, 0, z * t, R - 0.42, R + 0.01, 0.13, 0.13, WHIP_KIND.roof, 'fb', 3);
+    blocks.push([0, z, 0, z * t, 0.13, 0.13, R - 0.42, R, 0]);
+  }
+  for (const s of [-1, 1]) {
+    const z = (W - 1) / 2 + 1, a = h * s;
+    m.box(Math.sin(a) * z / Math.cos(h), Math.cos(a) * z / Math.cos(h), a, 0.17, R - 0.6, up, (W - 1) / 2 / Math.cos(h), (W - 1) / 2 / Math.cos(h), WHIP_KIND.roof, 'flrb', 3);
+    blocks.push([Math.sin(a) * z / Math.cos(h), Math.cos(a) * z / Math.cos(h), a, 0.17, (W - 1) / 2 / Math.cos(h), (W - 1) / 2 / Math.cos(h), R - 0.6, R + 0.5, 0]);
+    const q = W / Math.cos(h) - 0.2;
+    m.box(Math.sin(a) * q, Math.cos(a) * q, a, 0.3, F, R, 0.2, 0.2, WHIP_KIND.wall, 'flr', 4);
+  }
+  // The column: an H section, painted. The one thing in the room that is.
+  const [cx, cz, turn, cw] = p.steel, cs = Math.cos(turn), sn = Math.sin(turn);
+  for (const s of [-1, 1]) {
+    const X = cx + sn * cw * 0.9 * s, Z = cz + cs * cw * 0.9 * s;
+    m.box(X, Z, turn, cw, F, R, 0.018, 0.018, WHIP_KIND.paint, 'flr', 5);
+    blocks.push([X, Z, turn, cw, 0.018, 0.018, F, R, 1]);
+  }
+  m.box(cx, cz, turn, 0.014, F, R, cw * 0.88, cw * 0.88, WHIP_KIND.paint, 'lr', 5);
+  blocks.push([cx, cz, turn, 0.014, cw * 0.88, cw * 0.88, F, R, 1]);
+  m.box(cx, cz, turn, cw * 1.35, F, F + 0.03, cw * 1.35, cw * 1.35, WHIP_KIND.paint, 'flrt', 5);
+  // A bench, for scale.
   const [bx, bz, bw, bd] = p.seat;
-  m.box(bx, bz, 0, bw, WHIP_FLOOR + 0.2, WHIP_FLOOR + 0.26, bd, bd, WHIP_KIND.steel);
-  for (const k of [-0.8, 0.8]) m.box(bx + bw * k, bz, 0, 0.02, WHIP_FLOOR, WHIP_FLOOR + 0.2, bd * 0.9, bd * 0.9, WHIP_KIND.steel);
-  /* Three red tubes, each on a black foot. */
-  for (const [dx, y0, y1] of p.tubes.each) {
-    const X = p.tubes.x + dx, Z = p.tubes.z + dx * 0.5, R = 0.016;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * 2 * Math.PI, b = ((i + 1) / 8) * 2 * Math.PI;
-      m.quad([X + R * Math.cos(a), y0 + 0.05, Z + R * Math.sin(a)], [X + R * Math.cos(b), y0 + 0.05, Z + R * Math.sin(b)], [X + R * Math.cos(b), y1, Z + R * Math.sin(b)], [X + R * Math.cos(a), y1, Z + R * Math.sin(a)], WHIP_KIND.tube);
-    }
-    m.box(X, Z, 0, 0.05, y0 - 0.02, y0 + 0.05, 0.05, 0.05, WHIP_KIND.steel);
-    m.box(X, Z, 0, 0.019, y1, y1 + 0.035, 0.019, 0.019, WHIP_KIND.steel);
-  }
-  return m.attributes();
-}
+  m.box(bx, bz, 0, bw, F + 0.2, F + 0.3, bd, bd, WHIP_KIND.dark, 'flrtb', 6);
+  for (const k of [-0.78, 0.78]) m.box(bx + bw * k, bz, 0, 0.03, F, F + 0.2, bd * 0.8, bd * 0.8, WHIP_KIND.dark, 'flr', 6);
+  blocks.push([bx, bz, 0, bw, bd, bd, F + 0.14, F + 0.3, 0]);
 
-/**
- * Lamps as sprites: place, corner, radius, brightness, and how much of the light colour or the red they take.
- * Each lamp is a small hot disc and a wide faint halo.
- */
-function whipLamps(p) {
-  const pos = [], corner = [], look = [];
-  const lamp = (x, y, z, r, bright, red, halo) => {
-    for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
-      pos.push(x, y, z);
-      corner.push(cx, cy);
-      look.push(r, bright, red, halo);
-    }
+  /* ---- prints ---- */
+  const prints = new WhipMesh(atlas);
+  /** Corners of the printed area; what is drawn reaches a little past them. */
+  const sheet = (mesh, a, b, d, hw, hh, behind) => {
+    const at = (u, v) => { const q = whipMix(a, b, u); return [q[0] + (d[0] - a[0]) * v, q[1] + (d[1] - a[1]) * v, q[2] + (d[2] - a[2]) * v]; };
+    const pu = WHIP_PAST / hw / 2, pv = WHIP_PAST / hh / 2;
+    const rect = atlas.take(24, 16);
+    atlas.light(rect, mesh.place(a), mesh.place(b), mesh.place(d), mesh.facing(a, b, d, behind));
+    const lit = (u, v) => [rect.x + 0.5 + Math.min(1, Math.max(0, u)) * (rect.w - 1), rect.y + 0.5 + Math.min(1, Math.max(0, v)) * (rect.h - 1)];
+    const [u0, u1, v0, v1] = [-pu, 1 + pu, -pv, 1 + pv];
+    mesh.piece([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)], 0, [u0, v0, u1, v0, u1, v1, u0, v1], [lit(u0, v0), lit(u1, v0), lit(u1, v1), lit(u0, v1)].flat());
   };
-  const e = p.wall * Math.tan(p.pitch / 2);
-  const step = 1.05;
-  const n = Math.floor((e - 0.2) / step);
-  for (let i = -n; i <= n; i++) {
-    lamp(i * step, 1.32, p.wall - 0.8, 0.03, 64, 0, 0);       // track spots
-    lamp(i * step, 1.32, p.wall - 0.8, 0.55, 0.055, 0, 1);
-    if (i % 2 === 0) lamp(i * step + 0.4, WHIP_FLOOR + 0.03, p.wall - 0.25, 0.02, 60, 0, 0); // markers on the floor
+  const [ex, ez, ew, eh] = p.extra, foot = F + 0.05, lean = 0.13 * eh;
+  sheet(prints, [ex - ew, foot, ez], [ex + ew, foot, ez], [ex - ew, foot + eh, ez + lean], ew, eh / 2, [ex, foot, ez + 5]);
+  // Its back and sides, and the two blocks it stands on.
+  for (const s of [-1, 1]) {
+    const X = ex + (ew + WHIP_RIM) * s;
+    m.quad([X, foot, ez], [X, foot, ez + 0.06], [X, foot + eh, ez + lean + 0.06], [X, foot + eh, ez + lean], WHIP_KIND.metal, none, [ex, 0, ez], 4);
+    m.box(ex + ew * 0.7 * s, ez + 0.05, 0, 0.07, F, foot - 0.01, 0.09, 0.09, WHIP_KIND.dark, 'flrt', 6);
   }
-  for (const [dx, y0, y1] of p.tubes.each) {
-    const X = p.tubes.x + dx, Z = p.tubes.z + dx * 0.5;
-    const k = Math.max(2, Math.round((y1 - y0) / 0.3));
-    for (let i = 0; i <= k; i++) lamp(X, y0 + ((y1 - y0) * i) / k, Z, 0.5, 0.12, 1, 1);
+  blocks.push([ex, ez + lean * 0.6, 0, ew, 0.05, 0.05, foot, foot + eh, 0]);
+
+  /* ---- the picture under a rib, drawn facing the middle and turned into place ---- */
+  const cos = Math.cos(h), sin = Math.sin(h);
+  const box = new WhipMesh(atlas, ([X, Y, Z]) => [X * cos + Z * sin, Y, -X * sin + Z * cos]);
+  const w = aspect, rim = WHIP_RIM;
+  for (const s of [-1, 1]) {
+    box.box(w * 0.72 * s, radius + 0.06, 0, 0.011, 1, R - 0.55, 0.011, 0.011, WHIP_KIND.dark, 'flr', 2);
+    blocks.push([sin * radius * s, cos * radius, h * s, w + rim, 0, 0.1, -1 - rim, 1 + rim, 0]);
   }
-  return { pos: { size: 3, data: new Float32Array(pos) }, corner: { size: 2, data: new Float32Array(corner) }, look: { size: 4, data: new Float32Array(look) } };
+  box.box(0, radius, 0, w + rim, -1 - rim, 1 + rim, -0.002, 0.1, WHIP_KIND.metal, 'lrtb', 3);
+  box.piece([[-w, -1, radius + 0.002], [w, -1, radius + 0.002], [w, 1, radius + 0.002], [-w, 1, radius + 0.002]], WHIP_KIND.blind, none, none);
+  const front = new WhipMesh(atlas, box.place);
+  sheet(front, [-w, -1, radius], [w, -1, radius], [-w, 1, radius], w, 1, [0, 0, radius + 5]);
+
+  const rows = atlas.y + atlas.row;
+  return {
+    bay: m.attributes(rows), box: box.attributes(rows), front: front.attributes(rows), leaning: prints.attributes(rows),
+    map: { width: WHIP_MAP_W, height: rows },
+    bake: {
+      pos: { size: 3, data: new Float32Array(atlas.pos) }, normal: { size: 3, data: new Float32Array(atlas.normal) },
+      spot: { size: 2, data: Float32Array.from(atlas.spot, (v, i) => (v / (i % 2 ? rows : WHIP_MAP_W)) * 2 - 1) },
+    },
+    blocks,
+  };
 }
-const whipLampSlots = ['pos', 'corner', 'look'];
 
 /* ========================================================================= pieces/whip/shaders */
 
@@ -1657,241 +1749,281 @@ vec4 project(vec3 v) {
 const whipHallVert = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 pos;
-layout(location = 1) in vec3 normal;
-layout(location = 2) in vec3 data;
-out vec3 at;
-out vec3 facing;
+layout(location = 1) in vec3 data;
+layout(location = 2) in vec2 lit;
 out vec3 what;
+out vec2 spot;
+out vec3 at;                  // in the bay
+out vec3 ray;                 // from the lens, across the hall
 ${whipCamera}
 void main() {
   at = pos;
-  facing = normal;
   what = data;
-  gl_Position = project(seen(pos));
+  spot = lit;
+  // The floor was poured in one go: its cuts take no notice of the bays.
+  if (abs(data.z - 1.0) < 0.5) { vec2 q = vec2(pos.x * turn.z, pos.z); q = vec2(q.x * turn.x + q.y * turn.y, q.y * turn.x - q.x * turn.y); what.xy = vec2(q.x * 0.921 - q.y * 0.389, q.x * 0.389 + q.y * 0.921) / vec2(8.2, 4.1) + 0.31; }
+  vec3 v = seen(pos);
+  ray = axes * v;
+  gl_Position = project(v);
 }`;
 
+/** Raw concrete under daylight. The soft light is in the map; the sun, whose edges are hard, is worked out here. */
 const whipHallFrag = `#version 300 es
 precision highp float;
-in vec3 at;
-in vec3 facing;
 in vec3 what;
-uniform sampler2D left;       // the picture on the left of the bay, and the one on its right
-uniform sampler2D right;
-uniform sampler2D dust;       // random grey, one per texel
+in vec2 spot;
+in vec3 at;
+in vec3 ray;
 uniform vec4 turn;
-uniform vec3 near;            // the lens, in the bay's own coordinates
-uniform vec4 hang;            // sin and cos of half the pitch, distance and half width of the pictures
-uniform vec3 box;             // the light box in between: place
-uniform vec4 boxed;           // cos, sin of its turn, half width, half height
-uniform vec4 crop;            // the part of the picture it shows: offset, size
-uniform vec4 tube[3];         // x, z, foot, head
-uniform vec4 seat;            // the bench: place, half size
-uniform vec4 door;            // x, half width, top, distance of the wall
-uniform vec3 lamp;            // light of the hall, linear
+uniform sampler2D stone;      // reflectance: wall, floor, roof
+uniform sampler2D light;      // daylight, and light that has touched the paint
+uniform vec3 lamp;            // colour and strength of the day
+uniform vec3 beam;            // the same of the sun
 uniform vec3 red;
-uniform vec3 levels;          // picture shown (0 left, 1 right), highlights, stretch of a pixel sideways
-uniform vec2 deep;            // levels of detail of the plates, spots on or off
+uniform vec4 sun;             // the way its light goes, across the bay (x, z); height lost per unit; half the opening it comes through
+uniform vec4 gate;            // that opening: middle, and the way one of its sides runs
+uniform vec4 steel;           // the column: x, z, turn, half width
+uniform vec4 seat;            // the bench: x, z, half width, half depth
+uniform float wall;           // its distance
 out vec4 o;
-
-float noise(vec2 p) {
-  vec2 i = floor(p), f = p - i;
-  return textureLod(dust, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0, 0.0).r;
-}
-/* A printed highlight on a light box is brighter than paper white. A resting frame cannot show it, a streak does. */
-vec3 hot(vec3 c) { float m = max(c.r, max(c.g, c.b)); return c * (1.0 + levels.y * smoothstep(0.55, 1.0, m)); }
-/* Sideways the view may be several times coarser than upwards: average across the width of a pixel. */
-vec3 print(sampler2D s, vec2 uv, vec2 dx, vec2 dy) {
-  if (levels.z < 1.05) return hot(textureGrad(s, uv, dx, dy).rgb);
-  vec3 c = vec3(0.0);
-  for (int i = 0; i < 4; i++) c += hot(textureGrad(s, uv + dx * ((float(i) + 0.5) / 4.0 - 0.5), dx * 0.25, dy).rgb);
-  return c * 0.25;
-}
-/* What a ray from the floor meets on an upright light box. xyz light, w how much of it. */
-vec4 meet(vec3 p, vec3 r, vec3 c, vec2 ax, vec2 size) {
-  vec2 n = vec2(ax.y, -ax.x);
-  float down = dot(r.xz, n);
-  float s = dot(c.xz - p.xz, n) / (abs(down) < 1e-4 ? 1e-4 : down);
-  vec3 h = p + r * s - c;
-  return vec4(dot(h.xz, ax) / size.x, h.y / size.y, s, 1.0);
-}
-vec3 mirrored(sampler2D pic, vec3 p, vec3 r, vec3 c, vec2 ax, vec2 size, vec4 part, float rough) {
-  vec4 h = meet(p, r, c, ax, size);
-  if (h.z <= 0.0) return vec3(0.0);
-  float soft = 0.02 + rough * h.z * 0.09;
-  float in_ = smoothstep(1.0 + soft, 1.0 - soft, abs(h.x)) * smoothstep(1.0 + soft * 2.2, 1.0 - soft * 2.2, abs(h.y));
-  if (in_ <= 0.0) return vec3(0.0);
-  vec2 uv = clamp(h.xy, -1.0, 1.0) * vec2(turn.z, -1.0) * 0.5 + 0.5;
-  float lod = max(0.0, deep.x - 5.4 + log2(0.25 + h.z * rough * 1.3));
-  vec3 sum = vec3(0.0);
-  for (int i = 0; i < 4; i++) {
-    vec2 q = uv + vec2(0.0, (float(i) - 1.5) * soft * 0.5);
-    sum += textureLod(pic, part.xy + clamp(q, 0.0, 1.0) * part.zw, lod).rgb;
-  }
-  return sum * 0.25 * in_;
-}
-/* Light arriving from a light box, as from a small bright patch in its middle. */
-vec3 spill(sampler2D pic, vec3 p, vec3 n, vec3 c, vec2 ax, vec2 size, vec4 part) {
-  vec3 d = c - p;
-  float q = dot(d, d) + 0.6;
-  vec3 l = d / sqrt(q);
-  float give = max(0.0, dot(l.xz, vec2(ax.y, -ax.x)));
-  return textureLod(pic, part.xy + part.zw * 0.5, deep.x - 1.0).rgb * (max(0.0, dot(l, n) + 0.12) * give * size.x * size.y * 1.3 / q);
-}
-/* The same for a glowing tube: the nearest point of it does most of the work. */
-float beam(vec3 p, vec3 n, vec4 k) {
-  vec3 c = vec3(k.x, clamp(p.y, k.z, k.w), k.y);
-  c.y = mix(c.y, 0.5 * (k.z + k.w), 0.5);
-  vec3 d = c - p;
-  float q = dot(d, d) + 0.02;
-  return max(0.0, dot(d / sqrt(q), n) + 0.05) * (k.w - k.z) / (sqrt(q) * (0.35 + q));
-}
-
+const float FLOOR = ${WHIP_FLOOR.toFixed(2)}, ROOF = ${WHIP_ROOF.toFixed(2)};
+float inside(float d, float w) { return clamp(0.5 - d / w, 0.0, 1.0); }
 void main() {
-  int kind = int(what.z + 0.5);
-  // Direct3D wants every slope taken before the paths part.
   vec2 dx = dFdx(what.xy), dy = dFdy(what.xy);
-  vec3 slope = fwidth(at);
-  vec3 n = normalize(facing);
-  vec3 to = at - near;
-  float far = length(to);
-  vec3 v = to / far;
-  vec3 c = vec3(0.0);
-  vec4 whole = vec4(0.0, 0.0, 1.0, 1.0);
-  vec3 cl = vec3(-hang.x * hang.z, 0.0, hang.y * hang.z), cr = vec3(-cl.x, 0.0, cl.z);
-  vec2 al = vec2(hang.y, hang.x), ar = vec2(hang.y, -hang.x), am = vec2(boxed.x, -boxed.y);
-  if (kind == 8) {
-    vec2 uv = vec2(what.x, 1.0 - what.y);
-    c = levels.x < 0.5 ? print(left, uv, dx, dy) : print(right, uv, dx, dy);
-    o = vec4(c, 1.0);
-    return;
-  }
-  if (kind == 7) { 
-    // Hot in the middle of the glass, pure at its edge.
-    float m = pow(abs(dot(normalize(facing.xz), normalize(near.xz - at.xz))), 6.0);
-    o = vec4(red * 26.0 + vec3(0.9, 0.5, 0.35) * m * 0.9, 1.0);
-    return;
-  }
-  if (kind == 5) {
-    vec2 uv = vec2(turn.z > 0.0 ? what.x : 1.0 - what.x, 1.0 - what.y);
-    o = vec4(print(left, crop.xy + uv * crop.zw, dx * crop.zw, dy * crop.zw) * 0.8, 1.0);
-    return;
-  }
-  if (kind == 6) {
-    // The next room: a lamp hangs somewhere above the door, out of sight.
-    vec3 d = vec3(door.x + door.y * 1.6, 0.95, door.w + 1.3) - at;
-    float g = (0.25 + 0.75 * abs(dot(n, normalize(d)))) / (0.12 + dot(d, d) * 0.5);
-    // Corners collect no light.
-    g *= mix(0.35, 1.0, smoothstep(0.0, 0.5, at.y - (${WHIP_FLOOR.toFixed(2)}))) * mix(0.55, 1.0, smoothstep(0.0, 0.5, door.w + 2.4 - at.z + abs(n.z)));
-    o = vec4(lamp * g * 0.8, 1.0);
-    return;
-  }
-  if (dot(n, v) > 0.0) n = -n;
-  float reds = 0.0;
-  for (int i = 0; i < 3; i++) reds += beam(at, n, tube[i]);
-  reds *= hang.z * hang.z / 62.0; // a smaller ring stands closer to its tubes
-  if (kind == 1) {
-    vec2 q = at.xz;
-    float cloud = noise(q * 1.7) * 0.6 + noise(q * 5.3 + 7.0) * 0.4;
-    float grit = noise(q * 46.0) * 0.5 + noise(q * 23.0) * 0.5;
-    vec2 cell = abs(fract(q / vec2(1.6, 1.6) + vec2(0.5, 0.0)) - 0.5) * 1.6;
-    vec2 wide = slope.xz + 0.004;
-    float cut = max(smoothstep(wide.x + 0.006, 0.0, cell.x) * 0.012 / (wide.x + 0.008), smoothstep(wide.y + 0.006, 0.0, cell.y) * 0.012 / (wide.y + 0.008));
-    float albedo = 0.16 * (0.72 + 0.4 * cloud) * (0.93 + 0.14 * grit);
-    vec3 lit = spill(left, at, n, cl, al, vec2(hang.w, 1.0), whole) + spill(right, at, n, cr, ar, vec2(hang.w, 1.0), whole) + spill(left, at, n, box, am, boxed.zw, crop) * 0.8;
-    lit += red * reds * 0.62;
-    // Light falls out of the doorway.
-    float z = door.w - q.y;
-    lit += lamp * 1.1 * smoothstep(0.35 + z * 0.35, -0.1, abs(q.x - door.x - z * 0.12) - door.y) / (1.0 + z * z * 0.7);
-    // Pools under the spots, close to the wall.
-    lit += lamp * deep.y * 0.10 * exp(-z * z * 0.35);
-    vec2 under = abs(q - seat.xy) - seat.zw;
-    lit *= 1.0 - 0.85 * smoothstep(0.28, -0.05, length(max(under, 0.0)));
-    c = lit * albedo;
-    // Polished, but walked on: sharp near its foot, softer the higher the thing it mirrors.
-    float rough = 0.5 + 0.55 * cloud;
-    vec3 r = reflect(v, n);
-    r.xz += (vec2(noise(q * 9.0), noise(q * 9.0 + 31.0)) - 0.5) * 0.02;
-    vec3 m = mirrored(left, at, r, cl, al, vec2(hang.w, 1.0), whole, rough) + mirrored(right, at, r, cr, ar, vec2(hang.w, 1.0), whole, rough);
-    m += mirrored(left, at, r, box, am, boxed.zw, crop, rough) * 0.8;
-    for (int i = 0; i < 3; i++) {
-      vec2 d = tube[i].xy - at.xz;
-      float s = dot(d, normalize(r.xz));
-      float side = dot(d, vec2(-r.z, r.x)) / length(r.xz);
-      float h = at.y + r.y / length(r.xz) * s;
-      float w = 0.016 + 0.05 * rough * s;
-      m += red * (s > 0.0 ? 1.0 : 0.0) * 0.16 / w * exp(-side * side / (w * w)) * smoothstep(tube[i].w + w * 3.0, tube[i].w - w * 3.0, h);
+  vec3 across = dFdx(ray), up = dFdy(ray);
+  if (what.z > 8.5) { o = vec4(0.0, 0.0, 0.0, 1.0); return; } // behind a print: only there to hide the wall
+  vec3 s = textureLod(stone, what.xy, max(0.0, log2(max(length(dx * vec2(1024.0, 512.0)), length(dy * vec2(1024.0, 512.0)))) - 0.6)).rgb;
+  vec2 e = textureLod(light, spot, 0.0).rg;
+  int kind = int(what.z + 0.5);
+  vec3 n = normalize(cross(across, up));
+  if (dot(n, ray) > 0.0) n = -n;
+  float size = max(length(abs(across) + abs(up)), 1e-4), glance = clamp(1.0 + ray.y / length(ray), 0.0, 1.0);
+
+  /* Follow the light back to the opening in the roof: a square of three by three panes. */
+  float fall = ROOF - at.y, away = fall / sun.z;
+  vec2 q = at.xz - sun.xy * away - gate.xy;
+  q = vec2(dot(q, gate.zw), dot(q, vec2(gate.w, -gate.z)));
+  float w = 0.012 + 0.012 * length(vec2(fall, away)) + size;
+  vec2 pane = abs(fract(q / sun.w * 1.5 + 0.5) - 0.5) * sun.w / 1.5;
+  vec2 bar = sun.w / 3.0 - pane;
+  float hit = inside(max(abs(q.x), abs(q.y)) - sun.w, w) * inside(0.055 - bar.x, w) * inside(0.055 - bar.y, w);
+  if (hit > 0.0) {
+    vec2 local = vec2(sun.x * turn.z, sun.y);
+    vec3 to = -normalize(vec3(local.x * turn.x + local.y * turn.y, -sun.z, local.y * turn.x - local.x * turn.y));
+    hit *= max(0.0, dot(n, to));
+    vec2 d = at.xz - steel.xy, u = vec2(cos(steel.z), -sin(steel.z)), v = vec2(-u.y, u.x);
+    vec2 dl = vec2(dot(sun.xy, u), dot(sun.xy, v)), pl = vec2(dot(d, u), dot(d, v));
+    float along = dot(d, sun.xy);
+    // Both flanges stand in the way; on the column itself only the nearer one does.
+    for (int i = 0; i < 2; i++) {
+      float side = float(i) * 1.8 - 0.9, k = (pl.y - side * steel.w) / dl.y;
+      if (k > 0.03) hit *= 1.0 - inside(abs(pl.x - dl.x * k) - steel.w, 0.012 + 0.012 * k + size);
     }
-    // The bench hides what lies behind its mirror image.
-    float hit = ((${WHIP_FLOOR.toFixed(2)}) + 0.26 - at.y) / max(r.y, 1e-3);
-    vec2 above = abs(q + r.xz * hit * 0.8 - seat.xy) - seat.zw;
-    m *= 1.0 - 0.9 * smoothstep(0.05, -0.03, max(above.x, above.y));
-    float fresnel = 0.05 + 0.75 * pow(1.0 - max(0.0, -dot(v, n)), 3.0);
-    c += m * fresnel * (1.0 - 0.75 * min(1.0, cut)) * (0.86 + 0.24 * cloud);
-    c *= 1.0 - 0.6 * min(1.0, cut);
-  } else if (kind == 2) {
-    float rib = abs(fract(at.z / 1.1) - 0.5) * 2.0;
-    float w = slope.z * 2.0;
-    vec3 lit = spill(left, at, n, cl, al, vec2(hang.w, 1.0), whole) + spill(right, at, n, cr, ar, vec2(hang.w, 1.0), whole) + red * reds * 0.18;
-    c = lit * 0.15 * mix(0.35, 1.0, smoothstep(0.62 - w, 0.62 + w, rib)) + lamp * 0.0015;
-  } else if (kind == 3) {
-    // Cast concrete, washed from the track above.
-    vec2 q = at.xy;
-    float cloud = noise(q * vec2(1.3, 0.9)) * 0.5 + noise(q * vec2(6.0, 3.0)) * 0.3 + noise(q * 31.0) * 0.2;
-    vec2 cell = abs(fract((q + vec2(1.05, 1.24)) / vec2(2.1, 1.24)) - 0.5);
-    vec2 wide = slope.xy / vec2(2.1, 1.24);
-    float seam = max(smoothstep(0.5 - wide.x - 0.004, 0.5, cell.x) * 0.006 / (wide.x + 0.005), smoothstep(0.5 - wide.y - 0.006, 0.5, cell.y) * 0.008 / (wide.y + 0.007));
-    float x = (fract(q.x / 1.05 + 0.5) - 0.5) * 1.05, d = 1.32 - q.y;
-    float open = 0.16 + max(d, 0.0) * 0.52;
-    float cone = d > -0.1 ? exp(-x * x / (open * open)) * 0.6 / (0.24 + d * d * 1.1) * smoothstep(-0.1, 0.35, d) : 0.0;
-    float next = d > 0.0 ? exp(-(1.05 - abs(x)) * (1.05 - abs(x)) / (open * open)) * 0.6 / (0.24 + d * d * 1.1) * smoothstep(-0.1, 0.35, d) : 0.0;
-    vec3 lit = lamp * ((cone + next) * deep.y + 0.02) + red * reds * 0.8;
-    c = lit * 0.17 * (0.7 + 0.5 * cloud) * (1.0 - 0.7 * min(1.0, seam));
-    c *= mix(0.45, 1.0, smoothstep(${WHIP_FLOOR.toFixed(2)}, ${(WHIP_FLOOR + 0.35).toFixed(2)}, q.y));
-  } else {
-    // Black steel: a soft sheen from the floor and whatever is lit nearby.
-    float edge = pow(1.0 - abs(dot(v, n)), 3.0);
-    vec3 r = reflect(v, n);
-    vec3 lit = (spill(left, at, n, cl, al, vec2(hang.w, 1.0), whole) + spill(right, at, n, cr, ar, vec2(hang.w, 1.0), whole)) * 0.6 + red * reds * 0.2;
-    c = lit * (0.05 + 0.3 * edge) + lamp * (0.004 + 0.10 * edge * smoothstep(-0.3, 0.8, r.y));
-    if (what.y > 1.5) c += lamp * 0.016 + (levels.x < 0.5 ? textureLod(left, vec2(0.5), deep.x).rgb : textureLod(right, vec2(0.5), deep.x).rgb) * 0.03;
+    float over = (FLOOR + 0.25 - at.y) / sun.z;
+    if (over > 0.0) { vec2 b = abs(at.xz - sun.xy * over - seat.xy) - seat.zw - 0.03; hit *= 1.0 - inside(max(b.x, b.y), 0.03 + size); }
   }
+  vec3 day = lamp * e.x + red * e.y + beam * hit;
+  vec3 c;
+  if (kind == 1) {
+    // Floated, sealed, walked on: seen edge on it gives back a soft copy of the bright wall.
+    float g = glance * glance, up_ = (wall - at.z) * max(-ray.y, 0.02) / max(length(ray.xz), 0.1);
+    float seen = 0.10 + 0.8 * exp(min((FLOOR + up_ - ROOF) * 0.7, 0.0));
+    c = day * s.g + lamp * seen * (0.02 + 0.40 * g * g * g) * smoothstep(0.10, 0.34, s.g);
+  }
+  else if (kind == 2) c = day * s.b;
+  else if (kind == 3) c = day * s.r;
+  else if (kind == 4) c = day * 0.035;
+  else if (kind == 5) c = day * 0.42;
+  else if (kind == 7) c = red * (lamp * e.x * 1.25 + beam * hit * 0.34) * (0.62 + 1.6 * textureLod(stone, what.xy * vec2(1.7, 0.6), 4.5).g) + day * 0.018;
+  else if (kind == 8) c = lamp * (0.9 + 0.3 * what.y);
+  else c = lamp * what.x * (0.42 + 0.34 * smoothstep(FLOOR, 1.2, what.y));
   o = vec4(c, 1.0);
 }`;
 
-const whipLampVert = `#version 300 es
+/** A print: the picture, its aluminium edge, and coverage of its own, because long edges a hair off level step. */
+const whipPrintFrag = `#version 300 es
 precision highp float;
-layout(location = 0) in vec3 pos;
-layout(location = 1) in vec2 corner;
-layout(location = 2) in vec4 look;
-uniform vec2 dot_;            // the smallest a lamp may get, as a tangent
-out vec2 q;
-out vec3 glow;
-${whipCamera}
-void main() {
-  vec3 v = seen(pos);
-  q = corner;
-  vec2 r = vec2(look.x) / max(v.z, 0.05);
-  vec2 big = max(r, dot_);
-  // A lamp smaller than a pixel keeps its light.
-  glow = vec3(look.y * (r.x * r.y) / (big.x * big.y), look.z, look.w);
-  vec4 c = project(v);
-  c.xy += corner * big * 2.0 / (window.zw - window.xy) * v.z;
-  gl_Position = v.z < 0.1 ? vec4(2.0, 2.0, 2.0, 1.0) : c;
-}`;
-const whipLampFrag = `#version 300 es
-precision highp float;
-in vec2 q;
-in vec3 glow;
+in vec3 what;
+in vec2 spot;
+uniform sampler2D pic;
+uniform sampler2D light;
+uniform vec4 crop;            // part of the picture: offset, size; a negative width reads it mirrored
+uniform float hollow;
+uniform vec4 edge;            // width of the rim in print widths and heights; how much of the room's light it takes; stretch of a pixel sideways
 uniform vec3 lamp;
-uniform vec3 red;
-uniform float power;
 out vec4 o;
 void main() {
-  float d = dot(q, q);
-  float a = max(0.0, 1.0 - d);
-  float f = glow.z > 0.5 ? a * a / (1.0 + d * 14.0) : a * (2.0 - a);
-  vec3 c = glow.y > 0.5 ? red : lamp * power;
-  o = vec4(c * f * glow.x, 0.0);
+  vec2 uv = what.xy;
+  vec2 dx = dFdx(uv), dy = dFdy(uv), w = max(fwidth(uv), 1e-6);
+  vec2 past = abs(uv - 0.5) - 0.5;
+  vec2 in_ = clamp(0.5 - past / w, 0.0, 1.0), on = clamp(0.5 - (past - edge.xy) / w, 0.0, 1.0);
+  vec2 at = crop.xy + vec2(crop.z < 0.0 ? 1.0 - uv.x : uv.x, 1.0 - uv.y) * abs(crop.zw);
+  dx *= abs(crop.zw); dy *= abs(crop.zw);
+  if (hollow > 0.5 && max(past.x, past.y) < -0.02) { o = vec4(0.0, 0.0, 0.0, 1.0); return; } // the exposure reads this part from the plate
+  vec3 c;
+  // Sideways the view may be several times coarser than upwards: average across the width of a pixel.
+  vec2 full = vec2(textureSize(pic, 0));
+  float lod = log2(max(length(dy * full), 0.5 * length(dx * full)));
+  if (edge.w < 1.6) c = textureLod(pic, at, lod).rgb;
+  else c = (textureLod(pic, at - dx * 0.25, lod).rgb + textureLod(pic, at + dx * 0.25, lod).rgb) * 0.5;
+  float e = textureLod(light, spot, 0.0).r;
+  c *= mix(vec3(1.0), lamp * min(1.0, 0.45 + e * 0.8), edge.z);
+  o = vec4(mix(lamp * e * 0.42, c, in_.x * in_.y), on.x * on.y);
+}`;
+
+/** The concrete, once: r = walls cast in panels, g = floated floor, b = board-marked roof. One tile, twice as wide as high. */
+const whipStoneFrag = `#version 300 es
+precision highp float;
+in vec2 uv;
+out vec4 o;
+float h(vec2 p) { vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float n(vec2 p, vec2 k) { // value noise that repeats after k cells
+  p *= k;
+  vec2 i = floor(p), f = p - i;
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 a = mod(i, k), b = mod(i + 1.0, k);
+  vec2 s = k.yx * 7.13;
+  return mix(mix(h(a + s), h(vec2(b.x, a.y) + s), f.x), mix(h(vec2(a.x, b.y) + s), h(b + s), f.x), f.y);
+}
+float cloud(vec2 p, vec2 k) { return n(p, k) * 0.5 + n(p, k * 2.0) * 0.26 + n(p, k * 4.0) * 0.14 + n(p, k * 8.0) * 0.1; }
+void main() {
+  // Walls: panels of 2.4 by 1.2, four tie holes each, every panel from another pour.
+  vec2 q = uv * vec2(2.0, 2.0), id = floor(q), f = fract(q);
+  vec2 d = min(f, 1.0 - f) * vec2(2.4, 1.2);
+  float tone = (h(id + 3.0) - 0.5) * 0.10;
+  float blot = cloud(uv, vec2(6.0, 3.0)), run = n(uv, vec2(90.0, 3.0)), fine = n(uv, vec2(512.0, 256.0));
+  float wall = 0.47 + tone + (blot - 0.5) * 0.30 + (run - 0.5) * 0.05 * smoothstep(0.2, 0.9, blot) + (fine - 0.5) * 0.05;
+  wall *= 1.0 - 0.10 * smoothstep(0.62, 0.72, n(uv + 0.3, vec2(9.0, 7.0))) * n(uv, vec2(40.0, 20.0));
+  float joint = min(d.x, d.y);
+  wall *= 1.0 - 0.62 * smoothstep(0.012, 0.004, joint);
+  wall *= 1.0 + 0.12 * smoothstep(0.05, 0.015, joint) * n(uv, vec2(30.0, 16.0));
+  vec2 tie = abs(f - 0.5) * vec2(2.4, 1.2) - vec2(0.78, 0.33);
+  float t = length(tie);
+  wall *= 1.0 - 0.72 * smoothstep(0.032, 0.022, t) * (0.65 + 0.35 * smoothstep(0.02, -0.02, (f.y - 0.5) * 1.2 - sign(f.y - 0.5) * 0.33));
+  float bubble = n(uv + 0.17, vec2(300.0, 150.0));
+  wall *= 1.0 - 0.35 * smoothstep(0.90, 0.97, bubble) * smoothstep(0.45, 0.65, n(uv, vec2(12.0, 6.0)));
+  // Floor: clouds left by the trowel, wear, a saw cut every half tile.
+  float sweep = cloud(uv + 0.02 * n(uv, vec2(8.0, 4.0)), vec2(5.0, 3.0)), wear = cloud(uv + 0.5, vec2(20.0, 10.0));
+  float floor_ = 0.235 + (sweep - 0.5) * 0.17 + (wear - 0.5) * 0.10 + (fine - 0.5) * 0.03;
+  float cut = min(abs(fract(uv.x * 2.0) - 0.5) * 4.08, abs(uv.y - 0.5) * 4.08);
+  floor_ *= 1.0 - 0.75 * smoothstep(0.014, 0.006, cut);
+  // Roof: boards.
+  float row = uv.y * 16.0, board = floor(row), seam = min(fract(row), 1.0 - fract(row));
+  float roof = 0.40 + (h(vec2(board, 5.0)) - 0.5) * 0.12 + (n(uv, vec2(24.0, 256.0)) - 0.5) * 0.10 + (blot - 0.5) * 0.14;
+  roof *= 1.0 - 0.4 * smoothstep(0.08, 0.02, seam);
+  o = vec4(wall, floor_, roof, 1.0);
+}`;
+
+const whipBakeVert = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 pos;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec2 spot;
+out vec3 at;
+out vec3 facing;
+void main() { at = pos; facing = normal; gl_Position = vec4(spot, 0.0, 1.0); }`;
+
+/**
+ * The light of the hall, gathered once per layout: straight from the slot along the wall and from the lantern over the
+ * middle, with real shadows, then once more from whatever those two light up. r = daylight, g = light off the paint.
+ */
+const whipBakeFrag = `#version 300 es
+precision highp float;
+in vec3 at;
+in vec3 facing;
+uniform vec4 where[${WHIP_BLOCKS}];   // blocks: x, z, cos and sin of the turn
+uniform vec4 size[${WHIP_BLOCKS}];    // near, far, foot, head
+uniform vec2 more[${WHIP_BLOCKS}];    // half width, painted or not
+uniform vec4 room;            // distance of the wall, depth of the slot, size of the lantern, tangent of half a bay
+uniform vec3 door;            // x, half width, top
+uniform vec4 steel;           // the column
+out vec4 o;
+const float FLOOR = ${WHIP_FLOOR.toFixed(3)}, ROOF = ${WHIP_ROOF.toFixed(3)}, PI = 3.14159265;
+/* The nearest block along a ray, or 1e4. */
+float strike(vec3 p, vec3 d, out float red) {
+  float near = 1e4;
+  red = 0.0;
+  for (int i = 0; i < ${WHIP_BLOCKS}; i++) {
+    vec4 a = where[i], b = size[i];
+    vec2 u = vec2(a.z, -a.w), v = vec2(-u.y, u.x), r = p.xz - a.xy;
+    vec3 q = vec3(dot(r, u), p.y, dot(r, v)), e = vec3(dot(d.xz, u), d.y, dot(d.xz, v));
+    e += vec3(lessThan(abs(e), vec3(1e-5))) * 2e-5;
+    vec3 k0 = (vec3(-more[i].x, b.z, -b.x) - q) / e, k1 = (vec3(more[i].x, b.w, b.y) - q) / e;
+    vec3 lo = min(k0, k1), hi = max(k0, k1);
+    float s = max(lo.x, max(lo.y, lo.z)), f = min(hi.x, min(hi.y, hi.z));
+    if (f > max(s, 0.0) && f > 0.004 && s < near) { near = max(s, 0.0); red = more[i].y; }
+  }
+  return near;
+}
+/* The neighbouring bays are mirror images: fold a point or a direction over the seam between them. */
+vec3 fold(vec3 p, float side) {
+  vec2 n = normalize(vec2(side, -room.w));
+  p.xz -= 2.0 * dot(p.xz, n) * n;
+  return p;
+}
+/* Every ray goes through one loop, written out once: compilers that unroll have little to chew on. */
+const int SLOT = 60, LANTERN = 28, ROUND = 40;
+void main() {
+  vec3 n = normalize(facing), p = at + n * 0.012;
+  if (abs(p.x) > p.z * room.w) { float s = p.x < 0.0 ? -1.0 : 1.0; p = fold(p, s); n = fold(n, s); }
+  vec3 t = normalize(abs(n.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)), b = normalize(cross(n, t));
+  t = cross(b, n);
+  float day = 0.0, hue = 0.0, W = room.x, across = (W - room.y * 0.5) * room.w;
+  for (int i = 0; i < SLOT + LANTERN + ROUND; i++) {
+    vec3 d;
+    float give, far = 1e4;
+    if (i < SLOT + LANTERN) {
+      vec3 l;
+      float much;
+      if (i < SLOT) { // the slot, in this bay and in both neighbours
+        float bay = floor(float(i) / 20.0) - 1.0, k = float(i) - (bay + 1.0) * 20.0;
+        l = vec3(((k + 0.5) / 10.0 - 1.0) * across, ROOF + 0.2, W - room.y * (0.15 + 0.7 * fract(k * 0.618034)));
+        if (abs(bay) > 0.5) l = fold(l, bay);
+        much = 1.35 * across * 2.0 * room.y / 20.0;
+      } else {
+        float k = float(i - SLOT), a = k * 2.39996, r = sqrt((k + 0.5) / 28.0) * room.z;
+        l = vec3(cos(a) * r, ROOF, sin(a) * r);
+        much = 0.46 * PI * room.z * room.z / 28.0;
+      }
+      d = l - p;
+      float r2 = dot(d, d);
+      give = d.y > 0.0 ? dot(n, d) * d.y / (r2 * r2 + 0.1) * much : 0.0;
+      far = sqrt(r2);
+      d /= far;
+    } else { // second bounce, from surfaces whose own light is known well enough
+      float k = float(i - SLOT - LANTERN), a = k * 2.39996, r = sqrt((k + 0.5) / 40.0);
+      d = t * cos(a) * r + b * sin(a) * r + n * sqrt(1.0 - r * r);
+      give = 0.85 / 40.0;
+    }
+    if (give <= 0.0) continue;
+    vec3 q = p;
+    float red = 0.0, s = 1e4;
+    for (int k = 0; k < 2; k++) {
+      s = strike(q, d, red);
+      float side = d.x < 0.0 ? -1.0 : 1.0, rate = abs(d.x) - room.w * d.z;
+      if (rate < 1e-4 || k == 1) break;
+      if (min(s, far) < (room.w * q.z - side * q.x) / rate) break;
+      q = fold(q, side);
+      d = fold(d, side);
+    }
+    if (i < SLOT + LANTERN) { day += s < far - 0.01 ? 0.0 : give; continue; }
+    float down = d.y < 0.0 ? (FLOOR - q.y) / d.y : 1e4, high = d.y > 0.0 ? (ROOF - q.y) / d.y : 1e4, wall = d.z > 0.0 ? (W - q.z) / d.z : 1e4;
+    float next = min(min(down, high), wall);
+    vec3 h = q + d * min(next, 100.0);
+    float seen;
+    if (s < next) seen = red > 0.5 ? 0.06 : 0.14;
+    else if (next > 9e3) seen = 0.2;
+    else if (next == wall) seen = abs(h.x - door.x) < door.y && h.y < door.z ? 0.75 : 0.11 + 0.62 * exp((h.y - ROOF) * 0.55);
+    else if (next == down) seen = 0.17;
+    else seen = h.z > W - room.y || dot(h.xz, h.xz) < room.z * room.z ? 0.0 : 0.10;
+    day += seen * give;
+  }
+  // The paint, as a tall strip: the nearest stretch of it does most of the work.
+  vec3 post = vec3(steel.x, clamp(p.y, FLOOR, ROOF), steel.y) - p;
+  post.y *= 0.5;
+  float q2 = dot(post, post) + 0.03;
+  hue = max(0.0, dot(post / sqrt(q2), n) + 0.1) * steel.w * 0.34 / (sqrt(q2) * (0.5 + sqrt(q2)));
+  o = vec4(day, hue, 0.0, 1.0);
 }`;
 
 /** Between two samples of the exposure the view is averaged along its own way, so that no step shows in a streak. */
@@ -1930,7 +2062,7 @@ uniform vec4 window;          // the view: lowest tangent, one over its size
 uniform vec2 px;              // one over the size of the frame in pixels
 uniform vec4 time;            // shutter, read-out, both as shares of the window -1..1; samples; share of the plate
 uniform vec4 lens;            // barrel, blur radius x, y, vignette
-uniform float loose;          // how far a sample may stray from its turn
+uniform vec2 loose;           // how far a sample may stray, along its way and across the lens: only where samples lie apart, or edges fray
 uniform float crisp;          // slow enough to care about single pixels
 uniform float level;          // out of focus, a coarser copy will do for each sample
 out vec4 o;
@@ -1957,33 +2089,38 @@ void main() {
   p *= 1.0 + lens.x * (r2 - 0.25);
   float n = time.z;
   int count = int(n + 0.5);
-  float j = count > 1 ? grain(gl_FragCoord.xy) : 0.5;
+  float j = count > 1 ? grain(gl_FragCoord.xy) : 0.5, l = 0.5 + (j - 0.5) * loose.y;
   float row = -p.y * time.y;
   vec3 sum = vec3(0.0);
-  vec2 spin = vec2(cos(j * 6.2832), sin(j * 6.2832));
+  vec2 spin = vec2(cos(l * 6.2832), sin(l * 6.2832));
   for (int i = 0; i < ${WHIP_MOST}; i++) {
     if (i >= count) break;
     float s = float(i);
-    float t = row + time.x * (2.0 * (s + 0.5 + (j - 0.5) * loose) / n - 1.0);
+    float t = row + time.x * (2.0 * (s + 0.5 + (j - 0.5) * loose.x) / n - 1.0);
     // A golden-angle spiral over the lens, unrelated to the order in time.
     vec3 q = vec3(p, 1.0);
     if (lens.z > 0.0) {
       spin = vec2(spin.x * -0.737369 - spin.y * 0.675490, spin.x * 0.675490 + spin.y * -0.737369);
-      q.xy += spin * sqrt(fract(s * 0.618034 + j)) * lens.yz;
+      q.xy += spin * sqrt(fract(s * 0.618034 + l)) * lens.yz;
     }
-    vec3 e = v0 * q + t * (v1 * q + t * (v2 * q));
-    vec3 c = textureLod(view, (e.xy / e.z - window.xy) * window.zw, level).rgb;
+    // The picture itself comes straight from its plate while the camera is slow enough to read it; the room around it from the view.
+    float w = 0.0;
+    vec3 c = vec3(0.0);
     if (time.w > 0.0) {
       vec3 h = p0 * q + t * (p1 * q + t * (p2 * q));
       vec2 m = h.xy / h.z;
       vec2 in_ = clamp((1.0 - abs(m)) * 0.5 / px + 0.5, 0.0, 1.0);
-      float w = time.w * in_.x * in_.y;
+      w = time.w * in_.x * in_.y;
       if (w > 0.0) {
         vec2 at = vec2(m.x, -m.y) * 0.5 + 0.5;
-        vec3 print = textureLod(plate, at, level).rgb;
+        vec3 print = crisp < 1.0 ? textureLod(plate, at, level).rgb : vec3(0.0);
         if (crisp > 0.0) print = mix(print, fine(at), crisp);
-        c = mix(c, print, w);
+        c = print * w;
       }
+    }
+    if (w < 1.0) {
+      vec3 e = v0 * q + t * (v1 * q + t * (v2 * q));
+      c += textureLod(view, (e.xy / e.z - window.xy) * window.zw, level).rgb * (1.0 - w);
     }
     sum += c;
   }
@@ -1991,7 +2128,7 @@ void main() {
   c *= 1.0 - lens.w * r2 * r2;
   // More than white: the hue goes last, and slowly.
   float top = max(c.r, max(c.g, c.b));
-  if (top > 1.0) c = mix(c / top, vec3(1.0), 1.0 - 1.0 / (1.0 + 0.014 * (top - 1.0)));
+  if (top > 1.0) c = mix(c / top, vec3(1.0), 1.0 - 1.0 / (1.0 + 0.12 * (top - 1.0)));
   o = vec4(toSrgb(c) + dither(gl_FragCoord.xy), 1.0);
 }`;
 
@@ -2013,17 +2150,6 @@ function hash(a, b = 0, c = 0) {
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
   h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
-}
-
-/** A small seeded stream (mulberry32), for set-up code that draws many numbers in order. */
-function stream(seed) {
-  let a = (seed * 2654435761) >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let r = Math.imul(a ^ (a >>> 15), 1 | a);
-    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
-    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 /** Smooth 1-D value noise in -1..1. Good for hand-held drift and paper wobble. */
@@ -2262,8 +2388,8 @@ function linear(css) {
 /* ================================================================================= pieces/whip */
 
 /**
- * Whip: two pictures hang in one dark hall as large light boxes, and an operator throws the camera from one to
- * the other. The way back is the lens: it zooms out until both are in the room, then crashes into the first.
+ * Whip: two large prints hang in one concrete hall, and an operator throws the camera from one to the other. The way
+ * back is the lens: it zooms out until both are in the room, then crashes into the first.
  * Every frame is exposed for real: the hall is drawn once, and each pixel walks its own curved path through it.
  */
 const params = {
@@ -2278,9 +2404,9 @@ const params = {
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '拖影的長度，0 = 每格都清楚' }),
   rolling: num(12, '捲簾快門', { min: 0, max: 30, step: 1, unit: '毫秒', hint: '由上往下讀完一格的時間；越久，直線甩得越斜' }),
   focus: num(0.6, '追焦', { min: 0, max: 1.5, step: 0.05, hint: '停下時失焦多少，再來回找到焦點' }),
-  lights: num(1, '場燈', { min: 0, max: 2, step: 0.05, hint: '燈點拉出的光線有多亮' }),
-  lamp: color('#fff6ec', '燈光顏色'),
-  red: color('#f0240a', '燈管顏色', { hint: '立在兩張圖之間的三支燈管' }),
+  lights: num(1, '天光', { min: 0, max: 2, step: 0.05, hint: '展場有多亮；兩張圖不受影響' }),
+  lamp: color('#f4f8fb', '天光顏色'),
+  red: color('#f0240a', '鋼柱顏色', { hint: '立在兩張圖之間，甩過去的那道顏色' }),
 };
 
 function score(o) {
@@ -2292,12 +2418,12 @@ function score(o) {
   const lock = back + 0.42 + 0.26 * w;
   const hold = lock + 1.8;
   const mid = throwAt + (reach - throwAt) * 0.45;
-  const lean = 0.075 / o.gap;
+  const lean = 0.062 / o.gap;
   const wide = hold + 0.52, crash = hold + 1.0, tight = hold + 1.34, end = hold + 1.78;
   return {
     tracks: {
       pan: { label: '搖鏡', count: 1, keys: [
-        { t: go, v: 0, e: [0.2, 0.42, 0.35, 1] }, { t: throwAt, v: -lean, e: [0.6, 0, 0.25, 1] },
+        { t: go, v: 0, e: [0.3, 0.3, 0.5, 0.94] }, { t: throwAt, v: -lean, e: [0.6, 0, 0.25, 1] },
         { t: reach, v: 1 + o.over, e: [0.45, 0, 0.35, 1] }, { t: back, v: 1 - o.over * 0.24, e: [0.45, 0, 0.4, 1] }, { t: lock, v: 1, e: 'hold' },
         { t: hold + 0.12, v: 1, e: [0.5, 0, 0.3, 0.86] }, { t: wide, v: 0.57, e: 'linear' }, { t: crash, v: 0.47, e: [0.55, 0.08, 0.35, 1] }, { t: tight, v: 0 },
       ] },
@@ -2337,14 +2463,23 @@ function mount(host) {
   const g = new GL(host.canvas());
   const { gl } = g;
   const hall = g.program(whipHallVert, whipHallFrag);
-  const lamps = g.program(whipLampVert, whipLampFrag);
+  const print = g.program(whipHallVert, whipPrintFrag);
+  const bake = g.program(whipBakeVert, whipBakeFrag);
   const film = g.program(quadVert, whipFilmFrag);
   const comb = g.program(quadVert, whipCombFrag);
   const rest = g.program(quadVert, whipRestFrag);
   const finest = gl.getParameter(gl.MAX_TEXTURE_SIZE);
 
-  const random = stream(7);
-  const dust = g.texture({ data: Uint8Array.from({ length: 256 * 256 }, () => random() * 256), width: 256, height: 256, channels: 1 }, { repeat: true });
+  /* The concrete is made once, the light in the hall once per layout. */
+  const stone = g.target(1024, 512);
+  g.begin(stone);
+  g.program(quadVert, whipStoneFrag).use();
+  g.draw();
+  gl.bindTexture(gl.TEXTURE_2D, stone.tex);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  for (const q of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, q, gl.REPEAT);
+  const light = g.target(4, 4, { float: true });
 
   /* The hall is drawn with multisampling and resolved into a texture that the exposure reads. */
   const view = g.target(4, 4, { float: true });
@@ -2354,15 +2489,16 @@ function mount(host) {
   const stageDepth = gl.createRenderbuffer();
   const format = g.half ? gl.RGBA16F : gl.RGBA8;
   const most = gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES)?.[0] ?? 0;
-  let stageW = 0, stageH = 0;
-  const sizeStage = (w, h) => {
-    if (w === stageW && h === stageH) return;
+  let stageW = 0, stageH = 0, stageN = 0;
+  const sizeStage = (w, h, n) => {
+    if (w === stageW && h === stageH && n === stageN) return;
     stageW = w;
     stageH = h;
+    stageN = n;
     gl.bindRenderbuffer(gl.RENDERBUFFER, stageColor);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, Math.min(4, most), format, w, h);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, format, w, h);
     gl.bindRenderbuffer(gl.RENDERBUFFER, stageDepth);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, Math.min(4, most), gl.DEPTH_COMPONENT24, w, h);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.DEPTH_COMPONENT24, w, h);
     gl.bindFramebuffer(gl.FRAMEBUFFER, stage);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, stageColor);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, stageDepth);
@@ -2387,9 +2523,7 @@ function mount(host) {
   };
 
   let plan = whipPlan(1.6, 1, 8, 0.2);
-  let bay = null;
-  let box = null;
-  let dots = null;
+  let built = [];
   const frame = { pitch: 1, halfX: 0.2, halfY: 0.13 };
   const rig = { nodal: WHIP_NODAL, tanX: 0.2, tanY: 0.13, open: 4, back: 1.5 };
 
@@ -2407,10 +2541,21 @@ function mount(host) {
     // Zoomed out, both pictures fit; a frame that would get absurdly wide shows most of them.
     rig.open = Math.min(1.25, Math.tan(Math.min(1.3, pitch / 2 + frame.halfX * 1.2))) / rig.tanX;
     rig.back = plan.radius * 0.12;
-    for (const m of [bay, box, dots]) m?.dispose();
-    bay = g.mesh(whipBay(plan), whipSlots);
-    box = g.mesh(whipBox(aspect, plan.radius), whipSlots);
-    dots = g.mesh(whipLamps(plan), whipLampSlots);
+    built.forEach((m) => m.dispose());
+    const made = whipHall(plan);
+    built = [made.bay, made.box, made.front, made.leaning].map((m) => g.mesh(m, whipSlots));
+    const all = g.mesh(made.bake, whipBakeSlots);
+    const b = made.blocks;
+    g.resize(light, made.map.width, made.map.height);
+    g.blend('off');
+    gl.disable(gl.DEPTH_TEST);
+    g.begin(light);
+    bake.use({
+      where: b.flatMap((q) => [q[0], q[1], Math.cos(q[2]), Math.sin(q[2])]), size: b.flatMap((q) => q.slice(4, 8)), more: b.flatMap((q) => [q[3], q[8]]),
+      room: [plan.wall, plan.slot, plan.lantern, Math.tan(pitch / 2)], door: [plan.door.x, plan.door.half, plan.door.top], steel: plan.steel,
+    });
+    g.draw(all);
+    all.dispose();
   }
 
   /* ---- the camera ---- */
@@ -2513,7 +2658,7 @@ function mount(host) {
       /* How far does the picture travel while one row is open, and which part of the hall is seen meanwhile? */
       const share = open / 2 / half, late = read / 2 / half;
       const pixel = [(2 * mid.tx) / W, (2 * mid.ty) / H];
-      let runX = 0, runY = 0;
+      let runX = 0, runY = 0, inside = 0;
       const box_ = [-mid.tx, -mid.ty, mid.tx, mid.ty];
       const blur = Math.abs(pose.focus) * o.focus * 0.034; // share of half the frame height
       const barrel = 0.07 * smooth(0, 1, pose.wide);
@@ -2526,6 +2671,8 @@ function mount(host) {
           walk(toView, X, Y, e, spot);
           box_[0] = Math.min(box_[0], spot[0]); box_[1] = Math.min(box_[1], spot[1]);
           box_[2] = Math.max(box_[2], spot[0]); box_[3] = Math.max(box_[3], spot[1]);
+          walk(toPlate, X, Y, e, spot);
+          inside = Math.max(inside, Math.abs(spot[0]), Math.abs(spot[1]));
         }
         walk(toView, X, Y, -share, first);
         walk(toView, X, Y, share, spot);
@@ -2533,11 +2680,11 @@ function mount(host) {
         runY = Math.max(runY, Math.abs(spot[1] - first[1]) / pixel[1]);
       }
 
-      /* As many samples as the streak is long, up to what this frame may cost. */
+      /* As many samples as the streak is long, up to what this frame may cost. Long streaks are smeared between samples as well. */
       const run = Math.hypot(runX, runY);
       const soft = blur * H * 0.5;
-      const cap = still ? 56 : Math.round(6 + 10 * quality);
-      const samples = Math.round(clamp(Math.max(run < 24 ? run * 1.2 : run / 3, Math.min(soft * soft * 0.8, cap * 0.7)) + (run + soft > 0.4 ? 3 : 1), 1, Math.min(cap, WHIP_MOST)));
+      const cap = still ? 48 : Math.round(3 + 5 * quality);
+      const samples = Math.round(clamp(Math.max(run < 14 ? run * 0.8 : run / (still ? 5 : 16) + 5, Math.min(soft * soft * 0.8, cap * 0.75)) + (run + soft > 0.4 ? 2 : 1), 1, Math.min(cap, WHIP_MOST)));
       // Between two samples the view itself is averaged: along a fast turn it is drawn with fewer, wider pixels.
       const along = runX > 12 && runY < runX * 0.4 ? clamp(runX / samples / 1.8, 1, still ? 2.5 : 5) : 1;
       // Four samples per pixel in half floats add up: on a large screen the hall is drawn a little coarser.
@@ -2552,86 +2699,90 @@ function mount(host) {
       window[2] = window[0] + (across + nl + nr) * wideX;
       window[3] = window[1] + (upwards + nb + nt) * wideY;
 
-      g.resize(view, vw, vh);
-      sizeStage(vw, vh);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, stage);
-      gl.viewport(0, 0, vw, vh);
-      gl.clearColor(0, 0, 0, 1);
-      gl.depthMask(true);
-      gl.enable(gl.DEPTH_TEST);
-      gl.depthFunc(gl.LEQUAL);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      const lamp = linear(o.lamp).slice(0, 3), red = linear(o.red).slice(0, 3);
-      const deep = Math.floor(Math.log2(Math.max(front.width, front.height)));
-      const look = { eye: mid.eye, axes: A, window };
-      const h2 = side / 2;
-      const [ex, ey, ez, et, ehw, ehh] = plan_.extra;
-      const part = 0.46, partY = Math.min(1, (part * plan_.aspect * ehh) / ehw);
-      const crop = partY < 1 ? [0.3, (1 - partY) / 2, part, partY] : [0.3, 0, ehw / ehh / plan_.aspect, 1];
-      const tubes = plan_.tubes.each.flatMap(([dx, y0, y1]) => [plan_.tubes.x + dx, plan_.tubes.z + dx * 0.5, y0, y1]);
-      const shared = {
-        ...look, dust, seat: plan_.seat, left: pics[0], right: pics[1], hang: [Math.sin(h2), Math.cos(h2), plan_.radius, plan_.aspect],
-        box: [ex, ey, ez], boxed: [Math.cos(et), Math.sin(et), ehw, ehh], crop, tube: tubes,
-        door: [plan_.door.x, plan_.door.half, plan_.door.top, plan_.wall], lamp, red, deep: [deep, o.lights > 0 ? Math.min(1.4, 0.35 + 0.65 * o.lights) : 0],
-      };
-      const heat = 1.6 * smooth(1.5, 6, swift);
-      const full = Math.max(Math.abs(Math.atan(window[0])), Math.abs(Math.atan(window[2]))) + 0.12;
-      /** Bays or pictures whose slice of the ring can be in view. */
-      const each = (shift, width, fn) => {
-        const from = Math.ceil((pose.yaw - full - width) / side - shift), to = Math.floor((pose.yaw + full + width) / side - shift);
-        for (let k = from; k <= to; k++) {
-          const q = (k + shift) * side;
-          const flip = shift && k % 2 ? -1 : 1;
-          fn(k, [Math.cos(q), Math.sin(q), flip, 0]);
-        }
-      };
-      const nearAt = (turn) => [(mid.eye[0] * turn[0] - mid.eye[2] * turn[1]) * turn[2], mid.eye[1], mid.eye[0] * turn[1] + mid.eye[2] * turn[0]];
-      const lapse = Math.atan2(plan_.aspect + 0.1, plan_.radius) + 0.05;
-      each(0, lapse, (k, turn) => {
-        hall.use({ ...shared, turn, near: nearAt(turn), levels: [((k % 2) + 2) % 2, heat, along] });
-        g.draw(box);
-      });
-      each(0.5, h2, (_, turn) => {
-        hall.use({ ...shared, turn, near: nearAt(turn), levels: [0, heat, along] });
-        g.draw(bay);
-      });
-      gl.depthMask(false);
-      g.blend('add');
-      each(0.5, h2, (_, turn) => {
-        lamps.use({ ...look, turn, dot_: [wideX * 1.3, wideY * 1.1], lamp, red, power: o.lights });
-        g.draw(dots);
-      });
-      gl.depthMask(true);
-      gl.disable(gl.DEPTH_TEST);
-      g.blend('off');
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, view.fbo);
-      gl.blitFramebuffer(0, 0, vw, vh, 0, 0, vw, vh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-
+      const sharp = (1 - smooth(0.5, 0.8, off)) * (1 - smooth(0.12, 0.25, Math.abs(pose.wide))) * (1 - smooth(8, 18, run));
+      const only = sharp === 1 && inside < 0.995; // nothing but the picture in the frame: no need for the room
       let seen = view;
-      if (run > samples * 0.8) {
-        g.resize(combed, vw, vh);
-        g.begin(combed);
-        comb.use({ view, window: [window[0], window[1], window[2] - window[0], window[3] - window[1]], tangent: [mid.tx, mid.ty], v1: toView[1], stride: share / samples });
-        g.draw();
-        seen = combed;
+      if (!only) {
+        g.resize(view, vw, vh);
+        sizeStage(vw, vh, run > 40 && !still ? 0 : Math.min(4, most)); // a long smear hides every step
+        gl.bindFramebuffer(gl.FRAMEBUFFER, stage);
+        gl.viewport(0, 0, vw, vh);
+        gl.clearColor(0, 0, 0, 1);
+        gl.depthMask(true);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LEQUAL);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        const day = 0.05 + 0.95 * o.lights;
+        const lamp = linear(o.lamp).slice(0, 3).map((v) => v * day), red = linear(o.red).slice(0, 3).map((v) => v * (1 + 0.8 * smooth(1.5, 6, swift))); // paint in the sun, thinned out by the smear
+        const look = { eye: mid.eye, axes: A, window, lamp, red, light, stone, hollow: 0, steel: plan_.steel, seat: plan_.seat, wall: plan_.wall, beam: [3.1, 2.95, 2.75].map((v, i) => v * lamp[i]) };
+        // The sun stands still while the operator turns, so every bay sees it from another side. It falls on the first column.
+        const [px, pz] = plan_.steel, lost = 0.78, long = (WHIP_ROOF - WHIP_FLOOR) / lost;
+        const world = (x, z, a) => [x * Math.cos(a) + z * Math.sin(a), z * Math.cos(a) - x * Math.sin(a)];
+        const [dx, dz] = world(Math.sin(0.72), Math.cos(0.72), side / 2), [cx, cz] = world(px + 0.55, pz + 0.35, side / 2), [ax, az] = world(1, 0, side / 2);
+        const sun = (turn) => {
+          const bay = (x, z) => [(x * turn[0] - z * turn[1]) * turn[2], x * turn[1] + z * turn[0]];
+          return { sun: [...bay(dx, dz), lost, Math.min(1.9, plan_.gap * 0.85)], gate: [...bay(cx - dx * long, cz - dz * long), ...bay(ax, az)] };
+        };
+        const [bay, box, front_, leaning] = built;
+        const full = Math.max(Math.abs(Math.atan(window[0])), Math.abs(Math.atan(window[2]))) + 0.12;
+        /** Bays or pictures whose slice of the ring can be in view. */
+        const each = (shift, width, fn) => {
+          const from = Math.ceil((pose.yaw - full - width) / side - shift), to = Math.floor((pose.yaw + full + width) / side - shift);
+          for (let k = from; k <= to; k++) {
+            const q = (k + shift) * side;
+            fn(k, [Math.cos(q), Math.sin(q), shift && k % 2 ? -1 : 1, 0]);
+          }
+        };
+        const lapse = Math.atan2(plan_.aspect + 0.1, plan_.radius) + 0.05;
+        each(0, lapse, (_, turn) => { hall.use({ ...look, turn, ...sun(turn) }); g.draw(box); });
+        each(0.5, side / 2, (_, turn) => { hall.use({ ...look, turn, ...sun(turn) }); g.draw(bay); });
+        /* Prints last: they soften their own edges against what stands behind them. */
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        const [, , ew, eh] = plan_.extra, part = 0.5, tall = Math.min(1, (part * plan_.aspect * eh) / 2 / ew);
+        each(0.5, side / 2, (_, turn) => {
+          print.use({ ...look, turn, pic: pics[0], crop: [0.27, (1 - tall) / 2, turn[2] * (tall < 1 ? part : (2 * ew) / eh / plan_.aspect), tall], edge: [WHIP_RIM / ew / 2, WHIP_RIM / eh, 0.9, along] });
+          g.draw(leaning);
+        });
+        const lit = 0.8 * smooth(0.15, 0.8, pose.wide);
+        each(0, lapse, (k, turn) => {
+          print.use({ ...look, turn, pic: pics[((k % 2) + 2) % 2], crop: [0, 0, 1, 1], edge: [WHIP_RIM / plan_.aspect / 2, WHIP_RIM / 2, lit, along], hollow: sharp === 1 && k === nearest ? 1 : 0 });
+          g.draw(front_);
+        });
+        gl.disable(gl.DEPTH_TEST);
+        g.blend('off');
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, view.fbo);
+        gl.blitFramebuffer(0, 0, vw, vh, 0, 0, vw, vh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+
+        if (run > samples * 0.8) {
+          g.resize(combed, vw, vh);
+          g.begin(combed);
+          comb.use({ view, window: [window[0], window[1], window[2] - window[0], window[3] - window[1]], tangent: [mid.tx, mid.ty], v1: toView[1], stride: share / samples });
+          g.draw();
+          seen = combed;
+        }
       }
       const level = Math.max(0, Math.log2(Math.max(1, (soft * 2) / Math.sqrt(samples))));
       gl.bindTexture(gl.TEXTURE_2D, seen.tex);
       if (level > 0) gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, level > 0 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
 
+      gl.bindTexture(gl.TEXTURE_2D, front.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, level > 0 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+
       /* Expose. */
       g.begin(null);
-      const sharp = (1 - smooth(0.5, 0.8, off)) * (1 - smooth(0.12, 0.25, Math.abs(pose.wide))) * (1 - smooth(10, 24, run));
       film.use({
-        view: seen, plate: front, level, crisp: (1 - smooth(2, 7, run)) * (1 - smooth(0.4, 1.2, soft)), loose: seen === combed ? 0.2 : 1, v0: toView[0], v1: toView[1], v2: toView[2], p0: toPlate[0], p1: toPlate[1], p2: toPlate[2],
+        view: seen, plate: front, level, crisp: (1 - smooth(1.5, 4, run)) * (1 - smooth(0.4, 1.2, soft)), loose: [(seen === combed ? 0.2 : 1) * smooth(1.2, 2.5, run / samples), smooth(1.6, 4, (soft * 2) / Math.sqrt(samples) / 2 ** level)], v0: toView[0], v1: toView[1], v2: toView[2], p0: toPlate[0], p1: toPlate[1], p2: toPlate[2],
         window: [window[0], window[1], 1 / (window[2] - window[0]), 1 / (window[3] - window[1])], px: [1 / W, 1 / H],
         time: [share, late, samples, sharp],
         // A sample off its line would tear a long streak, and there nobody can tell one blur from the other.
         lens: [bend, ((blur * H) / W) * (1 - smooth(8, 30, run)), blur * (1 - smooth(24, 110, run)), 0.3 * smooth(1, 6, swift) + 0.12 * smooth(0, 1, pose.wide)],
       });
       g.draw();
+      gl.bindTexture(gl.TEXTURE_2D, front.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     },
     dispose() {
       gl.deleteFramebuffer(stage);

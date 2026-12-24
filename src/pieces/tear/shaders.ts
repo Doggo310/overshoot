@@ -1,4 +1,5 @@
 import { glslKit } from '../../core';
+import { tearSmearGlsl } from './smear';
 
 /** The table and the sheet's outline: shared by the paper and by its shadow. */
 const tearCutGlsl = `
@@ -44,7 +45,7 @@ void main() {
 
 export const tearCastVert = `#version 300 es
 precision highp float;
-in vec2 rest; in vec4 pos;
+layout(location = 0) in vec2 rest; layout(location = 1) in vec4 pos;
 uniform vec2 area; uniform vec3 fall;
 out vec2 p; out float z;
 void main() {
@@ -67,10 +68,33 @@ void main() {
 
 export const tearPaperVert = `#version 300 es
 precision highp float;
-in vec2 rest; in vec4 pos;
+layout(location = 0) in vec2 rest; layout(location = 1) in vec4 pos;
 uniform mat4 view;
 out vec2 p; out vec4 w;
 void main() { p = rest; w = pos; gl_Position = view * vec4(pos.xyz, 1.0); }`;
+
+/** The same paper twice, now and a moment later: how far every point of it travels. */
+export const tearMoveVert = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 rest; layout(location = 1) in vec4 pos; layout(location = 2) in vec4 next;
+uniform mat4 view, view2;
+out vec2 p; out vec4 a, b;
+void main() { p = rest; a = view * vec4(pos.xyz, 1.0); b = view2 * vec4(next.xyz, 1.0); gl_Position = a; }`;
+export const tearMoveFrag = `#version 300 es
+precision highp float;
+in vec2 p; in vec4 a, b; out vec4 o;
+uniform float loose; // 0 = the table
+${tearCutGlsl}${tearSmearGlsl}
+void main() {
+  if (loose > 0.5) {
+    if (abs(p.x) > sheet.x || abs(p.y) > sheet.y) discard;
+    if (span.z != 0.0) {
+      vec3 t = tearAt(p);
+      if (t.z <= span.y && t.x * span.z < -abs(t.y)) discard;
+    }
+  }
+  o = smearOf(a, b);
+}`;
 
 /** The picture on the table. */
 export const tearTableFrag = `#version 300 es
@@ -94,7 +118,8 @@ in vec2 p; in vec4 w; out vec4 o;
 uniform sampler2D picture, grit;
 uniform vec4 bend;   // the way across the rulings, the line where bending starts, gloss
 uniform vec2 feel;   // roughness, tension
-uniform vec2 nib;    // where the tear has got to
+uniform vec2 nib;    // where the tear hangs
+uniform vec4 creases[8]; // each: direction, start, length; width, depth, bow, how far aside
 uniform vec3 core, back, eye, fall;
 ${glslKit}${tearCutGlsl}${tearLightGlsl}
 void main() {
@@ -109,7 +134,8 @@ void main() {
   float facing = dot(N, V);
   bool front = facing > 0.0;
   // The outline of a fold is no edge of the sheet; it needs its own soft pixel.
-  cover *= clamp(abs(facing) / max(fwidth(facing), 1e-4) + 0.3, 0.0, 1.0);
+  // A strip of the back thinner than that would only show as a dotted line.
+  cover *= clamp(abs(facing) / max(fwidth(facing), 1e-4) + (front ? 0.3 : -0.6), 0.0, 1.0);
   float u = dot(p, bend.xy) - bend.z;
   float naked = 0.0, height = 0.0, along = 0.0;
   vec4 g = vec4(0.5);
@@ -151,13 +177,21 @@ void main() {
   vec3 col = back * (0.72 + 0.105 * textureGrad(grit, p * 2.3, dx * 2.3, dy * 2.3).x + 0.3 * textureGrad(grit, p * 3.1, dx * 3.1, dy * 3.1).y);
   if (front) col = toLinear(textureGrad(picture, p / sheet.xy * 0.5 + 0.5, dx / sheet.xy * 0.5, dy / sheet.xy * 0.5).rgb);
   if (feel.y > 0.0 && span.z != 0.0) {
-    // The sheet is under load around the tip: short creases fan out from it.
+    // The sheet is under load where the tear hangs: a shallow dent ahead of it and a few creases of their own length.
     vec2 r = p - nib;
     float far = length(r);
-    if (far < 0.4) {
-      float ang = atan(r.x * cut.w - r.y * cut.z, dot(r, cut.zw) + 0.02);
-      float crease = textureLod(grit, vec2(ang * 0.42 + 0.31, far * 0.05), 1.0).z - 0.5;
-      N = normalize(N + vec3(vec2(cut.w, -cut.z) * crease * feel.y * 0.26 * exp(-far * 11.0) * smoothstep(0.0, 0.03, far), 0.0));
+    if (far < 0.42) {
+      vec2 tilt = vec2(0.0);
+      for (int i = 0; i < 4; i++) {
+        vec4 way = creases[i * 2], form = creases[i * 2 + 1];
+        float l = dot(r, way.xy) - way.z, k = l / way.w;
+        // Never quite straight, and folded harder on one side than on the other.
+        float c = (r.x * way.y - r.y * way.x + form.w + form.z * l * l) / (form.x * (0.55 + 0.9 * clamp(k, 0.0, 1.0)));
+        c *= c > 0.0 ? 0.45 : 1.6;
+        tilt += vec2(way.y, -way.x) * form.y * c * exp(1.0 - c * c * 1.6) * smoothstep(0.0, 0.22, k) * (1.0 - smoothstep(0.35, 1.0, k));
+      }
+      tilt += r / 0.09 * exp(-far * far / 0.009) * 0.016;
+      N = normalize(N + vec3(tilt * feel.y * smoothstep(0.002, 0.02, far), 0.0));
     }
   }
   if (!front) N = -N;

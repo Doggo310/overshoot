@@ -2,6 +2,8 @@ import { glslKit } from '../../core';
 
 /** Moments of the open shutter a frame may be made of. */
 export const HALFTONE_MOMENTS = 8;
+/** Looks at the picture along the way it goes in one of them. */
+export const HALFTONE_LOOKS = 12;
 
 /** The picture as it is, for the moments when nothing is happening to it. */
 export const halftoneRestFrag = `#version 300 es
@@ -78,9 +80,7 @@ vec2 middle(vec2 c) { return vec2(floor(c.x + 0.5), c.y); }
 float sizeOf(float a) { return 0.5 * a; }
 float reachOf(vec2 e, out vec2 dir) { dir = vec2(e.x < 0.0 ? -1.0 : 1.0, 0.0); return abs(e.x); }
 #endif
-/**
- * How much of a pixel the dot covers, seen sharply: 'blur' is the half width of the edge in cells.
- */
+/** How much of a pixel the dot covers, seen sharply: 'blur' is the half width of the edge in cells. */
 float cover(float inside, float size, float blur) {
   float c = smoothstep(-blur, blur, inside);
 #if SHAPE != 2
@@ -88,25 +88,6 @@ float cover(float inside, float size, float blur) {
 #endif
   return c;
 }
-/**
- * The same screen once pixel, lens and shutter together are about as wide as a dot. Then the pattern is no more
- * than its two lowest waves, and each fades by itself: across the way the camera goes first. What is left when
- * both are gone is the average, a little darker than it measures, because light gets lost between small dots.
- */
-float haze(vec2 c, float a, vec2 spread) {
-  vec2 left = exp(-19.7 * spread);
-#if SHAPE == 2
-  float w = 2.5 * a * (1.0 - a) * cos(6.2831853 * c.x) * left.x;
-  float seen = left.x;
-#else
-  vec2 k = cos(6.2831853 * c) * left;
-  float w = 1.6 * a * (1.0 - a) * (k.x + k.y);
-  float seen = max(left.x, left.y);
-#endif
-  return clamp(mix(1.0 - (1.0 - a) * (1.0 - a), a, seen) + w, 0.0, 1.0);
-}
-/** Which of the two to believe. */
-float vague(vec2 spread) { return smoothstep(0.012, 0.045, max(spread.x, spread.y)); }
 `;
 
 export const halftoneDiveFrag = (shape: number) => `#version 300 es
@@ -114,13 +95,15 @@ export const halftoneDiveFrag = (shape: number) => `#version 300 es
 precision highp float;
 precision highp int;
 #define MOMENTS ${HALFTONE_MOMENTS}
+#define LOOKS ${HALFTONE_LOOKS}
 in vec2 uv;
 uniform sampler2D picA, picB, sepA, sepB, felt;
-uniform int moments;
-uniform mat3 lens[MOMENTS];     // stage pixel to paper, seen by the tilted camera
-uniform vec4 where[MOMENTS];    // where the dot is on the stage, print, closeness
+uniform int moments, looks;
+uniform mat3 lens[MOMENTS + 1]; // stage pixel to paper, seen by the tilted camera: the borders of the moments
+uniform vec2 home[MOMENTS + 1]; // where the dot is on the stage, at the same borders
+uniform vec2 seen[MOMENTS];     // print, closeness
 uniform vec4 world[MOMENTS];    // which picture, pitch, size of the red dot, how much the cells near it are evened out
-uniform vec4 going[MOMENTS];    // travel in scale and turn during one moment, turn of the paper texture
+uniform float lie[MOMENTS];     // turn of the paper texture
 uniform vec4 plane[MOMENTS];    // facing of the paper, age of the ripple
 uniform vec2 stage, spot;       // in CSS pixels
 uniform float pixel, angle, pitch0, focus, gloss, rough, single;
@@ -132,27 +115,108 @@ mat2 turn(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
 vec4 inksAt(bool second, vec2 q) { vec2 at = (spot + q) / stage; return second ? textureLod(sepB, at, 0.0) : textureLod(sepA, at, 0.0); }
 float rnd(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 
-/** Variance of everything that smears the screen, along its two axes, in cells. */
-vec2 spreadOf(mat2 r, vec2 jx, vec2 jy, vec2 way, float soft, float pitch) {
-  vec2 a = r * jx, b = r * jy, w = r * way;
-  return ((a * a + b * b + w * w) / 12.0 + soft * soft * 0.25) / (pitch * pitch);
+/*
+ * The open shutter draws every place on the paper out into a short line. How much of that line is ink can be
+ * worked out exactly: walk from cell to cell and add up the chords. Nothing is sampled, so nothing can be counted.
+ */
+/** A soft step, summed up to x. */
+float ramp(float x, float b) { float y = clamp((x + b) / (2.0 * b), 0.0, 1.0); return x > b ? x : 2.0 * b * y * y * y * (1.0 - 0.5 * y); }
+/** Where a line enters a dot and where it leaves: place and softness of either edge. 'full' is how dark it gets between them. */
+vec4 chord(vec2 p, vec2 u, float size, float b, out float full) {
+#if SHAPE == 0
+  float mid = -dot(p, u), d2 = max(dot(p, p) - mid * mid, 0.0);
+  float wide = sqrt(max((size + b) * (size + b) - d2, 0.0));
+  float core = size > b ? sqrt(max((size - b) * (size - b) - d2, 0.0)) : 0.0;
+  float h = 0.5 * (wide + core), s = max(0.5 * (wide - core), 1e-4);
+  full = smoothstep(-b, b, size - sqrt(d2)) * size * size / (size * size + 0.16 * b * b + 1e-6);
+  return vec4(mid - h, s, mid + h, s);
+#else
+  vec2 way = vec2(u.x < 0.0 ? -1.0 : 1.0, u.y < 0.0 ? -1.0 : 1.0), k = 1.0 / max(abs(u), vec2(1e-4)), at = -p * way * k;
+  vec2 wide = (size + b) * k, core = (size - b) * k;
+#if SHAPE == 1
+  float o0 = max(at.x - wide.x, at.y - wide.y), o1 = min(at.x + wide.x, at.y + wide.y);
+  float i0 = max(at.x - core.x, at.y - core.y), i1 = min(at.x + core.x, at.y + core.y);
+#else
+  float o0 = at.x - wide.x, o1 = at.x + wide.x, i0 = at.x - core.x, i1 = at.x + core.x;
+#endif
+  if (o1 <= o0) { full = 0.0; return vec4(0.0, 1.0, 0.0, 1.0); }
+  float mid = clamp(0.5 * (i0 + i1), o0, o1);
+  vec2 e = abs(p + u * mid);
+#if SHAPE == 1
+  full = smoothstep(-b, b, size - max(e.x, e.y)) * size * size / (size * size + 0.16 * b * b + 1e-6);
+#else
+  full = smoothstep(-b, b, size - e.x);
+#endif
+  i0 = min(i0, mid);
+  i1 = max(i1, mid);
+  return vec4(0.5 * (o0 + i0), max(0.5 * (i0 - o0), 1e-4), 0.5 * (o1 + i1), max(0.5 * (o1 - i1), 1e-4));
+#endif
 }
-/** One ink of the screen at a place on the paper. */
-float plate(vec2 q, float ang, float pitch, vec2 shift, int channel, bool second, vec2 jx, vec2 jy, vec2 way, float soft, float rag, vec4 here) {
+/** Ink on the stretch from t0 to t1 of such a line. */
+float inked(vec4 e, float t0, float t1) { return ramp(t1 - e.x, e.y) - ramp(t0 - e.x, e.y) - ramp(t1 - e.z, e.w) + ramp(t0 - e.z, e.w); }
+float wave(float x) { x = abs(x) * 3.14159265; return x < 1e-3 ? 1.0 : sin(x) / x; }
+/**
+ * The same screen once a dot is as small as the blur, or the line runs over many of them: its lowest waves,
+ * each weakened by lens and shutter in its own direction. What stays when they are gone is the plain average.
+ */
+float haze(vec2 c, float a, vec2 w, float b) {
+  float near = exp(-7.0 * b * b);
+#if SHAPE == 2
+  return clamp(a + 2.5 * a * (1.0 - a) * cos(6.2831853 * c.x) * wave(w.x) * near, 0.0, 1.0);
+#else
+  float one = 1.6 * a * (1.0 - a) * near;
+  float two = one * (1.22 - 2.1 * a) * near;
+  return clamp(a + one * (cos(6.2831853 * c.x) * wave(w.x) + cos(6.2831853 * c.y) * wave(w.y))
+    + two * (cos(6.2831853 * (c.x + c.y)) * wave(w.x + w.y) + cos(6.2831853 * (c.x - c.y)) * wave(w.x - w.y)), 0.0, 1.0);
+#endif
+}
+/** The tone a dot is given. Around the red one the cells are evened out, whatever is printed there. */
+float toneAt(vec2 m, vec2 shift, float pitch, mat2 r, vec4 one, bool second, float close, float even) {
+  vec4 k = inksAt(second, (m - shift) * pitch * r);
+  if (one.x < 0.5) return dot(k.xyz, one.yzw);
+  float a = mix(clamp(k.w, 0.035 * close, 0.94 + 0.06 * (1.0 - close)), 0.34 + 0.16 * rnd(m + 3.0), even);
+  // Close up the red dot stands on bare paper; from afar it is one of many.
+  return a * (max(abs(m.x), SHAPE == 2 ? 0.0 : abs(m.y)) < 0.5 ? 1.0 - close : 1.0);
+}
+/** One ink of the screen, along the way a place on the paper goes while the shutter is open. */
+float plate(vec2 q, float ang, float pitch, vec2 shift, vec4 one, bool second, vec2 way, float b, float rag, float mean, float close, float even) {
+  if (mean < 0.012 && one.x < 0.5) return 0.0;
   mat2 r = turn(-ang);
-  vec2 c = r * q / pitch + shift;
-  vec2 m = middle(c);
-  vec4 there = inksAt(second, (m - shift) * pitch * r);
-  float a = channel == 0 ? there.x : channel == 1 ? there.y : there.z;
-  float mean = channel == 0 ? here.x : channel == 1 ? here.y : here.z;
-  if (a < 0.012 && mean < 0.012) return 0.0;
-  vec2 dir;
-  float size = sizeOf(a);
-  float d = size - reachOf(c - m, dir) + rag;
-  vec2 g = dir * r / pitch;
-  float blur = 0.75 * length(vec3(dot(jx, g), dot(jy, g), dot(way, g))) + soft / pitch;
-  vec2 spread = spreadOf(r, jx, jy, way, soft, pitch);
-  return mix(cover(d, size, blur), haze(c, mean, spread), vague(spread));
+  vec2 c = r * q / pitch + shift, w = r * way / pitch;
+#if SHAPE == 2
+  w.y = 0.0;   // along a line nothing changes
+#endif
+  float len = length(w);
+  float far = max(smoothstep(0.15, 0.32, b), smoothstep(1.7, 2.6, len));
+  float soft = far > 0.0 ? haze(c, mean, w, b) : 0.0;
+  if (far >= 1.0) return soft;
+  float sum = 0.0;
+  float full;
+  if (len < 0.25 * b) {
+    vec2 m = middle(c), dir;
+    float size = sizeOf(toneAt(m, shift, pitch, r, one, second, close, even)) + rag;
+    sum = cover(size - reachOf(c - m, dir), size, b);
+  } else {
+    vec2 u = w / len, p = c - 0.5 * w, m = middle(p);
+    vec2 go = vec2(u.x < 0.0 ? -1.0 : 1.0, u.y < 0.0 ? -1.0 : 1.0);
+    vec2 pace = 1.0 / max(abs(u), vec2(1e-5));
+    vec2 next = (0.5 - (p - m) * go) * pace;
+#if SHAPE == 2
+    next.y = 1e6;
+#endif
+    float t = 0.0;
+    for (int i = 0; i < 5; i++) {
+      float stop = min(len, min(next.x, next.y));
+      float size = sizeOf(toneAt(m, shift, pitch, r, one, second, close, even)) + rag;
+      vec4 e = chord(p - m, u, size, b, full);
+      sum += full * inked(e, t, stop);
+      t = stop;
+      if (t >= len) break;
+      if (next.x < next.y) { m.x += go.x; next.x += pace.x; } else { m.y += go.y; next.y += pace.y; }
+    }
+    sum = clamp(sum / max(t, 1e-5), 0.0, 1.0);
+  }
+  return mix(sum, soft, far);
 }
 
 void main() {
@@ -161,29 +225,43 @@ void main() {
   float n = float(moments);
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
   for (int i = 0; i < MOMENTS && i < moments; i++) {
-    vec4 W = where[i], K = world[i], G = going[i], F = plane[i];
-    vec2 p = px - W.xy;
-    vec3 h = lens[i] * vec3(p, 1.0);
-    vec2 q = h.xy / h.z;
-    vec2 jx = (lens[i][0].xy - q * lens[i][0].z) / h.z, jy = (lens[i][1].xy - q * lens[i][1].z) / h.z;
+    vec4 K = world[i], F = plane[i];
+    vec2 p = px - 0.5 * (home[i] + home[i + 1]);
+    /* Where this pixel is on the paper when the moment begins and when it ends. The next one goes on from there. */
+    vec3 h0 = lens[i] * vec3(px - home[i], 1.0), h1 = lens[i + 1] * vec3(px - home[i + 1], 1.0), h = 0.5 * (h0 + h1);
+    vec2 q0 = h0.xy / h0.z, q1 = h1.xy / h1.z, q = 0.5 * (q0 + q1), way = q1 - q0;
+    vec2 jx = 0.5 * (lens[i][0].xy + lens[i + 1][0].xy) - q * 0.5 * (lens[i][0].z + lens[i + 1][0].z);
+    vec2 jy = 0.5 * (lens[i][1].xy + lens[i + 1][1].xy) - q * 0.5 * (lens[i][1].z + lens[i + 1][1].z);
+    jx /= h.z;
+    jy /= h.z;
     float scale = 1.0 / max(1e-6, sqrt(abs(jx.x * jy.y - jx.y * jy.x)));   // stage pixels per paper unit here
     bool second = K.x > 0.5;
-    float print = W.z, near = W.w;
+    float print = seen[i].x, near = seen[i].y;
 
-    vec2 at = (spot + q) / stage;
+    /* What the picture shows along the way the place goes: a few looks, scattered, each as wide as the gap to the next. */
     vec3 photo = vec3(0.0);
-    if (print < 1.0) photo = toLinear(second ? textureLod(picB, at, 0.0).rgb : textureLod(picA, at, 0.0).rgb);
+    vec4 here = vec4(0.0);
+    vec2 size = vec2(textureSize(picA, 0));
+    float path = length(way / stage * size);
+    float n1 = clamp(ceil(path * 0.35), 1.0, float(looks));
+    float wide = log2(max(max(length(jx / stage * size), length(jy / stage * size)) / pixel, max(1.0, path / n1)));
+    for (int k = 0; k < LOOKS && k < int(n1); k++) {
+      float s = (float(k) + 0.5 + grain * step(1.5, n1)) / n1 - 0.5;
+      vec2 v = q + way * s, at = (spot + v) / stage;
+      if (print < 1.0) photo += toLinear(second ? textureLod(picB, at, wide).rgb : textureLod(picA, at, wide).rgb);
+      here += inksAt(second, v);
+    }
+    photo /= n1;
+    here /= n1;
     if (print <= 0.0) { sum += photo; continue; }
 
     jx /= pixel;
     jy /= pixel;
-    vec2 way = q * G.x + vec2(-q.y, q.x) * G.y;
-
     /* paper: the same felt twice, the finer one arrives when the coarser is magnified beyond its detail */
-    mat2 lay = turn(G.z);
+    mat2 lay = turn(lie[i]);
     // Between two moments the grain of the paper is scattered, so that it runs into streaks and not into steps.
     vec2 f = lay * (q + way * grain) / pitch0;
-    float lod = log2(1024.0 / (5.0 * pitch0 * scale * pixel)) + 0.45 * log2(1.0 + length(way) * scale * pixel * 0.4);
+    float lod = log2(1024.0 / (5.0 * pitch0 * scale * pixel)) + 0.8 * log2(1.0 + length(way) * scale * pixel * 0.4);
     float deep = smoothstep(1.0, -2.6, log2(1024.0 / (5.0 * pitch0 * scale * pixel)));
     float close = near;
     vec4 big = close > 0.0 ? textureLod(felt, f / 5.0, max(lod, 0.0)) : vec4(0.5);
@@ -192,44 +270,50 @@ void main() {
     float coc = focus * abs(1.0 - h.z) * stage.y * 0.62 * close;
     float soft = coc / scale + (1.0 - print) * 0.12 * K.y;
     float rag = ((big.z - 0.5) * 0.09 + (big.w - 0.5) * 0.24) * smoothstep(0.0, 0.5, close);
-    vec4 here = inksAt(second, q);
     float even = K.w * exp(-dot(q, q) / (K.y * K.y * 14.0));
 
     mat2 r = turn(-angle);
     vec2 c = r * q / K.y;
     vec2 m = middle(c);
-    bool red = max(abs(m.x), SHAPE == 2 ? 0.0 : abs(m.y)) < 0.5;
+    float b = (0.375 * (length(jx) + length(jy)) + soft) / K.y;
     // The red dot may be larger than its cell: it lies on top of its neighbours.
     vec2 dirR;
-    float dR = K.z - reachOf(c, dirR) + rag;
+    float dR = K.z + rag - reachOf(c, dirR);
     vec2 gR = dirR * r / K.y;
-    float blurR = 0.75 * length(vec3(dot(jx, gR), dot(jy, gR), dot(way, gR))) + soft / K.y;
-    float inkR = cover(dR, K.z, blurR);
+    vec2 w = r * way / K.y * (SHAPE == 2 ? vec2(1.0, 0.0) : vec2(1.0));
+    float len = length(w), full;
+    // An edge that is drawn out loses its roughness.
+    float still = smoothstep(0.14, 0.02, length(way) * n / K.y), calm = rag * still;
+    // It also shrinks to its size as it leaves: the steps of that run into each other.
+    float bR = b + 0.7 * abs(world[i > 0 ? i : 1].z - world[i > 0 ? i - 1 : 0].z) * step(1.5, n);
+    float inkR = cover(dR, K.z, bR);
+    if (len > 0.25 * b) {
+      vec4 e = chord(c - 0.5 * w, w / len, K.z + calm, bR, full);
+      inkR = clamp(full * inked(e, 0.0, len) / len, 0.0, 1.0);
+    }
 
     float d = -1.0, black = 0.0, wet = 0.0;
     vec2 g = gR;
     vec3 through = vec3(1.0);
     if (inkR < 0.996) {   // nothing shows through the red
-      vec2 spread = spreadOf(r, jx, jy, way, soft, K.y);
-      float far = vague(spread);
-      if (!red) {
-        float a = inksAt(second, m * K.y * r).w;
-        a = mix(clamp(a, 0.035 * close, 0.94 + 0.06 * (1.0 - close)), 0.34 + 0.16 * rnd(m + 3.0), even);
-        vec2 dir;
-        float size = sizeOf(a);
-        d = size - reachOf(c - m, dir) + rag;
-        g = dir * r / K.y;
-        float blur = 0.75 * length(vec3(dot(jx, g), dot(jy, g), dot(way, g))) + soft / K.y;
-        black = cover(d, size, blur);
+      /* Four plates, each at its own angle: black, cyan, magenta, yellow. */
+      vec3 left = vec3(0.0);
+      int plates = here.x + here.y + here.z > 0.02 && even < 0.99 ? 4 : 1;
+      for (int k = 0; k < 4; k++) {
+        if (k >= plates) break;
+        vec4 one = vec4(k == 0, k == 1, k == 2, k == 3);
+        float ang = angle + dot(one, vec4(0.0, -0.5236, 0.5236, -0.7854));
+        vec2 shift = one.y * vec2(0.31, 0.17) + one.z * vec2(0.13, 0.43) + one.w * vec2(0.47, 0.29);
+        float ink = plate(q, ang, K.y, shift, one, second, way, b, calm, k == 0 ? mix(here.w, 0.42, even) : dot(here.xyz, one.yzw), close, k == 0 ? even : 0.0);
+        if (k == 0) black = ink;
+        left += ink * one.yzw * (1.0 - even);
       }
-      wet = black = mix(black, haze(c, mix(here.w, 0.42, even), spread), far);
-      if (here.x + here.y + here.z > 0.02 && even < 0.99) {
-        float cy = plate(q, angle - 0.5236, K.y, vec2(0.31, 0.17), 0, second, jx, jy, way, soft, rag, here);
-        float mg = plate(q, angle + 0.5236, K.y, vec2(0.13, 0.43), 1, second, jx, jy, way, soft, rag, here);
-        float yl = plate(q, angle - 0.7854, K.y, vec2(0.47, 0.29), 2, second, jx, jy, way, soft, rag, here);
-        vec3 left = vec3(cy, mg, yl) * (1.0 - even);
-        through = mix(vec3(1.0), CYAN, left.x) * mix(vec3(1.0), MAGENTA, left.y) * mix(vec3(1.0), YELLOW, left.z);
-        wet = max(wet, max(left.x, max(left.y, left.z)) * 0.8);
+      wet = max(black, max(left.x, max(left.y, left.z)) * 0.8);
+      through = mix(vec3(1.0), CYAN, left.x) * mix(vec3(1.0), MAGENTA, left.y) * mix(vec3(1.0), YELLOW, left.z);
+      if (close > 0.0) {
+        vec2 dir;
+        d = sizeOf(toneAt(m, vec2(0.0), K.y, r, vec4(1.0, 0.0, 0.0, 0.0), second, close, even)) - reachOf(c - m, dir) + rag;
+        g = dir * r / K.y;
       }
     }
     wet = max(wet, inkR);
@@ -247,13 +331,13 @@ void main() {
     vec3 albedo = sheet * through * mix(vec3(1.0), K0 + 0.05 * thin, black);
     vec3 pigment = core * (0.72 + 0.36 * smoothstep(-0.2, 0.25, rise)) + vec3(0.10, 0.03, 0.02) * thin;
     // ink is pushed to the rim of the dot when the plate lifts off
-    float rim = exp(-pow(max(dR, 0.0) / 0.035, 2.0)) * close;
+    float rim = exp(-pow(max(dR, 0.0) / 0.035, 2.0)) * close * still;
     pigment *= 1.0 - 0.28 * rim;
     albedo = mix(albedo, pigment, inkR);
-        vec3 col = albedo;
+    vec3 col = albedo;
     if (close > 0.0) {
     /* one lamp, low, from the upper left: fibres throw relief, the far corner falls into the dark */
-    vec2 edge = -(gR / max(length(gR), 1e-6)) * rim * inkR - (g / max(length(g), 1e-6)) * exp(-pow(max(d, 0.0) / 0.05, 2.0)) * black * (1.0 - inkR);
+    vec2 edge = -(gR / max(length(gR), 1e-6)) * rim * inkR - (g / max(length(g), 1e-6)) * exp(-pow(max(d, 0.0) / 0.05, 2.0)) * black * (1.0 - inkR) * still;
     vec2 bump = slope * mix(1.15, 0.95, wet) * close + edge * 0.36 * close;
     float ring = length(p) / stage.y;
     float crest = ring - F.w * 1.5;

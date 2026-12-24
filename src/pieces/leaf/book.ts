@@ -30,6 +30,8 @@ export interface LeafCue { riffle: number; press: number; camera: number }
 export interface LeafMake { count: number; stiff: number; cue: (t: number) => LeafCue; along: (x: number, y: number) => [number, number] }
 
 const BOW = 0.52;
+/** How far from the spine a page has come to lie flat. */
+const GUTTER = 0.24;
 
 /** Angles of a leaf that the thumb still holds. `d` is how far its turn has come: 0 = next, 1 = let go. */
 const held = (d: number) => 0.55 * Math.exp(Math.min(d, 0) * 0.75) + clamp(d) * 0.95;
@@ -189,8 +191,10 @@ export const leafCurve = (): LeafCurve => {
 /**
  * Lay out one row of a leaf. The curve grows from the root angle to the tip angle; a bow adds an arch between
  * two fixed ends. `rise` is how far above its own root the leaf comes to lie: all roots meet in the spine.
+ * `steep` is the slope it leaves the spine with, downwards: the page opposite goes up with the same one, so that
+ * paper runs through the fold in one line.
  */
-export function leafShape(c: LeafCurve, row: number, root: number, tip: number, bow: number, z0: number, curl: number, rise: number) {
+export function leafShape(c: LeafCurve, row: number, root: number, tip: number, bow: number, z0: number, curl: number, rise: number, steep = 0) {
   let x = 0, z = z0, before = root + bow;
   const at = row * LEAF_ACROSS;
   const ds = 1 / (LEAF_ACROSS - 1);
@@ -203,16 +207,19 @@ export function leafShape(c: LeafCurve, row: number, root: number, tip: number, 
       z += Math.sin(m) * ds;
     }
     before = a;
-    const near = rise ? Math.exp(-((s / 0.13) ** 2)) : 0;
+    const lies = rise !== 0 || steep !== 0, q = (s / GUTTER) ** 2, near = lies ? Math.exp(-q) : 1;
     c.x[at + k] = x;
-    c.z[at + k] = z + rise * (1 - near);
-    c.a[at + k] = a - (rise ? Math.atan((rise * near * 2 * s) / 0.0169) * (1 - Math.cos(root)) / 2 : 0);
+    c.z[at + k] = z + rise * (1 - near) - steep * s * near;
+    c.a[at + k] = a - (lies ? Math.atan((rise * 2 * s * near) / GUTTER ** 2 - steep * near * (1 - 2 * q)) * (1 - Math.cos(root)) / 2 : 0);
   }
 }
 
-/** The arch of leaf number i in the bowed block: strongest on top, gone at the bottom. */
+/** The arch of leaf number i in the bowed block: strongest on top, gone at the bottom, and it straightens as the leaf
+ * turns: slower than the turn itself, so that no leaf dips under the next. */
 export const leafBow = (s: LeafState, i: number, n: number, root: number) =>
-  s.press * BOW * Math.exp(-Math.max(0, i - s.u) / (n * 0.42)) * (i <= s.u - 1 ? 0 : 1 - smooth(0.1, 0.9, root));
+  s.press * BOW * Math.exp(-Math.max(0, i - s.u) / (n * 0.42)) * (1 - smooth(0.05, 1.45, root));
+/** Slope of the topmost page where it leaves the spine. */
+export const leafSteep = (s: LeafState) => Math.tan(s.press * BOW);
 
 /*
  * Light. Across the spine the world is flat, so what a point sees of the lamps is a slice of angle between

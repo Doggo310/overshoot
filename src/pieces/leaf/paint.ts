@@ -21,6 +21,10 @@ layout(location = 3) in vec4 back;
 layout(location = 4) in vec4 inks;
 uniform highp sampler2D curves;
 uniform mat4 view;
+uniform highp sampler2D before; // the same table, one exposure earlier
+uniform mat4 viewBefore;
+uniform vec3 frame;             // width and height in pixels; 0 when there is no exposure before
+out vec4 path;                  // way since then in pixels, over depth
 uniform vec4 page;     // origin and direction of u on the stage: x0, dx, y0, dy
 uniform vec4 along;    // direction of v: dx, dy; length of the spine; unused
 uniform vec3 eye, toKey, toSide;
@@ -40,9 +44,25 @@ void stand(out vec3 place, out vec3 normal, out vec2 light) {
   light = e.xy;
   gl_Position = view * vec4(place, 1.0);
 }
+/** Where the corner was one exposure ago, so that the shutter can close the gap. */
+void trail() {
+  float k = corner.x, j = corner.y, side = corner.z;
+  ivec2 cell = ivec2(int(k * 2.0 + 0.5), int(mix(leaf.x, leaf.y, side) + j + 0.5));
+  vec4 e = texelFetch(before, cell + ivec2(1, 0), 0), p = texelFetch(before, cell, 0);
+  p.xy -= vec2(-e.w, e.z) * leaf.z * side;
+  vec4 was = viewBefore * vec4(turn(vec3(p.x, j / (ROWS - 1.0) * along.z, p.y)) + vec3(page.x, page.z, 0.0), 1.0);
+  path = vec4((gl_Position.xy / gl_Position.w - was.xy / max(was.w, 0.05)) * 0.5 * frame.xy * frame.z, 0.0, 0.0);
+}
 float sq(float x) { return x * x; }
 /** A lamp seen in the surface: x to the 8th, 32nd. */
 vec2 lobe(vec3 r, vec3 l) { float a = sq(sq(sq(max(dot(r, l), 0.0)))); return vec2(a, sq(sq(a))); }
+`;
+
+/** What the shutter collects: light times weight, and the way it came, the fast louder than the slow. */
+export const leafGather = `
+layout(location = 0) out vec4 colour;
+layout(location = 1) out vec4 way;
+void expose(vec3 c, float weight, vec2 v) { float l = min(length(v), 90.0); colour = vec4(c * weight, weight); way = vec4(v / max(length(v), 1e-4) * l * l, l, 0.0); }
 `;
 
 /** Highlights roll over instead of clipping. */
@@ -72,6 +92,7 @@ void main() {
   vec3 place, n;
   vec2 lit;
   stand(place, n, lit);
+  trail();
   float side = corner.z;
   vec2 q = vec2(corner.x / (ACROSS - 1.0), corner.y / (ROWS - 1.0));
   // The back reads the right way round once it has landed on the other side.
@@ -83,7 +104,10 @@ void main() {
   past = vec4(onPicture(theirs, other), other.x, side < 0.5 ? inks.y : inks.x);
   ink = vec4(what.x, side < 0.5 ? inks.x : inks.y, what.y, 0.0);
   // The lamp hangs over the head of the book: towards the reader the page falls off a little.
-  vec2 l = (side < 0.5 ? lit : lit.yx) / open * mix(1.0, 0.76 + 0.38 * q.y - 0.1 * q.x, life);
+  vec2 l = (side < 0.5 ? lit : lit.yx) / open;
+  // White paper lights white paper: between two pages it never gets as dark as the lamp alone would leave it.
+  l.x = l.x < 1.0 ? l.x / (0.32 + 0.68 * l.x) : 1.0 + 0.8 * (l.x - 1.0);
+  l *= mix(1.0, 0.76 + 0.38 * q.y - 0.1 * q.x, life);
   vec3 v = normalize(eye - place), r = reflect(-v, n);
   float glance = 0.035 + 0.55 * sq(sq(1.0 - clamp(dot(n, v), 0.0, 1.0)));
   light = vec3(l.x, l.y * sheer, gloss * glance * clamp(l.x * 1.4, 0.0, 1.0) * (dot(lobe(r, toKey), vec2(0.8, 4.4)) + lobe(r, toSide).y * 1.7));
@@ -101,11 +125,12 @@ in vec4 look;
 in vec4 past;
 in vec4 ink;
 in vec3 light;
+in vec4 path;
 uniform highp sampler2DArray plates; // the two pictures, one behind the other
 uniform vec3 edge, paper;
-uniform float life, exposure, cells;
+uniform float life, exposure, cells, heavy;
 uniform vec2 stage;
-out vec4 colour;
+${leafGather}
 // sRGB to linear without a power: off by less than the eye can tell, and this runs for every pixel of every sub-frame.
 vec3 toLight(vec3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
 float grey(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
@@ -123,24 +148,28 @@ void main() {
   s = vec2(s.x + s.y, s.y - s.x) * 0.7071;
   float w = 0.7 * (fwidth(s.x) + fwidth(s.y)) + 0.02;
   float white = clamp((length(fract(s) - 0.5) - sqrt(clamp(1.0 - tone, 0.0, 1.0)) * 0.76) / w + 0.5, 0.0, 1.0);
+  // Dots too small for the pixels there are run together into the tone they stand for.
+  float fine = smoothstep(0.16, 0.42, max(fwidth(s.x), fwidth(s.y)));
   float push = smoothstep(0.06, 0.94, mix(tone, 1.0 - tone, is(kind, 3.0)));
   white = mix(white, push * push, step(kind, 3.5));
   white = mix(white, 1.0 - step(6.5, kind), step(4.5, kind));
   vec2 cut = clamp((1.0 - abs(look.zw)) / fwidth(look.zw) + 0.5, 0.0, 1.0);
   vec3 mine = mix(mix(vec3(0.0036), paper, white), toLight(seen), max(step(kind, 1.5), inset * cut.x * cut.y));
   // The spray creeps a hair's breadth onto every page but the two that matter.
-  float creep = 0.0085 + 0.002 * sin(spot.y * 5.0 + spot.w * 90.0), fw = fwidth(spot.z);
-  mine = mix(mine, edge, clamp((creep - spot.z) / fw + 0.5, 0.0, 1.0) * 0.95 * step(0.5, kind));
+  float creep = 0.0125 + 0.002 * sin(spot.y * 5.0 + spot.w * 90.0), fw = fwidth(spot.z);
+  mine = mix(mine, paper * dot(toLight(seen), vec3(0.2126, 0.7152, 0.0722)), fine * dots);
+  float red = clamp((creep - spot.z) / fw + 0.5, 0.0, 1.0) * 0.95 * step(0.5, kind);
+  mine = mix(mine, edge, red);
   vec3 c = mine * light.x;
-${through ? `  // What comes through has crossed both inks, and the fibres warm it a little.
+${through ? `  // What comes through has crossed both inks.
   vec3 behind = textureLod(plates, vec3(past.xy, past.w), max(lod, 0.0)).rgb;
   behind = toLight(mix(behind, vec3(mix(grey(behind), 1.0 - grey(behind), is(past.z, 3.0))), step(1.5, past.z) * step(past.z, 4.5)));
   behind = mix(behind, mix(paper, vec3(0.0036), step(6.5, past.z)), step(4.5, past.z));
   vec3 both = mine * behind;
-  c += (sqrt(both) * 0.35 + both * 0.75) * light.y * vec3(1.0, 0.95, 0.86);
+  c += (sqrt(both) * 0.35 + both * 0.75) * light.y;
 ` : ''}  c += light.z;
   c = mix(mine, c * exposure, life);
-  colour = vec4(mix(c, roll(c), life), 1.0);
+  expose(mix(c, roll(c), life), 1.0 + heavy * red * life, path.xy);
 }`;
 
 /** Only depth: every pixel is then shaded once, however many leaves are in the air. */
@@ -157,6 +186,16 @@ void main() {
   vec3 place;
   vec2 lit;
   stand(place, normal, lit);
+  trail();
+  // A single leaf is thinner than a pixel from here. It is drawn just wide enough not to break up into dots.
+  if (leaf.w < 1.5 && corner.w < 2.5) {
+    vec4 e = texelFetch(curves, ivec2(int(corner.x * 2.0 + 0.5) + 1, int(leaf.x + corner.y + 0.5)), 0);
+    vec3 t = turn(vec3(-e.w, 0.0, e.z)) * leaf.z;
+    vec4 top = view * vec4(place + t * corner.z, 1.0), foot = top - view * vec4(t, 0.0);
+    vec2 d = (top.xy / top.w - foot.xy / foot.w) * 0.5 * frame.xy;
+    float wide = length(d), more = max(0.0, 1.3 * smoothstep(0.02, 0.3, wide) - wide);
+    gl_Position.xy += d / max(wide, 1e-4) * more * (0.5 - corner.z) * 2.0 / frame.xy * gl_Position.w;
+  }
   toEye = eye - place;
   layer = vec4(corner.z, leaf.w, corner.w, inks.z);
 }`;
@@ -167,9 +206,10 @@ precision highp float;
 in vec3 normal;
 in vec3 toEye;
 in vec4 layer;
+in vec4 path;
 uniform vec3 toKey, toSide, edge, paper;
-uniform float gloss, exposure;
-out vec4 colour;
+uniform float gloss, exposure, heavy;
+${leafGather}
 ${leafRoll}
 float grain(float x) {
   x += layer.w * 50.0;
@@ -188,7 +228,7 @@ void main() {
   float e = 0.4 + 1.15 * max(dot(n, toSide), 0.0) + 0.75 * max(dot(n, toKey), 0.0);
   vec3 c = (layer.z < 1.5 ? edge : paper * 0.8) * cut * e * exposure;
   c += gloss * 0.05 * pow(max(dot(r, toSide), 0.0), 8.0) * cut;
-  colour = vec4(roll(c), 1.0);
+  expose(roll(c), 1.0 + heavy * (1.0 - step(1.5, layer.z)), path.xy);
 }`;
 
 export const leafDeskVert = `#version 300 es
@@ -206,7 +246,7 @@ uniform vec3 eye, right, up, ahead, toKey, desk;
 uniform vec2 lens;
 uniform vec4 page, along;
 uniform float level, exposure, shade, bulk;
-out vec4 colour;
+${leafGather}
 float box(vec2 p, vec2 lo, vec2 hi, float r) {
   vec2 d = abs(p - (lo + hi) * 0.5) - (hi - lo) * 0.5;
   return 1.0 - smoothstep(-r, r, length(max(d, 0.0)) + min(max(d.x, d.y), 0.0));
@@ -224,5 +264,5 @@ void main() {
   float dark = max(box(q - off, lo, hi, bulk * 0.5), max(box(q, lo, hi, 0.05), 0.55 * box(q, lo, hi, 0.22)));
   vec3 v = -normalize(ray);
   float sheen = pow(max(dot(reflect(-v, vec3(0.0, 0.0, 1.0)), toKey), 0.0), 9.0) * 0.05;
-  colour = vec4((desk * 1.35 * pool * sqrt(pool) + sheen * pool) * exposure * (1.0 - 0.92 * shade * dark), 1.0);
+  expose((desk * 1.35 * pool * sqrt(pool) + sheen * pool) * exposure * (1.0 - 0.92 * shade * dark), 1.0, vec2(0.0));
 }`;

@@ -26,7 +26,7 @@
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
  * · 畫面必須停得住：前一張燒的時候是靜止的，影片會繼續播。
- * · 用在點擊換頁時把開始前停留設為 0，按下就卡片。總長約 2.9 秒，火勢調高會更快。
+ * · 用在點擊換頁時把開始前停留設為 0，按下就卡片。到下一張對正約 2.5 秒，火勢調高會更快。
  * · 停著的時候沒有任何調色或顆粒，看到的就是原圖。
  * · 片頭文字只有換回前一張時讀得到，用兩到五個字母最清楚；清空就是素面色格。
  *
@@ -38,7 +38,7 @@
  *   y            0.46                  0.1–0.9                   熱點上下
  *   heat         1                     0.5–2 ×                   火勢：燒穿整格的速度
  *   bubble       0.6                   0–1                       氣泡大小：小 = 細密的泡沫，大 = 少數幾個大水泡
- *   slip         0.5                   0–1.5 齒孔                卡片滑動：卡住時膠卷滑開多少
+ *   slip         -0.4                  -1.5–1.5 齒孔             卡片滑動：卡住時膠卷滑開多少；正 = 往上，會切到畫面上緣的字
  *   scratches    0.5                   0–1                       刮痕：只在機器出狀況時看得到
  *   emulsion     '#e8861c'             顏色                      燒焦的顏色：乳劑受熱後透出的顏色
  *   lamp         '#fff0d8'             顏色                      燈光顏色
@@ -1850,6 +1850,7 @@ const burnStripKit = `
 uniform sampler2D sheet, noise;
 uniform vec4 view;    // strip position in frames, zoom, sideways, tilt
 uniform float aspect, edge, scratch, clock;
+uniform vec2 px;
 uniform vec3 lamp;
 const float PITCH = 1.055;
 vec2 onStrip(vec2 uv) { // x: 0..1 across the picture, y: stage heights along the strip
@@ -1871,7 +1872,8 @@ vec4 border(vec2 p, float soft, vec2 uv) {
   float x = r > 0.0 ? 0.5 + 0.5 * r / edge : 0.5 * (1.0 - l / edge);
   float y = p.y / PITCH;
   // Past the edge of the strip nothing stops the light.
-  float past = smoothstep(1.0, 1.0 + 0.012 / view.y + soft * 0.3, side / edge);
+  float past = smoothstep(1.0, 1.0 + max(0.012, 2.4 / (px.x * edge)) / view.y + soft * 0.3, side / edge);
+  past *= past; // the lamp is brighter than white: in equal parts it would eat the soft edge
   vec3 t = textureLod(sheet, vec2(x, y), max(soft * 5.0, -log2(view.y))).rgb;
   return vec4(mix((t * t * 3.0 + 0.004) * lamp, bulb(uv), past), 1.0);
 }
@@ -1889,7 +1891,6 @@ precision highp float; in vec2 uv; out vec4 o;
 uniform sampler2D pic, level, big, small;
 uniform float reach, focus, flick, on, fine, held;
 uniform vec3 amber;
-uniform vec2 px;
 uniform int taps;
 ${glslKit}${burnStripKit}
 vec3 soft(vec2 p, float r) {
@@ -1909,7 +1910,6 @@ void main() {
   float at = p.y / PITCH + (PITCH - 1.0) * 0.5 / PITCH;
   float frame = floor(at);
   vec2 q = vec2(p.x, p.y - frame * PITCH); // inside this frame
-  if (rim.a > 0.0) { o = vec4(rim.rgb * flick, 1.0); return; }
   /* The lamp heats what stands in the gate: a little of the next frame too, if the strip slipped. */
   vec2 b = vec2(p.x, p.y - held * PITCH);
   vec4 lv = textureLod(level, b, 0.0);
@@ -1939,8 +1939,11 @@ void main() {
     // Openings start in the middle of a blister, where it is thinnest; the walls go last.
     e = mix(s, sA, smoothstep(0.0, 0.4, A.b)) + 0.11 * (A.b - 0.62) + 0.045 * (B.b - 0.6) + (fog.b - 0.5) * 0.05;
   }
-  float w = (length(lv.gb) + 0.22 / fine) / (px.y * view.y) * (0.7 + 0.8 * focus);
+  // The edge is as wide as a pixel is here, never less: on a small canvas a fixed width would step.
+  float w = clamp(fwidth(e) * (0.75 + 0.7 * focus), (length(lv.gb) + 0.22 / fine) / (px.y * view.y) * 0.5, 0.12);
+  if (rim.a > 0.0) { o = vec4(rim.rgb * flick, 1.0); return; }
   float open = smoothstep(-w, w, e);
+  open *= open; // the lamp outshines the film: equal parts would look like all lamp, and step
 
   /* The bare lamp, with a little smoke in front of it. */
   float smoke = textureLod(noise, b * vec2(aspect, 0.7) * 0.3 + vec2(fog.g * 0.1, clock * 0.22), 2.0).r;
@@ -1966,10 +1969,10 @@ void main() {
   float cres = pow(max(0.0, dot(n, -out1) * 1.1 + 0.05), 3.0);
   c += lamp * mix(vec3(1.0), amber, 0.5) * cres * 2.2 * (onA + onB * 0.5) * (1.0 - 0.5 * cook);
 
-  float chr = smoothstep(-0.13, -0.02, e);
+  float chr = smoothstep(-0.13 - w, -0.02, e);
   c *= 1.0 - 0.97 * chr;
   // The very edge is thin enough to glow through.
-  float ember = smoothstep(-0.02, -0.004, e) * (1.0 - open);
+  float ember = smoothstep(-0.02 - w, -0.004, e) * (1.0 - open);
   c += amber * lamp * ember * 1.3;
   c = mix(c, c * (1.0 + 0.22 * warm), 1.0 - cook);
 
@@ -1985,9 +1988,13 @@ uniform sampler2D one, two, word;
 uniform float smear, focus, flick, on, burnt, cue, held;
 uniform int taps;
 uniform vec3 mark, char1;
-uniform vec2 px;
 ${glslKit}${burnStripKit}
-vec3 at(vec2 p, float lod) {
+/* A line as thick as 2a, already smeared by 2s: what is left between two samples of the exposure. */
+float drawn(float d, float a, float s) {
+  float lo = min(a, s), hi = max(a, s);
+  return clamp((a + s - abs(d)) / (2.0 * lo), 0.0, 1.0) * min(1.0, a / hi);
+}
+vec3 at(vec2 p, float lod, float gap) {
   vec4 rim = border(p, focus * 0.1, uv);
   if (rim.a > 0.0) return rim.rgb;
   float f = floor(p.y / PITCH + (PITCH - 1.0) * 0.5 / PITCH);
@@ -2009,7 +2016,9 @@ vec3 at(vec2 p, float lod) {
   else if (f > 2.5 && f < 3.5) c = mark * 1.25 * (1.0 - textureLod(word, q, lod * 0.6).r);
   else { // framing chart
     float r = length(m), short1 = min(aspect, 1.0);
-    float ring = 1.0 - smoothstep(0.002, 0.005, abs(r - short1 * 0.4)), cross1 = 1.0 - smoothstep(0.0015, 0.004, min(abs(m.x), abs(m.y)));
+    float thin = 0.75 / (px.y * view.y);
+    float ring = drawn(r - short1 * 0.4, 0.0035, max(thin, gap * abs(m.y) / max(r, 0.01)));
+    float cross1 = max(drawn(m.x, 0.0028, thin), drawn(m.y, 0.0028, max(thin, gap)));
     c = f > 3.5 ? lamp * max(ring, cross1) : vec3(0.0);
   }
   c += lamp * lines(p) * scratch * on * (0.12 + 0.3 * c);
@@ -2019,9 +2028,10 @@ void main() {
   vec2 p = onStrip(uv);
   float n = float(taps), lod = max(0.0, -log2(view.y) - 0.4) + focus * 2.5 + (smear > 0.0 ? max(0.0, log2(smear * PITCH * px.y / n) * 0.7) : 0.0);
   vec3 c = vec3(0.0);
+  float gap = smear * PITCH / n * 0.5;
   for (int i = 0; i < 16; i++) {
     if (i >= taps) break;
-    c += at(p + vec2(0.0, ((float(i) + 0.5) / n - 0.5) * smear * PITCH), lod);
+    c += at(p + vec2(0.0, ((float(i) + 0.5) / n - 0.5) * smear * PITCH), lod, gap);
   }
   c /= n;
   /* Cue mark: a hole punched in the corner of the picture. */
@@ -2396,7 +2406,7 @@ const params = {
   y: num(0.46, '熱點上下', { min: 0.1, max: 0.9 }),
   heat: num(1, '火勢', { min: 0.5, max: 2, step: 0.05, unit: '×', hint: '燒穿整格的速度' }),
   bubble: num(0.6, '氣泡大小', { min: 0, max: 1, hint: '小 = 細密的泡沫，大 = 少數幾個大水泡' }),
-  slip: num(0.5, '卡片滑動', { min: 0, max: 1.5, step: 0.05, unit: '齒孔', hint: '卡住時膠卷滑開多少' }),
+  slip: num(-0.4, '卡片滑動', { min: -1.5, max: 1.5, step: 0.05, unit: '齒孔', hint: '卡住時膠卷滑開多少；正 = 往上，會切到畫面上緣的字' }),
   scratches: num(0.5, '刮痕', { min: 0, max: 1, hint: '只在機器出狀況時看得到' }),
   emulsion: color('#e8861c', '燒焦的顏色', { hint: '乳劑受熱後透出的顏色' }),
   lamp: color('#fff0d8', '燈光顏色'),
@@ -2413,7 +2423,7 @@ const GONE = 2.35;
 
 /** The moments everything else hangs on. */
 const moments = (o: Options) => {
-  const jam = o.wait, open = jam + 0.72, white = open + 1.3 / o.heat, run = white + 0.14, lock = run + 0.62;
+  const jam = o.wait, open = jam + 0.72, white = open + 1.3 / o.heat, run = white - 0.16, lock = run + 0.62;
   return { jam, open, white, run, lock, hold: lock + 2.05 };
 };
 
@@ -2436,19 +2446,19 @@ function score(o: Options): Score {
       burn: { label: '燒穿', count: 1, keys: [
         { t: jam, v: COLD, e: [0.2, 0.3, 0.6, 1] }, { t: open - 0.12, v: -0.09, e: 'linear' }, { t: open + 0.06, v: 0.0, e: [0.1, 0.7, 0.5, 1] },
         { t: open + 0.36 * k, v: 0.24, e: [0.5, 0, 0.5, 1] }, { t: open + 0.56 * k, v: 0.72, e: [0.2, 0.5, 0.6, 1] },
-        { t: open + 0.8 * k, v: 0.9, e: [0.5, 0, 0.7, 0.7] }, { t: white, v: GONE, e: 'hold' }, { t: hold, v: COLD },
+        { t: open + 0.8 * k, v: 0.9, e: [0.5, 0, 0.7, 0.8] }, { t: white - 0.1, v: 1.9, e: 'linear' }, { t: white + 0.1, v: GONE, e: 'hold' }, { t: hold, v: COLD },
       ] },
       focus: { label: '失焦', count: 1, keys: [
-        { t: jam + 0.2, v: 0, e: curves.swing }, { t: open - 0.05, v: 1, e: 'linear' }, { t: white, v: 1, e: 'linear' }, { t: run, v: 0.5, e: 'linear' },
+        { t: jam + 0.2, v: 0, e: curves.swing }, { t: open - 0.05, v: 1, e: 'linear' }, { t: run, v: 1, e: 'linear' }, { t: run + 0.2, v: 0.5, e: 'linear' },
         { t: lock + 0.05, v: 0.5, e: curves.swing }, { t: lock + 0.34, v: 0, e: 'linear' }, { t: home - 0.3, v: 0, e: 'linear' }, { t: home, v: 0.2, e: curves.swing }, { t: home + 0.24, v: 0 },
       ] },
       zoom: { label: '畫面大小', unit: '×', count: 1, keys: [
-        { t: jam, v: 1, e: curves.snap }, { t: jam + 0.1, v: 1.012, e: 'linear' }, { t: white, v: 1.07, e: curves.swing }, { t: run + 0.24, v: 0.77, e: 'linear' },
+        { t: jam, v: 1, e: curves.snap }, { t: jam + 0.1, v: 1.012, e: 'linear' }, { t: run - 0.22, v: 1.06, e: [0.5, 0, 0.4, 1] }, { t: run + 0.2, v: 0.77, e: 'linear' },
         { t: lock - 0.04, v: 0.8, e: [0.5, 0, 0.1, 1] }, { t: lock + 0.24, v: 1.008, e: curves.swing }, { t: lock + 0.5, v: 1, e: 'linear' }, { t: hold + 0.24, v: 1, e: [0.5, 0, 0.15, 1] }, { t: red - 0.04, v: 0.44, e: 'linear' },
         { t: red + 0.12, v: 0.45, e: [0.6, 0, 0.2, 1] }, { t: home + 0.12, v: 1.012, e: curves.swing }, { t: end - 0.02, v: 1 },
       ] },
       shake: { label: '機身抖動', count: 1, keys: [
-        { t: jam, v: 0, e: 'hold' }, { t: jam + 0.001, v: 1, e: 'linear' }, { t: jam + 0.3, v: 0.25, e: 'linear' }, { t: white, v: 0.3, e: 'linear' }, { t: run, v: 1, e: 'linear' },
+        { t: jam, v: 0, e: 'hold' }, { t: jam + 0.001, v: 1, e: 'linear' }, { t: jam + 0.3, v: 0.25, e: 'linear' }, { t: run - 0.05, v: 0.3, e: 'linear' }, { t: run + 0.05, v: 1, e: 'linear' },
         { t: lock, v: 1, e: curves.settle }, { t: lock + 0.5, v: 0, e: 'linear' }, { t: hold + 0.2, v: 0, e: 'linear' }, { t: pull, v: 0.5, e: 'linear' },
         { t: home, v: 0.5, e: curves.settle }, { t: home + 0.36, v: 0 },
       ] },
@@ -2574,7 +2584,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     s.x = nx; s.y = ny; s.down = q.down;
 
     if (pressed && s.mode !== 'fire') {
-      if (s.tau < m.white - 0.25) {
+      if (s.tau < m.run - 0.1) {
         s.tau = Math.max(s.tau, m.jam);
         s.mode = 'hold';
         const reach = at(host.score, 'burn', s.tau);
@@ -2621,9 +2631,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     } else if (s.mode === 'fire') {
       if (s.front > 0) s.rate = Math.min(3.6, s.rate + STEP * 3.2 * o.heat);
       const left = Math.max(STEP, (s.last - s.front) / s.rate);
-      s.tauRate = Math.min(4, Math.max(0, (m.white - s.tau) / left));
+      s.tauRate = Math.min(4, Math.max(0, (m.run - s.tau) / left));
       s.front += (s.front < 0 ? 2.2 : s.rate) * STEP; // catching up with what is hot already, then through the rest
-      if (s.front >= s.last) { s.tau = Math.max(s.tau, m.white); s.tauRate = 1; s.mode = 'free'; }
+      if (s.front >= s.last) { s.tau = Math.max(s.tau, m.run); s.tauRate = 1; s.mode = 'free'; }
     } else s.tauRate = 1;
 
     if (s.mode === 'pull' && s.down) {
@@ -2741,7 +2751,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           g.begin(frame);
           reach = 0;
           map = touched;
-          if (tau >= m.white) reach = GONE;
+          if (tau >= m.run) reach = GONE;
         }
         film.use({ ...shared, pic: one, level: map, big, small, reach, fine, amber, taps: still ? 14 : 6 });
         g.draw();

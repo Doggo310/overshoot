@@ -22,7 +22,7 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　fold 摺合、lift 離地、turn 翻身、camera 鏡頭、jolt 落地震動、flip 翻頁、lean 回程側傾
+ * 軌道　fold 摺合、lift 離地、turn 翻身、camera 鏡頭、jolt 落地重量、flip 翻頁、lean 回程側傾
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
  * · 停下時摺線完全消失，前後兩張都是原圖。圖片、影片、截圖都能用；深色圖片請配淺桌面，紙塊才看得清楚。
@@ -54,6 +54,7 @@
  *   trigger      'visible'             visible | hover | click | manual  觸發方式
  *   interactive  true                  true | false              可以拖曳：關閉後不理會滑鼠和手指
  *   keepTake     false                 true | false              保留手勢：循環時重播剛才的手勢，而不是回到示範
+ *   seed         1                     1–99                      隨機種子：同一個數字永遠得到同一段動作
  *   quality      0                     0–1                       畫質：0 = 依裝置自動調整，1 = 固定最高
  */
 
@@ -1484,58 +1485,180 @@ class GL {
 const resizers = new WeakMap();
 const longIndex = new WeakMap();
 
+/* =================================================================================== core/rand */
+
+const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+const smooth = (a, b, x) => {
+  const p = clamp((x - a) / (b - a));
+  return p * p * (3 - 2 * p);
+};
+
+/* ========================================================================== pieces/miura/smear */
+
 /**
- * True motion blur: draw the scene several times across the open shutter and average in linear light.
- * `degrees` is a film shutter angle at 24 fps (180 = 1/48 s).
+ * Motion blur without countable copies. The open shutter is cut into a few moments; each is drawn once, and
+ * every pixel then looks at a slightly different instant between that moment and the next, along the way things
+ * travel there. What is left of the steps is fine grain, and a single moment is enough while playing.
  */
-class Shutter {
-  sum;
+
+/** For the fragment shader of the motion pass: where a point goes from one moment to the next. */
+const miuraSmearGlsl = `
+uniform vec2 smearScale;
+vec4 smearOf(vec4 a, vec4 b) {
+  vec2 v = (b.xy / b.w - a.xy / a.w) * smearScale;
+  return vec4(v / max(1.0, length(v)) * 0.5 + 0.5, 0.0, 1.0);
+}`;
+
+const miuraSmearTile = 8; // texels of the motion map in one tile
+
+/** The fastest thing in every tile, then in the tiles around it. */
+const miuraSmearMost = (n, from) => `#version 300 es
+precision highp float;
+uniform sampler2D src; out vec4 o;
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy), last = textureSize(src, 0) - 1;
+  vec4 most = vec4(0.5, 0.5, 0.0, 1.0); float far = 0.0;
+  for (int j = 0; j < ${n}; j++) for (int i = 0; i < ${n}; i++) {
+    vec4 c = texelFetch(src, clamp(${from} + ivec2(i, j), ivec2(0), last), 0);
+    vec2 v = c.xy - 0.5; float l = dot(v, v);
+    if (l > far) { far = l; most = c; }
+  }
+  o = most;
+}`;
+
+const miuraSmearGather = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D src, own, near;
+uniform vec2 size, tile; uniform float reach, taps, seed, count, share;
+vec2 way(sampler2D m, vec2 q) { return (textureLod(m, q, 0.0).xy * 2.0 - 1.0) * reach; }
+/** The shutter opens and closes softly: hard ends would make a smear look like a solid side of the thing. */
+float open(float d) { float x = (seed + 0.5 + d) / count * 2.0 - 1.0; return 1.0 - 0.92 * x * x; }
+void main() {
+  vec2 p = gl_FragCoord.xy + 5.588238 * seed;
+  float noise = fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+  float other = fract(52.9829189 * fract(dot(p.yx + 17.0, vec2(0.06711056, 0.00583715))));
+  vec4 here = textureLod(src, uv, 0.0);
+  here.a = 1.0 - here.a;
+  // Borders between tiles are blurred by looking a little aside.
+  vec2 big = way(near, uv * tile + (vec2(noise, other) - 0.5) * 0.5 / vec2(textureSize(near, 0)));
+  if (dot(big, big) < 0.3) { o = here * share; return; }
+  // The map is coarse: at an outline the pixel belongs to whatever moves most around it.
+  vec2 cell = 0.7 / vec2(textureSize(own, 0)), mine = way(own, uv);
+  float far = length(mine);
+  for (int i = 0; i < 4; i++) {
+    vec2 v = way(own, uv + cell * vec2(float(i & 1), float(i >> 1)) * 2.0 - cell);
+    if (length(v) > far) { far = length(v); mine = v; }
+  }
+  vec4 sum = vec4(0.0); float all = 0.0;
+  // Alpha tells the last pass how far things were spread here.
+  for (int i = 0; i < 16; i++) {
+    if (float(i) >= taps) break;
+    // Every other look follows the pixel's own way, if it has one.
+    vec2 step1 = (i & 1) == 1 && far > 0.5 ? mine : big;
+    float when = (float(i) + noise) / taps - 0.5, w = open(when);
+    vec2 d = step1 * when, q = uv + d / size;
+    // What is seen there passes over this pixel, or this pixel moves off and lets it be seen. Otherwise both stand still.
+    float need = max(length(d) - 0.75, 0.2);
+    vec4 there = here;
+    if (far * 0.5 >= need || length(way(own, q)) * 0.5 >= need) {
+      there = textureLod(src, q, 0.0);
+      there.a = max(1.0 - there.a, clamp(length(step1) * 0.2 - 0.3, 0.0, 1.0));
+    }
+    sum += there * w;
+    all += w;
+  }
+  o = sum / all * share;
+}`;
+
+class MiuraSmear {
   scene;
-  add;
+  sum;
+  own;
+  tiles;
+  near;
+  most;
+  gather;
   out;
   g;
-  constructor(g, o = {}) {
+  constructor(g) {
     this.g = g;
-    this.scene = g.target(4, 4, { float: true, depth: o.depth });
+    this.scene = g.target(4, 4, { float: true });
     this.sum = g.target(4, 4, { float: true });
-    this.add = g.program(quadVert, `#version 300 es
-precision highp float; in vec2 uv; uniform sampler2D src; uniform float weight; out vec4 o;
-void main() { o = texture(src, uv) * weight; }`);
+    this.own = g.target(4, 4, { float: true, depth: true, linear: false });
+    this.tiles = g.target(4, 4, { float: true, linear: false });
+    this.near = g.target(4, 4, { float: true, linear: false });
+    this.most = [g.program(quadVert, miuraSmearMost(miuraSmearTile, `at * ${miuraSmearTile}`)), g.program(quadVert, miuraSmearMost(3, 'at - 1'))];
+    this.gather = g.program(quadVert, miuraSmearGather);
     this.out = g.program(quadVert, `#version 300 es
-precision highp float; in vec2 uv; uniform sampler2D src; out vec4 o;${glslKit}
-void main() { vec4 c = texture(src, uv); vec3 s = c.a > 0.0 ? toSrgb(c.rgb / c.a) : vec3(0.0); o = vec4((s + dither(gl_FragCoord.xy)) * c.a, c.a); }`);
+precision highp float; in vec2 uv; uniform sampler2D src; uniform float mend, raw; out vec4 o;${glslKit}
+void main() {
+  vec4 c = textureLod(src, uv, 0.0);
+  if (raw > 0.5) c.a = 1.0 - c.a;
+  float k = mend * smoothstep(0.05, 0.3, c.a);
+  if (k > 0.0) {
+    // The grain of a few looks, spread over its neighbours; what stands still is not touched.
+    vec2 e = 1.0 / vec2(textureSize(src, 0));
+    vec4 s = textureLod(src, uv + e * vec2(1.5, 0.5), 0.0) + textureLod(src, uv + e * vec2(-0.5, 1.5), 0.0) + textureLod(src, uv + e * vec2(-1.5, -0.5), 0.0) + textureLod(src, uv + e * vec2(0.5, -1.5), 0.0);
+    c = mix(c, c * 0.12 + s * 0.22, k);
+  }
+  o = vec4(toSrgb(c.rgb) + dither(gl_FragCoord.xy), 1.0);
+}`);
   }
   /**
-   * Call `scene(t)` for each sub-frame. It must draw linear, premultiplied colour into the bound target.
-   * Sub-frames are centred on t, so a paused frame does not lean into the past.
+   * `scene(t, target)` draws one moment in linear light; an alpha below 1 is no transparency
+   * but asks for the grain there to be smoothed while playing. `motion(t, gap, uniforms)` draws the same shapes into
+   * a small map, each point with its place at t and at t + gap. `far` is how many pixels anything travels in all.
    */
-  expose(t, degrees, samples, scene) {
+  expose(t, open, samples, far, still,
+    scene, motion) {
     const { g } = this;
-    const w = g.canvas.width;
-    const h = g.canvas.height;
+    const { gl } = g;
+    const w = g.canvas.width, h = g.canvas.height;
+    const n = Math.max(1, Math.round(samples));
+    const gap = open / n;
+    const reach = Math.max(2, (far / n) * 1.15);
+    const smear = far / n > 1.2;
     g.resize(this.scene, w, h);
-    const n = degrees <= 0 ? 1 : Math.max(1, Math.round(samples));
-    if (n > 1) {
-      g.resize(this.sum, w, h);
-      g.begin(this.sum);
+    if (n > 1 || smear) { g.resize(this.sum, w, h); g.begin(this.sum); }
+    if (smear) {
+      const cell = Math.max(still ? 2 : 3, Math.ceil(reach / 2 / (miuraSmearTile * 0.7)));
+      const mw = Math.ceil(w / cell), mh = Math.ceil(h / cell);
+      g.resize(this.own, mw, mh);
+      for (const m of [this.tiles, this.near]) g.resize(m, Math.ceil(mw / miuraSmearTile), Math.ceil(mh / miuraSmearTile));
     }
-    const open = degrees / 360 / 24;
+    const taps = clamp(Math.ceil((far / n) / (still ? 1.6 : 2.5)), 2, still ? 12 : 16);
+    // How long each moment counts: see open() in the shader.
+    const shares = Array.from({ length: n }, (_, i) => { const x = ((i + 0.5) / n) * 2 - 1; return 1 - 0.92 * (x * x + 1 / (3 * n * n)); });
+    const all = shares.reduce((a, b) => a + b, 0);
     for (let i = 0; i < n; i++) {
+      const at = t + ((i + 0.5) / n - 0.5) * open;
       g.blend('off');
       g.begin(this.scene);
-      scene(n > 1 ? t + ((i + 0.5) / n - 0.5) * open : t, this.scene);
-      if (n > 1) {
-        g.gl.disable(g.gl.DEPTH_TEST);
-        g.blend('add');
-        g.begin(this.sum, null);
-        this.add.use({ src: this.scene, weight: 1 / n });
+      scene(at, this.scene, gap);
+      if (n < 2 && !smear) break;
+      g.blend('off');
+      if (smear) {
+        g.begin(this.own, [0.5, 0.5, 0, 1]);
+        motion(at, gap, { smearScale: [(w * 0.5) / reach, (h * 0.5) / reach] });
+        gl.disable(gl.DEPTH_TEST);
+        g.begin(this.tiles, null);
+        this.most[0].use({ src: this.own });
+        g.draw();
+        g.begin(this.near, null);
+        this.most[1].use({ src: this.tiles });
         g.draw();
       }
+      gl.disable(gl.DEPTH_TEST);
+      g.blend('add');
+      g.begin(this.sum, null);
+      this.gather.use({ src: this.scene, own: this.own, near: this.near, size: [w, h], tile: [this.own.width / miuraSmearTile / this.near.width, this.own.height / miuraSmearTile / this.near.height], reach: smear ? reach : 0, taps, seed: i, count: n, share: smear || n > 1 ? shares[i] / all : 1 });
+      g.draw();
     }
-    g.gl.disable(g.gl.DEPTH_TEST);
+    gl.disable(gl.DEPTH_TEST);
     g.blend('off');
     g.begin(null);
-    this.out.use({ src: n > 1 ? this.sum : this.scene });
+    this.out.use({ src: n > 1 || smear ? this.sum : this.scene, mend: still ? 0 : 1, raw: n > 1 || smear ? 0 : 1 });
     g.draw();
   }
 }
@@ -1543,7 +1666,7 @@ void main() { vec4 c = texture(src, uv); vec3 s = c.a > 0.0 ? toSrgb(c.rgb / c.a
 /* ========================================================================== pieces/miura/paint */
 
 /** Paper, light and shadow of the Miura sheet. One vertex list for panels, cut edges and the picture underneath. */
-const miuraSlots = ['place', 'flat2', 'normal', 'along', 'across', 'gaps', 'folds', 'kind'];
+const miuraSlots = ['place', 'flat2', 'normal', 'along', 'across', 'gaps', 'folds', 'kind', 'next'];
 
 const project = `
 uniform vec3 eye, camR, camU, camF; uniform vec2 lens, aside;
@@ -1571,6 +1694,34 @@ ${project}
 void main() {
   vPlace = place; vFlat = flat2; vNormal = normal; vAlong = along; vAcross = across; vGaps = gaps; vFolds = folds; vKind = kind;
   gl_Position = project(place);
+}`;
+
+const later = `
+uniform vec3 eye2, camR2, camU2, camF2;
+vec4 projectLater(vec3 p) { vec3 d = p - eye2; return vec4(dot(d, camR2) * lens.x, dot(d, camU2) * lens.y, 0.0, dot(d, camF2)); }`;
+
+/** How far every point of the paper and of the table travels until the next moment. */
+const miuraMoveVert = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 place;
+layout(location = 8) in vec3 next;
+out vec4 a, b;
+${project}${later}
+void main() { a = project(place); b = projectLater(next); gl_Position = a; }`;
+const miuraMoveFrag = `#version 300 es
+precision highp float;
+in vec4 a, b; out vec4 o;
+${miuraSmearGlsl}
+void main() { o = smearOf(a, b); }`;
+const miuraMoveGroundFrag = `#version 300 es
+precision highp float;
+in vec2 at; out vec4 o;
+uniform float thick;
+${project}${later}${miuraSmearGlsl}
+void main() {
+  vec3 d = camF + camR * at.x / lens.x + camU * at.y / lens.y;
+  vec3 p = eye + d * ((-thick - eye.z) / d.z);
+  o = smearOf(vec4(at, 0.0, 1.0), projectLater(p));
 }`;
 
 /** The same vertices seen from the lamp: only depth is kept. */
@@ -1740,12 +1891,17 @@ void main() {
   vec3 p = eye + d * ((-thick - eye.z) / d.z);
   vec4 f = texture(foot, p.xy / spread * 0.5 + 0.5);
   float open = (1.0 - 0.62 * f.r) * (1.0 - 0.5 * f.g);
-  float shadow = lit(p, 0.002) * lane(p);
+  float open1 = lit(p, 0.002);
+  // Four neighbours looked in different directions: share what they found.
+  vec2 odd = mod(floor(gl_FragCoord.xy), 2.0) - 0.5;
+  open1 = clamp(open1 - dFdx(open1) * odd.x, 0.0, 1.0);
+  open1 = clamp(open1 - dFdy(open1) * odd.y, 0.0, 1.0);
+  float shadow = open1 * lane(p);
   // One lamp: brighter on its side, falling off across the floor.
   vec2 pool = p.xy - toLamp.xy * 0.4;
   float fall = 1.0 / (1.0 + dot(pool, pool) * 0.9);
   float mottle = 1.0 + (texture(tooth, p.xy * 1.7).b - 0.5) * 0.07;
-  o = vec4(ground * mottle * (0.2 * open * (0.4 + 0.6 * fall) + 1.0 * fall * shadow * (0.5 + 0.5 * open)), 1.0);
+  o = vec4(ground * mottle * (0.2 * open * (0.4 + 0.6 * fall) + 1.0 * fall * shadow * (0.5 + 0.5 * open)), 0.5); // the table has nothing sharp on it: its grain may be smoothed
 }`;
 
 /** Paper tooth, baked once: two directions of slope and the fibres themselves. */
@@ -1862,14 +2018,6 @@ function miuraReach(g, t) {
   const c = Math.cos(t) * Math.tan(g.gamma), s = Math.sin(t) * Math.sin(g.gamma);
   return [(g.cols * (g.p / Math.sin(g.gamma)) * c) / Math.sqrt(1 + c * c) / 2, (g.Q * Math.sqrt(1 - s * s)) / 2];
 }
-
-/* =================================================================================== core/rand */
-
-const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
-const smooth = (a, b, x) => {
-  const p = clamp((x - a) / (b - a));
-  return p * p * (3 - 2 * p);
-};
 
 /* =========================================================================== pieces/miura/hand */
 
@@ -2074,24 +2222,25 @@ const params = {
 
 function score(o, units) {
   const s = o.wait;
-  const shut = s + 1.14, slap = s + 1.68, pull = s + 1.82, flat = pull + 1.5;
+  const shut = s + 1.14, slap = s + 1.66, pull = s + 1.9, flat = pull + 1.6;
   const lag = (0.26 * o.travel) / Math.max(1, units - 1);
-  const hold = flat + 0.26 * o.travel + 1.35;
+  const hold = flat + 0.26 * o.travel + 1.28;
   const flip = 0.62, wave = 1.5 - flip;
   return {
     tracks: {
       fold: { label: '摺合', each: lag, keys: [
         { t: s, v: 0, e: [0.2, 0.6, 0.5, 1] }, { t: s + 0.36, v: 0.13, e: [0.5, 0, 0.35, 1] }, { t: shut - 0.02, v: 1, e: 'linear' },
-        { t: slap, v: 1, e: curves.toss }, { t: slap + 0.05, v: 0.9, e: curves.swing }, { t: pull, v: 1, e: { spring: [1.5, 1 - 0.65 * o.ripple] } }, { t: flat, v: 0 },
+        // It lands on its folds: they give way, carry the weight for a moment, and are pressed shut before the pull.
+        { t: slap, v: 1, e: curves.toss }, { t: slap + 0.045, v: 0.978, e: 'linear' }, { t: slap + 0.15, v: 0.981, e: curves.swing }, { t: pull, v: 1, e: { spring: [2.2, 1 - 0.62 * o.ripple] } }, { t: flat, v: 0 },
       ] },
       lift: { label: '離地', count: 1, keys: [
-        { t: shut - 0.02, v: 0, e: curves.toss }, { t: shut + 0.27, v: 0.42, e: curves.fall }, { t: slap, v: 0 },
+        { t: shut - 0.02, v: 0, e: curves.toss }, { t: shut + 0.25, v: 0.34, e: curves.fall }, { t: slap, v: 0 },
       ] },
       turn: { label: '翻身', unit: '°', count: 1, keys: [{ t: shut, v: 0, e: [0.35, 0.2, 0.6, 0.85] }, { t: slap, v: 360 }] },
       camera: { label: '鏡頭', count: 1, keys: [
         { t: s + 0.2, v: 0, e: [0.6, 0, 0.3, 1] }, { t: shut + 0.05, v: 0.9, e: 'linear' }, { t: pull, v: 1, e: [0.4, 0, 0.1, 1] }, { t: pull + 0.7, v: 0 },
       ] },
-      jolt: { label: '落地震動', count: 1, keys: [{ t: slap, v: 0, e: 'hold' }, { t: slap + 0.001, v: 1, e: curves.settle }, { t: slap + 0.3, v: 0 }] },
+      jolt: { label: '落地重量', count: 1, keys: [{ t: slap, v: 0, e: curves.toss }, { t: slap + 0.045, v: 1, e: 'linear' }, { t: slap + 0.13, v: 0.82, e: curves.swing }, { t: slap + 0.3, v: 0 }] },
       flip: { label: '翻頁', each: wave / Math.max(1, units - 1), keys: [
         { t: hold, v: 0, e: [0.45, 0.05, 0.75, 0.6] }, { t: hold + flip * 0.72, v: 1, e: curves.toss }, { t: hold + flip * 0.85, v: 0.965, e: curves.fall }, { t: hold + flip, v: 1 },
       ] },
@@ -2108,12 +2257,14 @@ const LENS = 0.3;       // half the long side over the distance of the camera
 const THICK = 0.0055;
 const SPREAD = 1.7;     // half the side of the floor that knows about contact
 const FOOT = 144;
-const STRIDE = { place: 3, flat2: 2, normal: 3, along: 3, across: 3, gaps: 4, folds: 4, kind: 1 };
+const STRIDE = { place: 3, flat2: 2, normal: 3, along: 3, across: 3, gaps: 4, folds: 4, kind: 1, next: 3 };
 
 function mount(host) {
   const g = new GL(host.canvas());
   const { gl } = g;
-  const film = new Shutter(g);
+  const film = new MiuraSmear(g);
+  const move = g.program(miuraMoveVert, miuraMoveFrag);
+  const moveFloor = g.program(miuraGroundVert, miuraMoveGroundFrag);
   const paper = [8, 20].map((n) => g.program(miuraVert, miuraFrag(n)));
   const floor = [8, 20].map((n) => g.program(miuraGroundVert, miuraGroundFrag(n)));
   const lampPass = g.program(miuraLampVert, miuraNoneFrag);
@@ -2201,6 +2352,8 @@ function mount(host) {
   let mesh = null;
   const data = {};
   let quads = 0;
+  let names = new Int32Array(0);       // per quad: which part of the paper it is, the same at any time
+  let after = new Float32Array(0);     // places by that name, a moment later
 
   let sim = null;
   let simKey = '';
@@ -2258,6 +2411,8 @@ function mount(host) {
     const room = cols * rows * 4 + 1;
     mesh?.dispose();
     for (const s of miuraSlots) data[s] = new Float32Array(room * 4 * STRIDE[s]);
+    names = new Int32Array(room);
+    after = new Float32Array(room * 12);
     const index = new Uint32Array(room * 6);
     for (let n = 0; n < room; n++) [0, 1, 2, 2, 1, 3].forEach((v, e) => { index[n * 6 + e] = n * 4 + v; });
     mesh = g.mesh(Object.fromEntries(miuraSlots.map((s) => [s, { size: STRIDE[s], data: data[s] }])), miuraSlots, index);
@@ -2279,9 +2434,12 @@ function mount(host) {
   const world = (p, q, z) => (wide ? [p, -q, z] : [q, -p, z]);
   const uv = (p, q) => (wide ? [p / grid.P, q / grid.Q] : [q / grid.Q, p / grid.P]);
 
+  let name = 0;
   /** One panel from its corners (p0q0, p0q1, p1q0, p1q1) in world space. */
   function panel(i, j, c, folds) {
     const s = grid.rows + 1;
+    name = 1 + (i * grid.rows + j) * 4;
+    names[quads] = name;
     const v = quads++ * 4;
     const f = [grid.flatQ[i * s + j], grid.flatQ[i * s + j + 1], grid.flatQ[(i + 1) * s + j], grid.flatQ[(i + 1) * s + j + 1]];
     const n = face(c);
@@ -2303,6 +2461,7 @@ function mount(host) {
   }
   /** The thickness of the sheet along one cut side. */
   function edge(a, b, n) {
+    names[quads] = ++name;
     const v = quads++ * 4;
     const out = unit(cross(minus(b, a), n));
     const along = unit(minus(b, a));
@@ -2322,7 +2481,7 @@ function mount(host) {
   const face = (c) => { const n = unit(cross(minus(c[3], c[0]), minus(c[2], c[1]))); return wide ? n : [-n[0], -n[1], -n[2]]; };
 
   /** The folded sheet, turned over in the air by `turn` and lifted off the ground. */
-  function sheet(turn, lift) {
+  function sheet(turn, lift, press) {
     const { cols, rows } = grid, s = rows + 1;
     const pts = [];
     let mid = 0;
@@ -2337,7 +2496,8 @@ function mount(host) {
       low = Math.min(low, q[2]);
       pts.push(q);
     }
-    for (const q of pts) q[2] += lift - low;
+    // The weight of the landing: lower and wider for a moment.
+    for (const q of pts) { q[0] *= 1 + 0.045 * press; q[1] *= 1 + 0.045 * press; q[2] = (q[2] - low) * (1 - 0.17 * press) + lift; }
     const corners = (i, j) => [pts[i * s + j], pts[i * s + j + 1], pts[(i + 1) * s + j], pts[(i + 1) * s + j + 1]];
     const normals = [];
     for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) normals.push(face(corners(i, j)));
@@ -2368,6 +2528,7 @@ function mount(host) {
       put('place', e, q[0], q[1], 0); put('flat2', e, m[0], m[1]); put('normal', e, 0, 0, 1); put('along', e, y[0], y[1]); put('across', e, x[0], x[1]);
       put('gaps', e, 1, 1, 1, 1); put('folds', e, 0); put('kind', e, 0);
     }
+    names[0] = 0;
     quads = 1;
     for (let j = 0; j < rows; j++) {
       let X = -P / 2, Z = 0, heading = 0, before = 1;
@@ -2407,7 +2568,7 @@ function mount(host) {
     if (!hand && t > s.hold) {
       const lean = at(s, 'lean', t);
       const up = leaves(t);
-      return { resting: t >= s.end, live: Math.min(1, up * 1.4) * smooth(0, 0.16, at(s, 'flip', t)), doors: 0, view: camera(0, lean), leaves: true, second: false };
+      return { resting: t >= s.end, live: Math.min(1, up * 1.4) * smooth(0, 0.16, at(s, 'flip', t)), doors: 0, view: camera(0, lean), leaves: true, second: false, up: false, high: 0 };
     }
     const cue = hand ? (state.running ? state.cue : s.tracks.fold.keys[0].t) : t;
     let most = 0, sum = 0;
@@ -2429,17 +2590,20 @@ function mount(host) {
     const mean = sum / angle.length, room = 0.15 / Math.max(0.05, Math.tan(Math.min(Math.abs(mean), 1.56)));
     for (let v = 0; v < angle.length; v++) angle[v] = mean + room * Math.tanh((angle[v] - mean) / room);
     const view = hand ? state.view : at(s, 'camera', cue);
+    // The lamp stays on until the last wave has gone through the paper, or nobody would see it on a white sheet.
+    const { pull, flat } = cueOf(), lamp = cue > pull ? 1 - smooth(pull + 0.62, Math.min(flat, pull + 1.35), cue) : 0;
     const second = hand ? state.turns % 2 === 1 : false;
     const turn = (at(s, 'turn', cue) * Math.PI) / 180;
     // The pictures change places while the back of the paper is up.
     const over = turn >= Math.PI && !(hand && cue >= cueOf().pull);
     miuraPose(grid, angle, pos);
-    sheet(turn, at(s, 'lift', cue));
-    return { resting: most < 1e-6 && Math.abs(view) < 1e-6, live: smooth(0, 0.34, most), doors: smooth(0.3, 1, view) * 0.85, view: camera(view, 0, at(s, 'jolt', cue), at(s, 'lift', cue)), leaves: false, second: second !== over };
+    const press = at(s, 'jolt', cue);
+    sheet(turn, at(s, 'lift', cue), press);
+    return { resting: most < 1e-6 && Math.abs(view) < 1e-6, live: Math.max(smooth(0, 0.3, most), lamp), doors: smooth(0.3, 1, view) * 0.85, view: camera(view, 0, press, at(s, 'lift', cue)), leaves: false, second: second !== over, up: Math.cos(turn) > 0.7, high: smooth(0.2, 1, view) };
   }
   const cueOf = () => {
     const s = host.score, k = s.tracks.fold.keys, n = k.length;
-    return { start: k[0].t, shut: k[2]?.t ?? k[0].t, pull: k[n - 2].t, hold: s.hold };
+    return { start: k[0].t, shut: k[2]?.t ?? k[0].t, pull: k[n - 2].t, flat: k[n - 1].t + 0.26 * host.opts.travel, hold: s.hold };
   };
 
   function wake() {
@@ -2452,32 +2616,62 @@ function mount(host) {
     sim = new Sim({ dt: MIURA_DT, every: 60, ...rules }, host.input);
   }
 
-  /** Where every corner is on the screen, in pixels from the middle. */
-  let screens = [new Float32Array(0), new Float32Array(0)];
-  function flatten({ view: v }, out) {
-    const d = data.place, w2 = g.canvas.width / 2, h2 = g.canvas.height / 2;
-    for (let i = 0; i < quads * 4; i++) {
-      const x = d[i * 3] - v.eye[0], y = d[i * 3 + 1] - v.eye[1], z = d[i * 3 + 2] - v.eye[2];
-      const w = x * v.f[0] + y * v.f[1] + z * v.f[2];
-      out[i * 2] = ((x * v.r[0] + y * v.r[1] + z * v.r[2]) * v.lens[0] * w2) / w;
-      out[i * 2 + 1] = ((x * v.u[0] + y * v.u[1] + z * v.u[2]) * v.lens[1] * h2) / w;
+  /** Lay the paper out at `t`, and put where each of its points will be `gap` later beside it. Returns both cameras. */
+  function pair(t, clock, gap) {
+    const then = compose(Math.max(0, t + gap), Math.max(0, clock + gap));
+    after.fill(NaN);
+    for (let i = 0; i < quads; i++) after.set(data.place.subarray(i * 12, i * 12 + 12), names[i] * 12);
+    const now = compose(Math.max(0, t), Math.max(0, clock));
+    for (let i = 0; i < quads; i++) {
+      const from = Number.isNaN(after[names[i] * 12]) ? data.place.subarray(i * 12, i * 12 + 12) : after.subarray(names[i] * 12, names[i] * 12 + 12);
+      data.next.set(from, i * 12);
     }
+    return [now, then];
   }
+  const project = (v, d, i) => {
+    const x = d[i] - v.eye[0], y = d[i + 1] - v.eye[1], z = d[i + 2] - v.eye[2];
+    const w = x * v.f[0] + y * v.f[1] + z * v.f[2];
+    return [((x * v.r[0] + y * v.r[1] + z * v.r[2]) * v.lens[0] * g.canvas.width) / 2 / w, ((x * v.u[0] + y * v.u[1] + z * v.u[2]) * v.lens[1] * g.canvas.height) / 2 / w];
+  };
   /** How far the fastest corner travels across the screen while the shutter is open. */
   function travelled(t, clock, open) {
-    const size = (data.place.length / 3) * 2;
-    if (screens[0].length !== size) screens = [new Float32Array(size), new Float32Array(size)];
-    flatten(compose(Math.max(0, t - open / 2), Math.max(0, clock - open / 2)), screens[0]);
-    const n = quads;
-    flatten(compose(t + open / 2, clock + open / 2), screens[1]);
-    if (quads !== n) return 24; // a leaf has just come loose
+    const [a, b] = pair(t - open / 2, clock - open / 2, open);
     let far = 0;
-    for (let i = 0; i < n * 8; i += 2) far = Math.max(far, Math.hypot(screens[1][i] - screens[0][i], screens[1][i + 1] - screens[0][i + 1]));
+    for (let i = 0; i < quads * 12; i += 3) {
+      const p = project(a.view, data.place, i), q = project(b.view, data.next, i);
+      far = Math.max(far, Math.hypot(p[0] - q[0], p[1] - q[1]));
+    }
     return far;
   }
+  /** Draw how everything moves during `gap`: paper first, then the table behind it. */
+  function motion(t, clock, gap, scale) {
+    const [a, b] = pair(t, clock, gap);
+    for (const k of ['place', 'next']) mesh.update(k, data[k].subarray(0, quads * 12));
+    const both = {
+      ...scale, eye: a.view.eye, camR: a.view.r, camU: a.view.u, camF: a.view.f, lens: a.view.lens, aside: [0, 0], thick: THICK,
+      eye2: b.view.eye, camR2: b.view.r, camU2: b.view.u, camF2: b.view.f,
+    };
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    move.use(both);
+    gl.bindVertexArray(mesh.vao);
+    const base = a.leaves ? 6 : 0;
+    gl.drawElements(gl.TRIANGLES, quads * 6 - base, gl.UNSIGNED_INT, base * 4);
+    if (base) {
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(2, 8);
+      gl.drawElements(gl.TRIANGLES, base, gl.UNSIGNED_INT, 0);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+    gl.bindVertexArray(null);
+    moveFloor.use(both);
+    g.draw();
+    gl.disable(gl.DEPTH_TEST);
+  }
 
-  const lampOf = () => {
-    const a = (host.opts.light * Math.PI) / 180, e = 0.63; // about 36° above the table
+  const lampOf = (view) => {
+    // About 36° above the table; higher while the pack is in the air, so that its shadow stays under it.
+    const a = (host.opts.light * Math.PI) / 180, e = 0.63 + 0.33 * view;
     const to = [Math.sin(a) * Math.cos(e), Math.cos(a) * Math.cos(e), Math.sin(e)];
     const r = unit(cross([0, 0, 1], to));
     return { to, r, u: cross(to, r), f: to.map((v) => -v) };
@@ -2490,7 +2684,7 @@ function mount(host) {
     const many = samples > 5 && !m.leaves;
     for (const s of miuraSlots) {
       const n = quads * 4 * STRIDE[s];
-      if (n) M.update(s, data[s].subarray(0, n));
+      if (n && s !== 'next') M.update(s, data[s].subarray(0, n));
     }
     const count = quads * 6;
     /** The picture lying under the leaves casts nothing and never competes with them for depth. */
@@ -2498,7 +2692,7 @@ function mount(host) {
     const paint = (first = base, n = count - base) => { gl.bindVertexArray(M.vao); gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, first * 4); gl.bindVertexArray(null); };
 
     /* the lamp's view, framed on the paper */
-    const lamp = lampOf();
+    const lamp = lampOf(m.high);
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
     const d = data.place;
     for (let i = 0; i < quads * 12; i += 3) [lamp.r, lamp.u, lamp.f].forEach((a, e) => {
@@ -2551,7 +2745,20 @@ function mount(host) {
     gl.enable(gl.DEPTH_TEST);
     const table = () => { tier[1].use({ ...shared, foot, ground: linear(o.ground).slice(0, 3), spread: SPREAD, thick: THICK }); g.draw(); };
     tier[0].use(sheetUniforms);
-    paint();
+    if (!m.up) paint();
+    else {
+      // Where two panels meet at a fold, the side that is turned away must not shine through as a hairline.
+      const print = wide ? gl.BACK : gl.FRONT, lining = wide ? gl.FRONT : gl.BACK;
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(print);
+      paint();
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1, 60);
+      gl.cullFace(lining);
+      paint();
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.disable(gl.CULL_FACE);
+    }
     if (base) {
       // The picture underneath gives way to every leaf that lies on it.
       gl.enable(gl.POLYGON_OFFSET_FILL);
@@ -2594,12 +2801,11 @@ function mount(host) {
       }
       const open = host.opts.shutter / 360 / 24;
       const far = open > 0 ? travelled(t, clock, open) : 0;
-      const samples = far < 1 ? 1 : still ? Math.round(clamp(far / 1.8, 4, m.leaves ? 18 : 32) * (quality > 0.8 ? 1 : 0.5)) : Math.round(clamp(far / 8, 1, 1 + (m.leaves ? 1 : 2) * quality));
+      const samples = far < 1 ? 1 : still ? Math.round(clamp(far / 3.5, 6, m.leaves ? 14 : 24) * (quality > 0.8 ? 1 : 0.5)) : far > 110 && quality > 0.6 && !m.leaves ? 2 : 1;
       let index = 0;
-      film.expose(clock, host.opts.shutter, samples, (now, target) => {
-        const shift = now - clock;
-        render(compose(Math.max(0, t + shift), Math.max(0, now)), target, index++, samples, still, quality, pictures);
-      });
+      film.expose(clock, open, samples, far, still, (now, target) => {
+        render(compose(Math.max(0, t + now - clock), Math.max(0, now)), target, index++, samples, still, quality, pictures);
+      }, (now, gap, scale) => motion(t + now - clock, now, gap, scale));
     },
     dispose() {
       gl.deleteTexture(lampTex.tex);

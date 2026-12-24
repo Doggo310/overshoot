@@ -1,10 +1,10 @@
-import { hash, mix, smooth, type InputTrack, type Touch } from '../../core';
+import { clamp, hash, mix, smooth, type InputTrack, type Touch } from '../../core';
 
 /**
  * The cloth: a sheet of points held together by lengths, lying on a table that is the picture plane.
  * Units: the short side of the stage is 1; x to the right, y up, z towards the camera.
  */
-export const YANK_DT = 1 / 180;
+export const YANK_DT = 1 / 120;
 /** From the camera to the table. The lens is chosen so that the table fills the stage exactly. */
 export const YANK_FAR = 1.95;
 
@@ -45,7 +45,7 @@ export type YankWorld = ReturnType<typeof yankWorld>;
 
 export function yankWorld(plan: YankPlan) {
   const { wide, tall, dx, dy } = plan;
-  const cell = Math.sqrt((wide * tall) / 3800);
+  const cell = Math.sqrt((wide * tall) / 2700);
   const nx = Math.round(wide / cell) + 1, ny = Math.round(tall / cell) + 1;
   const n = nx * ny;
   const lx = wide / (nx - 1), ly = tall / (ny - 1);
@@ -58,6 +58,7 @@ export function yankWorld(plan: YankPlan) {
   }
   const q = new Float32Array(n * 3);      // positions being solved for
   const w = new Float32Array(n);          // 0 = between the fingers
+  const push = new Float32Array(n * 3);   // what evens out the folds of the thrown sheet
   const reach = new Float32Array(n);      // length of cloth between a point and the fingers
 
   const init = (): YankState => {
@@ -112,6 +113,7 @@ export function yankWorld(plan: YankPlan) {
       run(j * nx, 1, nx - 1, nx + 1, diag, shear, shear);
       run(j * nx + 1, 1, nx - 1, nx - 1, diag, shear, shear);
     }
+    if (!bend) return;
     for (let j = 0; j < ny; j++) run(j * nx, 1, nx - 2, 2, lx * 2, bend, 0);
     for (let j = 0; j < ny - 2; j++) run(j * nx, 1, nx, nx * 2, ly * 2, bend, 0);
   };
@@ -219,6 +221,8 @@ export function yankWorld(plan: YankPlan) {
     /* ---- weight and air ---- */
     const airy = mix(2.6, 0.55, plan.weight), fall = 9.8 * mix(0.75, 1.05, plan.weight) * dt;
     const drag = Math.exp(-dt * mix(0.9, 0.35, plan.weight));
+    // Thrown, the sheet is full of air: only broad folds live in it, small ones are gone before they are seen.
+    const calm = s.thrown ? 0.12 : 0.06, even = s.thrown ? 0.03 + 0.05 * smooth(0.3, 0.7, cue.calm) : 0;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const k = j * nx + i, o = k * 3;
       const a = (i ? k - 1 : k) * 3, b = (i < nx - 1 ? k + 1 : k) * 3, c = (j ? k - nx : k) * 3, d = (j < ny - 1 ? k + nx : k) * 3;
@@ -228,8 +232,8 @@ export function yankWorld(plan: YankPlan) {
       const m = Math.sqrt(mx * mx + my * my + mz * mz) || 1;
       mx /= m; my /= m; mz /= m;
       // Neighbours rub on each other: what trembles from thread to thread dies at once, what moves together does not.
-      const calm = 0.05;
       v[o] += (v[a] + v[b] + v[c] + v[d] - 4 * v[o]) * calm; v[o + 1] += (v[a + 1] + v[b + 1] + v[c + 1] + v[d + 1] - 4 * v[o + 1]) * calm; v[o + 2] += (v[a + 2] + v[b + 2] + v[c + 2] + v[d + 2] - 4 * v[o + 2]) * calm;
+      if (even) for (let e = 0; e < 3; e++) push[o + e] = (p[a + e] + p[b + e] + p[c + e] + p[d + e] - 4 * p[o + e] - (e === 0 ? rx[a / 3] + rx[b / 3] - 2 * rx[k] : e === 1 ? ry[c / 3] + ry[d / 3] - 2 * ry[k] : 0)) * even;
       const vn = v[o] * mx + v[o + 1] * my + v[o + 2] * mz;
       const e = -vn * Math.min(0.5, airy * (0.6 + Math.abs(vn)) * dt * 1.6);
       v[o] = (v[o] + mx * e) * drag; v[o + 1] = (v[o + 1] + my * e) * drag; v[o + 2] = (v[o + 2] + mz * e) * drag - fall;
@@ -247,24 +251,30 @@ export function yankWorld(plan: YankPlan) {
         v[o + 2] = (v[o + 2] + (Math.min(0.3, Math.sqrt(X * X + Y * Y) * 0.5) - p[o + 2]) * spring) * brake + fall * c;
       }
     } else if (s.thrown) {
-      /* Air is caught under the sheet and holds it up like a sail; it leaks out, and the folds go out from the middle to the edges. */
-      const c = smooth(0.7, 1, cue.fly), last = smooth(0.6, 0.95, cue.calm), front = cue.calm * 1.95 - 0.25, far = Math.hypot(wide, tall) / 2;
-      const air = c * (1 - smooth(0.05, 0.62, cue.calm));
+      /* Air is caught under the sheet. It is pressed out from the hands towards the free edge, lifts that edge last, and is gone. */
+      const c = smooth(0.7, 1, cue.fly), front = cue.calm * 1.45 - 0.15, last = smooth(0.72, 0.98, cue.calm), full = c * (1 - 0.3 * cue.calm), run = cue.calm * 5, slack = 1 - smooth(0.25, 0.85, cue.calm), deep = 0.085 * Math.sqrt(slack);
+      // The sheet goes with the hands: it neither shoots past them nor springs back when they stop.
+      const go = (side * (plan.cue(t - dt).fly - cue.fly) * long * 1.12) / dt, along = (1 - Math.exp(-dt * 7)) * (1 - smooth(0.0, 0.3, cue.calm));
       for (let k = 0, o = 0; k < n; k++, o += 3) {
-        const r = Math.hypot(rx[k], ry[k]) / far, down = Math.max(last, smooth(-0.35, 0.2, front - r));
-        const rate = 6 * c + 17 * down, spring = rate * rate * dt, brake = Math.exp(-(1.0 + 0.9 * down) * rate * dt);
-        v[o] = (v[o] + (rx[k] - p[o]) * spring) * brake; v[o + 1] = (v[o + 1] + (ry[k] - p[o + 1]) * spring) * brake;
-        // Taut over the pocket in the middle, slack towards the corners.
-        const sail = 0.34 * Math.max(0, 1 - r * r * 1.25) * air * (0.86 + 0.14 * Math.sin(rx[k] * 5.1 - ry[k] * 7.3 + plan.seed)), hold = air * (1 - 0.6 * r) * 70;
-        v[o + 2] = (v[o + 2] + (sail - p[o + 2]) * hold * dt) * Math.exp(-air * 7 * dt) + fall * air * 0.8;
-        const most = -0.5 - 1.3 * r * r;
+        const u = 0.5 - (A[k] / long) * side, b = (B[k] / broad) * 2;
+        v[o + ia] += (go - v[o + ia]) * along;
+        const down = Math.max(last, 1 - smooth(-0.12, 0.3, u - front + 0.1 * b * Math.sin(plan.seed * 2.4))), up = 1 - down;
+        const rate = 5 * c + 17 * down, spring = rate * rate * dt, brake = Math.exp(-(1.0 + 0.9 * down) * rate * dt);
+        // What is still in the air has not opened quite as far yet: a few broad folds, and the edge a little short of its place.
+        const X = A[k] + side * long * 0.05 * u * up * slack, Y = B[k] * (1 - 0.09 * up * slack), folds = Math.sin(B[k] * 13.5 + u * 5.2 + plan.seed - run) * 0.6 + Math.sin(B[k] * 5.3 - u * 12.5 + plan.seed * 2.7 + run) * 0.6;
+        v[o + ia] = (v[o + ia] + (X - p[o + ia]) * spring) * brake; v[o + ib] = (v[o + ib] + (Y - p[o + ib]) * spring) * brake;
+        // Highest in the middle; at the free edge some of it already gets away.
+        const sail = (0.2 * (1 - 0.7 * b * b) * (1 - 0.45 * smooth(0.6, 1, u)) + deep * folds) * full * up, hold = c * up * 240;
+        v[o + 2] = (v[o + 2] + (sail - p[o + 2]) * hold * dt) * Math.exp(-c * up * 17 * dt) + fall * c * up * 0.9;
+        const most = -0.5 - 1.1 * u;
         if (v[o + 2] < most) v[o + 2] += (most - v[o + 2]) * 0.25;
         const press = (8 + 14 * down) * down;
-        v[o + 2] = (v[o + 2] - p[o + 2] * press * press * dt) * Math.exp(-1.6 * press * dt) + fall * down * (1 - air * 0.8);
+        v[o + 2] = (v[o + 2] - p[o + 2] * press * press * dt) * Math.exp(-1.6 * press * dt) + fall * down;
       }
     }
 
-    for (let k = 0; k < n * 3; k++) q[k] = p[k] + v[k] * dt;
+    if (s.thrown) for (let k = 0; k < n * 3; k++) q[k] = p[k] + v[k] * dt + push[k];
+    else for (let k = 0; k < n * 3; k++) q[k] = p[k] + v[k] * dt;
 
     /* ---- the fingers ---- */
     if (s.held) {
@@ -281,9 +291,10 @@ export function yankWorld(plan: YankPlan) {
     if (s.thrown) hands(cue);
 
     /* ---- lengths ---- */
-    const bend = mix(0.0, 0.6, plan.stiff ** 1.5), shear = mix(0.08, 0.6, plan.stiff);
-    for (let it = 0; it < 3; it++) {
-      threads((it & 1) === 0, bend, shear);
+    const bend = s.thrown ? mix(0.3, 0.7, plan.stiff) : mix(0.0, 0.6, plan.stiff ** 1.5), shear = mix(0.08, 0.6, plan.stiff);
+    for (let it = s.thrown ? 1 : 0; it < 3; it++) {
+      threads((it & 1) === 0, it === 1 && !s.thrown ? 0 : bend, shear);
+      if (s.thrown) lip(t - plan.hold);
       if (s.held) for (let k = 0; k < n; k++) {
         if (!w[k]) continue;
         // A yarn runs from the fingers to every point: nothing can lag further behind than it is long.
@@ -293,8 +304,11 @@ export function yankWorld(plan: YankPlan) {
       for (let o = 2; o < n * 3; o += 3) if (q[o] < 0) q[o] = 0;
     }
 
-    layers();
-    for (let o = 2; o < n * 3; o += 3) if (q[o] < 0) q[o] = 0;
+    // The thrown sheet never lies on itself; the pulled one is looked at every other step.
+    if (!s.thrown && Math.round(t / dt) & 1) {
+      layers();
+      for (let o = 2; o < n * 3; o += 3) if (q[o] < 0) q[o] = 0;
+    }
 
     /* The last fraction of a millimetre, where a real sheet would be stopped by friction, is walked home. */
     const left = s.thrown ? plan.end - 0.03 - t : s.back >= 0 ? 0.95 - s.back : 1;
@@ -333,15 +347,43 @@ export function yankWorld(plan: YankPlan) {
     const c = plan.cue(plan.hold), d = plan.cue(plan.hold + 0.02);
     const speed = (side * (c.fly - d.fly) * long * 1.12) / 0.02, up = (d.high - c.high) / 0.02;
     for (let k = 0; k < n; k++) {
-      // u runs from the hands (0) to the free edge (1). It arrives bunched up and opens in flight.
-      const o = k * 3, u = 0.5 - (A[k] / long) * side, b = B[k] / broad;
-      const wave = Math.sin(b * 21 + u * 3 + plan.seed) * 0.016 * (0.4 + u);
-      s.p[o + ia] = A[k] + side * ((1 - c.fly) * long * 1.12 + u * long * 0.1); s.p[o + ib] = B[k] * (0.8 - 0.1 * u);
-      s.p[o + 2] = c.high + wave + Math.sin(u * 5.5) * 0.09;
-      // The free edge is still turned up; it opens on the way and shows the lining once.
-      const roll = Math.max(0, u * long - long + 0.15), turn = roll / 0.07;
-      s.p[o + ia] += side * (roll - Math.sin(turn) * 0.07); s.p[o + 2] += (1 - Math.cos(turn)) * 0.07;
-      s.v[o + ia] = speed * (1 + 0.15 * u); s.v[o + ib] = B[k] * 0.5; s.v[o + 2] = up + Math.cos(u * 5.5) * 0.5;
+      // u runs from the hands (0) to the free edge (1). It arrives bunched up in a few broad folds and opens in flight.
+      const o = k * 3, u = 0.5 - (A[k] / long) * side, b = B[k];
+      const wave = (Math.sin(b * 12.5 + u * 1.6 + plan.seed) * 0.03 + Math.sin(b * 7.1 - u * 2.3 + plan.seed * 2.7) * 0.03) * (1 - 0.6 * u);
+      s.p[o + ia] = A[k] + side * ((1 - c.fly) * long * 1.12 + u * long * 0.03); s.p[o + ib] = B[k] * (0.86 - 0.04 * u);
+      s.p[o + 2] = c.high + wave + Math.sin(u * 5.5) * 0.07;
+      s.v[o + ia] = speed * (1 + 0.12 * u); s.v[o + ib] = B[k] * 0.35; s.v[o + 2] = up + Math.cos(u * 5.5) * 0.4;
+    }
+    for (let k = 0; k < n * 3; k++) q[k] = s.p[k];
+    lip(0, 1);
+    for (let k = 0; k < n * 3; k++) s.p[k] = q[k];
+  }
+  /* The free edge comes in turned up and over, lining outside. It rolls open on the way: the middle first, the corners last. */
+  const na = across ? nx : ny, nb = across ? ny : nx, la = across ? lx : ly;
+  const lead = Math.min(0.48, long * 0.4), rows = Math.max(3, Math.round(lead / la)), root = na - 1 - rows;
+  const place = (m: number, c: number) => { const a = side > 0 ? na - 1 - m : m; return (across ? c * nx + a : a * nx + c) * 3; };
+  const slopeA = new Float32Array(nb), slopeZ = new Float32Array(nb);
+  function lip(age: number, firm = 0.55) {
+    if (age > 0.75) return;
+    for (let c = 0; c < nb; c++) { const o = place(root, c), h = place(root - 3, c); slopeA[c] = q[o + ia] - q[h + ia]; slopeZ[c] = q[o + 2] - q[h + 2]; }
+    for (let pass = 0; pass < 4; pass++) for (const s of [slopeA, slopeZ]) {
+      let before = s[0];
+      for (let c = 1; c < nb - 1; c++) { const now = s[c]; s[c] = now * 0.5 + (before + s[c + 1]) * 0.25; before = now; }
+    }
+    for (let c = 0; c < nb; c++) {
+      const b = (c / (nb - 1)) * 2 - 1, late = 0.1 * b * b + 0.05 * Math.sin(b * 2.2 + plan.seed);
+      const turn = 3.7 * (1 - smooth(0.07, 0.46, age - late));
+      // Once open it is kept from curling under until it lies down.
+      const hold = firm * Math.max(smooth(0.0, 0.9, turn), 0.4 * (1 - smooth(0.55, 0.75, age)));
+      const rise = clamp(slopeZ[c] / Math.max(1e-6, -slopeA[c] * side), -0.7, 0.7), l = Math.hypot(1, rise), ta = -side / l, tz = rise / l, back = side;
+      const o = place(root, c);
+      let x = q[o + ia], z = q[o + 2];
+      for (let m = 1; m <= rows; m++) {
+        const e = (m - 0.5) / rows, a = turn * e * e * (3 - 2 * e) * back, co = Math.cos(a) * la, si = Math.sin(a) * la;
+        x += ta * co + tz * si; z += tz * co - ta * si;
+        const i = place(root + m, c), k = hold * Math.min(1, m / rows * 3);
+        q[i + ia] += (x - q[i + ia]) * k; q[i + 2] += (Math.max(0, z) - q[i + 2]) * k;
+      }
     }
   }
   function hands(c: YankCue) {

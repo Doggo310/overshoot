@@ -1467,59 +1467,126 @@ class GL {
 const resizers = new WeakMap();
 const longIndex = new WeakMap();
 
+/* ============================================================================ pieces/leaf/film */
+
 /**
- * True motion blur: draw the scene several times across the open shutter and average in linear light.
- * `degrees` is a film shutter angle at 24 fps (180 = 1/48 s).
+ * The shutter of this book. A few exposures are added up, and every place also remembers how far it came since
+ * the exposure before. In the end each pixel is drawn out over just that gap, so the exposures close up into
+ * one smear instead of standing beside each other. Alpha is not cover but weight: a thin red edge keeps its
+ * colour while it crosses white paper.
  */
-class Shutter {
-  sum;
-  scene;
-  add;
-  out;
+class LeafFilm {
   g;
-  constructor(g, o = {}) {
+  one;
+  all;
+  add;
+  print;
+  size = '';
+
+  constructor(g) {
     this.g = g;
-    this.scene = g.target(4, 4, { float: true, depth: o.depth });
-    this.sum = g.target(4, 4, { float: true });
+    const { gl } = g;
+    const make = (deep) => ({ fbo: gl.createFramebuffer(), colour: { tex: gl.createTexture(), width: 0, height: 0 }, way: { tex: gl.createTexture(), width: 0, height: 0 }, depth: deep ? gl.createRenderbuffer() : null });
+    this.one = make(true);
+    this.all = make(false);
     this.add = g.program(quadVert, `#version 300 es
-precision highp float; in vec2 uv; uniform sampler2D src; uniform float weight; out vec4 o;
-void main() { o = texture(src, uv) * weight; }`);
-    this.out = g.program(quadVert, `#version 300 es
-precision highp float; in vec2 uv; uniform sampler2D src; out vec4 o;${glslKit}
-void main() { vec4 c = texture(src, uv); vec3 s = c.a > 0.0 ? toSrgb(c.rgb / c.a) : vec3(0.0); o = vec4((s + dither(gl_FragCoord.xy)) * c.a, c.a); }`);
-  }
-  /**
-   * Call `scene(t)` for each sub-frame. It must draw linear, premultiplied colour into the bound target.
-   * Sub-frames are centred on t, so a paused frame does not lean into the past.
-   */
-  expose(t, degrees, samples, scene) {
-    const { g } = this;
-    const w = g.canvas.width;
-    const h = g.canvas.height;
-    g.resize(this.scene, w, h);
-    const n = degrees <= 0 ? 1 : Math.max(1, Math.round(samples));
-    if (n > 1) {
-      g.resize(this.sum, w, h);
-      g.begin(this.sum);
+precision highp float;
+uniform sampler2D colour, way;
+uniform float weight;
+layout(location = 0) out vec4 o;
+layout(location = 1) out vec4 w;
+void main() { ivec2 p = ivec2(gl_FragCoord.xy); o = texelFetch(colour, p, 0) * weight; w = texelFetch(way, p, 0) * weight; }`);
+    this.print = g.program(quadVert, `#version 300 es
+precision highp float;
+in vec2 uv;
+uniform sampler2D colour, way;
+uniform float looks, reach;
+out vec4 o;
+${glslKit}
+void main() {
+  vec2 px = 1.0 / vec2(textureSize(colour, 0));
+  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  // What is fast has the say over what stands still behind it, also just outside of where it was seen.
+  vec4 w = textureLod(way, uv, 0.0);
+  vec2 r = reach * px;
+  w += textureLod(way, uv + r, 0.0) + textureLod(way, uv - r, 0.0) + textureLod(way, uv + vec2(r.x, -r.y), 0.0) + textureLod(way, uv - vec2(r.x, -r.y), 0.0);
+  vec2 v = w.xy / max(w.z, 1e-3);
+  vec4 c = textureLod(colour, uv, 0.0);
+  if (dot(v, v) > 0.25) {
+    // A little more than the gap: the exposures are not spaced quite evenly, because each is shifted within the pixel.
+    v *= 1.0 + 1.4 / length(v);
+    c *= 0.5;
+    float sum = 0.5;
+    for (int i = 0; i < 16; i++) {
+      if (float(i) >= looks) break;
+      float s = (float(i) + grain) / looks - 0.5;
+      c += textureLod(colour, uv + v * s * px, 0.0);
+      sum += 1.0;
     }
-    const open = degrees / 360 / 24;
+    c /= sum;
+  }
+  o = vec4(toSrgb(c.rgb / max(c.a, 1e-4)) + dither(gl_FragCoord.xy), 1.0);
+}`);
+  }
+
+  fit(w, h) {
+    const { gl, half } = this.g;
+    if (this.size === `${w} ${h}`) return;
+    this.size = `${w} ${h}`;
+    for (const t of [this.one, this.all]) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
+      [t.colour, t.way].forEach((x, i) => {
+        gl.bindTexture(gl.TEXTURE_2D, x.tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, half ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, half ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+        for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
+        for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, i ? gl.COLOR_ATTACHMENT1 : gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, x.tex, 0);
+      });
+      if (t.depth) {
+        gl.bindRenderbuffer(gl.RENDERBUFFER, t.depth);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, t.depth);
+      }
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    }
+  }
+
+  /** `reach` is half the widest gap between two exposures, in pixels. `scene` draws exposure i of n: linear light times its weight, and beside it the way it came. */
+  expose(n, looks, reach, scene) {
+    const { g } = this, { gl, canvas } = g;
+    const { width: w, height: h } = canvas;
+    this.fit(w, h);
+    const open = (fbo, clear) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.viewport(0, 0, w, h);
+      gl.clearColor(0, 0, 0, 0);
+      if (clear) gl.clear(clear);
+    };
+    open(this.all.fbo, gl.COLOR_BUFFER_BIT);
     for (let i = 0; i < n; i++) {
       g.blend('off');
-      g.begin(this.scene);
-      scene(n > 1 ? t + ((i + 0.5) / n - 0.5) * open : t, this.scene);
-      if (n > 1) {
-        g.gl.disable(g.gl.DEPTH_TEST);
-        g.blend('add');
-        g.begin(this.sum, null);
-        this.add.use({ src: this.scene, weight: 1 / n });
-        g.draw();
-      }
+      open(this.one.fbo, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      scene(i);
+      gl.disable(gl.DEPTH_TEST);
+      g.blend('add');
+      open(this.all.fbo, 0);
+      this.add.use({ colour: this.one.colour, way: this.one.way, weight: 1 / n });
+      g.draw();
     }
-    g.gl.disable(g.gl.DEPTH_TEST);
     g.blend('off');
     g.begin(null);
-    this.out.use({ src: n > 1 ? this.sum : this.scene });
+    this.print.use({ colour: this.all.colour, way: this.all.way, looks: g.half ? looks : 0, reach });
     g.draw();
+  }
+
+  dispose() {
+    const { gl } = this.g;
+    for (const t of [this.one, this.all]) {
+      gl.deleteFramebuffer(t.fbo);
+      gl.deleteTexture(t.colour.tex);
+      gl.deleteTexture(t.way.tex);
+      if (t.depth) gl.deleteRenderbuffer(t.depth);
+    }
   }
 }
 
@@ -1555,6 +1622,8 @@ const LEAF_ROWS = 9;    // curves along the spine: the corner that is held leads
 const LEAF_DT = 1 / 240;
 
 const BOW = 0.52;
+/** How far from the spine a page has come to lie flat. */
+const GUTTER = 0.24;
 
 /** Angles of a leaf that the thumb still holds. `d` is how far its turn has come: 0 = next, 1 = let go. */
 const held = (d) => 0.55 * Math.exp(Math.min(d, 0) * 0.75) + clamp(d) * 0.95;
@@ -1711,8 +1780,10 @@ const leafCurve = () => {
 /**
  * Lay out one row of a leaf. The curve grows from the root angle to the tip angle; a bow adds an arch between
  * two fixed ends. `rise` is how far above its own root the leaf comes to lie: all roots meet in the spine.
+ * `steep` is the slope it leaves the spine with, downwards: the page opposite goes up with the same one, so that
+ * paper runs through the fold in one line.
  */
-function leafShape(c, row, root, tip, bow, z0, curl, rise) {
+function leafShape(c, row, root, tip, bow, z0, curl, rise, steep = 0) {
   let x = 0, z = z0, before = root + bow;
   const at = row * LEAF_ACROSS;
   const ds = 1 / (LEAF_ACROSS - 1);
@@ -1725,16 +1796,19 @@ function leafShape(c, row, root, tip, bow, z0, curl, rise) {
       z += Math.sin(m) * ds;
     }
     before = a;
-    const near = rise ? Math.exp(-((s / 0.13) ** 2)) : 0;
+    const lies = rise !== 0 || steep !== 0, q = (s / GUTTER) ** 2, near = lies ? Math.exp(-q) : 1;
     c.x[at + k] = x;
-    c.z[at + k] = z + rise * (1 - near);
-    c.a[at + k] = a - (rise ? Math.atan((rise * near * 2 * s) / 0.0169) * (1 - Math.cos(root)) / 2 : 0);
+    c.z[at + k] = z + rise * (1 - near) - steep * s * near;
+    c.a[at + k] = a - (lies ? Math.atan((rise * 2 * s * near) / GUTTER ** 2 - steep * near * (1 - 2 * q)) * (1 - Math.cos(root)) / 2 : 0);
   }
 }
 
-/** The arch of leaf number i in the bowed block: strongest on top, gone at the bottom. */
+/** The arch of leaf number i in the bowed block: strongest on top, gone at the bottom, and it straightens as the leaf
+ * turns: slower than the turn itself, so that no leaf dips under the next. */
 const leafBow = (s, i, n, root) =>
-  s.press * BOW * Math.exp(-Math.max(0, i - s.u) / (n * 0.42)) * (i <= s.u - 1 ? 0 : 1 - smooth(0.1, 0.9, root));
+  s.press * BOW * Math.exp(-Math.max(0, i - s.u) / (n * 0.42)) * (1 - smooth(0.05, 1.45, root));
+/** Slope of the topmost page where it leaves the spine. */
+const leafSteep = (s) => Math.tan(s.press * BOW);
 const share = (x) => { const p = clamp(x * 0.5 + 0.5); return p * p * (3 - 2 * p); };
 
 function gather(n, lo, hi, lamp) {
@@ -1816,6 +1890,10 @@ layout(location = 3) in vec4 back;
 layout(location = 4) in vec4 inks;
 uniform highp sampler2D curves;
 uniform mat4 view;
+uniform highp sampler2D before; // the same table, one exposure earlier
+uniform mat4 viewBefore;
+uniform vec3 frame;             // width and height in pixels; 0 when there is no exposure before
+out vec4 path;                  // way since then in pixels, over depth
 uniform vec4 page;     // origin and direction of u on the stage: x0, dx, y0, dy
 uniform vec4 along;    // direction of v: dx, dy; length of the spine; unused
 uniform vec3 eye, toKey, toSide;
@@ -1835,9 +1913,25 @@ void stand(out vec3 place, out vec3 normal, out vec2 light) {
   light = e.xy;
   gl_Position = view * vec4(place, 1.0);
 }
+/** Where the corner was one exposure ago, so that the shutter can close the gap. */
+void trail() {
+  float k = corner.x, j = corner.y, side = corner.z;
+  ivec2 cell = ivec2(int(k * 2.0 + 0.5), int(mix(leaf.x, leaf.y, side) + j + 0.5));
+  vec4 e = texelFetch(before, cell + ivec2(1, 0), 0), p = texelFetch(before, cell, 0);
+  p.xy -= vec2(-e.w, e.z) * leaf.z * side;
+  vec4 was = viewBefore * vec4(turn(vec3(p.x, j / (ROWS - 1.0) * along.z, p.y)) + vec3(page.x, page.z, 0.0), 1.0);
+  path = vec4((gl_Position.xy / gl_Position.w - was.xy / max(was.w, 0.05)) * 0.5 * frame.xy * frame.z, 0.0, 0.0);
+}
 float sq(float x) { return x * x; }
 /** A lamp seen in the surface: x to the 8th, 32nd. */
 vec2 lobe(vec3 r, vec3 l) { float a = sq(sq(sq(max(dot(r, l), 0.0)))); return vec2(a, sq(sq(a))); }
+`;
+
+/** What the shutter collects: light times weight, and the way it came, the fast louder than the slow. */
+const leafGather = `
+layout(location = 0) out vec4 colour;
+layout(location = 1) out vec4 way;
+void expose(vec3 c, float weight, vec2 v) { float l = min(length(v), 90.0); colour = vec4(c * weight, weight); way = vec4(v / max(length(v), 1e-4) * l * l, l, 0.0); }
 `;
 
 /** Highlights roll over instead of clipping. */
@@ -1867,6 +1961,7 @@ void main() {
   vec3 place, n;
   vec2 lit;
   stand(place, n, lit);
+  trail();
   float side = corner.z;
   vec2 q = vec2(corner.x / (ACROSS - 1.0), corner.y / (ROWS - 1.0));
   // The back reads the right way round once it has landed on the other side.
@@ -1878,7 +1973,10 @@ void main() {
   past = vec4(onPicture(theirs, other), other.x, side < 0.5 ? inks.y : inks.x);
   ink = vec4(what.x, side < 0.5 ? inks.x : inks.y, what.y, 0.0);
   // The lamp hangs over the head of the book: towards the reader the page falls off a little.
-  vec2 l = (side < 0.5 ? lit : lit.yx) / open * mix(1.0, 0.76 + 0.38 * q.y - 0.1 * q.x, life);
+  vec2 l = (side < 0.5 ? lit : lit.yx) / open;
+  // White paper lights white paper: between two pages it never gets as dark as the lamp alone would leave it.
+  l.x = l.x < 1.0 ? l.x / (0.32 + 0.68 * l.x) : 1.0 + 0.8 * (l.x - 1.0);
+  l *= mix(1.0, 0.76 + 0.38 * q.y - 0.1 * q.x, life);
   vec3 v = normalize(eye - place), r = reflect(-v, n);
   float glance = 0.035 + 0.55 * sq(sq(1.0 - clamp(dot(n, v), 0.0, 1.0)));
   light = vec3(l.x, l.y * sheer, gloss * glance * clamp(l.x * 1.4, 0.0, 1.0) * (dot(lobe(r, toKey), vec2(0.8, 4.4)) + lobe(r, toSide).y * 1.7));
@@ -1896,11 +1994,12 @@ in vec4 look;
 in vec4 past;
 in vec4 ink;
 in vec3 light;
+in vec4 path;
 uniform highp sampler2DArray plates; // the two pictures, one behind the other
 uniform vec3 edge, paper;
-uniform float life, exposure, cells;
+uniform float life, exposure, cells, heavy;
 uniform vec2 stage;
-out vec4 colour;
+${leafGather}
 // sRGB to linear without a power: off by less than the eye can tell, and this runs for every pixel of every sub-frame.
 vec3 toLight(vec3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
 float grey(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
@@ -1918,24 +2017,28 @@ void main() {
   s = vec2(s.x + s.y, s.y - s.x) * 0.7071;
   float w = 0.7 * (fwidth(s.x) + fwidth(s.y)) + 0.02;
   float white = clamp((length(fract(s) - 0.5) - sqrt(clamp(1.0 - tone, 0.0, 1.0)) * 0.76) / w + 0.5, 0.0, 1.0);
+  // Dots too small for the pixels there are run together into the tone they stand for.
+  float fine = smoothstep(0.16, 0.42, max(fwidth(s.x), fwidth(s.y)));
   float push = smoothstep(0.06, 0.94, mix(tone, 1.0 - tone, is(kind, 3.0)));
   white = mix(white, push * push, step(kind, 3.5));
   white = mix(white, 1.0 - step(6.5, kind), step(4.5, kind));
   vec2 cut = clamp((1.0 - abs(look.zw)) / fwidth(look.zw) + 0.5, 0.0, 1.0);
   vec3 mine = mix(mix(vec3(0.0036), paper, white), toLight(seen), max(step(kind, 1.5), inset * cut.x * cut.y));
   // The spray creeps a hair's breadth onto every page but the two that matter.
-  float creep = 0.0085 + 0.002 * sin(spot.y * 5.0 + spot.w * 90.0), fw = fwidth(spot.z);
-  mine = mix(mine, edge, clamp((creep - spot.z) / fw + 0.5, 0.0, 1.0) * 0.95 * step(0.5, kind));
+  float creep = 0.0125 + 0.002 * sin(spot.y * 5.0 + spot.w * 90.0), fw = fwidth(spot.z);
+  mine = mix(mine, paper * dot(toLight(seen), vec3(0.2126, 0.7152, 0.0722)), fine * dots);
+  float red = clamp((creep - spot.z) / fw + 0.5, 0.0, 1.0) * 0.95 * step(0.5, kind);
+  mine = mix(mine, edge, red);
   vec3 c = mine * light.x;
-${through ? `  // What comes through has crossed both inks, and the fibres warm it a little.
+${through ? `  // What comes through has crossed both inks.
   vec3 behind = textureLod(plates, vec3(past.xy, past.w), max(lod, 0.0)).rgb;
   behind = toLight(mix(behind, vec3(mix(grey(behind), 1.0 - grey(behind), is(past.z, 3.0))), step(1.5, past.z) * step(past.z, 4.5)));
   behind = mix(behind, mix(paper, vec3(0.0036), step(6.5, past.z)), step(4.5, past.z));
   vec3 both = mine * behind;
-  c += (sqrt(both) * 0.35 + both * 0.75) * light.y * vec3(1.0, 0.95, 0.86);
+  c += (sqrt(both) * 0.35 + both * 0.75) * light.y;
 ` : ''}  c += light.z;
   c = mix(mine, c * exposure, life);
-  colour = vec4(mix(c, roll(c), life), 1.0);
+  expose(mix(c, roll(c), life), 1.0 + heavy * red * life, path.xy);
 }`;
 
 /** Only depth: every pixel is then shaded once, however many leaves are in the air. */
@@ -1952,6 +2055,16 @@ void main() {
   vec3 place;
   vec2 lit;
   stand(place, normal, lit);
+  trail();
+  // A single leaf is thinner than a pixel from here. It is drawn just wide enough not to break up into dots.
+  if (leaf.w < 1.5 && corner.w < 2.5) {
+    vec4 e = texelFetch(curves, ivec2(int(corner.x * 2.0 + 0.5) + 1, int(leaf.x + corner.y + 0.5)), 0);
+    vec3 t = turn(vec3(-e.w, 0.0, e.z)) * leaf.z;
+    vec4 top = view * vec4(place + t * corner.z, 1.0), foot = top - view * vec4(t, 0.0);
+    vec2 d = (top.xy / top.w - foot.xy / foot.w) * 0.5 * frame.xy;
+    float wide = length(d), more = max(0.0, 1.3 * smoothstep(0.02, 0.3, wide) - wide);
+    gl_Position.xy += d / max(wide, 1e-4) * more * (0.5 - corner.z) * 2.0 / frame.xy * gl_Position.w;
+  }
   toEye = eye - place;
   layer = vec4(corner.z, leaf.w, corner.w, inks.z);
 }`;
@@ -1962,9 +2075,10 @@ precision highp float;
 in vec3 normal;
 in vec3 toEye;
 in vec4 layer;
+in vec4 path;
 uniform vec3 toKey, toSide, edge, paper;
-uniform float gloss, exposure;
-out vec4 colour;
+uniform float gloss, exposure, heavy;
+${leafGather}
 ${leafRoll}
 float grain(float x) {
   x += layer.w * 50.0;
@@ -1983,7 +2097,7 @@ void main() {
   float e = 0.4 + 1.15 * max(dot(n, toSide), 0.0) + 0.75 * max(dot(n, toKey), 0.0);
   vec3 c = (layer.z < 1.5 ? edge : paper * 0.8) * cut * e * exposure;
   c += gloss * 0.05 * pow(max(dot(r, toSide), 0.0), 8.0) * cut;
-  colour = vec4(roll(c), 1.0);
+  expose(roll(c), 1.0 + heavy * (1.0 - step(1.5, layer.z)), path.xy);
 }`;
 
 const leafDeskVert = `#version 300 es
@@ -2001,7 +2115,7 @@ uniform vec3 eye, right, up, ahead, toKey, desk;
 uniform vec2 lens;
 uniform vec4 page, along;
 uniform float level, exposure, shade, bulk;
-out vec4 colour;
+${leafGather}
 float box(vec2 p, vec2 lo, vec2 hi, float r) {
   vec2 d = abs(p - (lo + hi) * 0.5) - (hi - lo) * 0.5;
   return 1.0 - smoothstep(-r, r, length(max(d, 0.0)) + min(max(d.x, d.y), 0.0));
@@ -2019,7 +2133,7 @@ void main() {
   float dark = max(box(q - off, lo, hi, bulk * 0.5), max(box(q, lo, hi, 0.05), 0.55 * box(q, lo, hi, 0.22)));
   vec3 v = -normalize(ray);
   float sheen = pow(max(dot(reflect(-v, vec3(0.0, 0.0, 1.0)), toKey), 0.0), 9.0) * 0.05;
-  colour = vec4((desk * 1.35 * pool * sqrt(pool) + sheen * pool) * exposure * (1.0 - 0.92 * shade * dark), 1.0);
+  expose((desk * 1.35 * pool * sqrt(pool) + sheen * pool) * exposure * (1.0 - 0.92 * shade * dark), 1.0, vec2(0.0));
 }`;
 
 /* ==================================================================================== core/sim */
@@ -2149,7 +2263,7 @@ const LEAF_INK = { whole: 0, crop: 1, black: 2, negative: 3, dots: 4, inset: 5, 
 function mount(host) {
   const g = new GL(host.canvas());
   const { gl } = g;
-  const film = new Shutter(g, { depth: true });
+  const film = new LeafFilm(g);
   const paper = g.program(leafVert, leafFrag(false));
   const thin = g.program(leafVert, leafFrag(true));
   const veil = g.program(leafVert, leafDepthFrag);
@@ -2184,12 +2298,14 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
   let count = 0;                 // leaves that turn; one more, number `count`, carries the second picture
   let sheets = [];  // the leaves, the two blocks they lie on, and the heavy one
   let table = { tex: gl.createTexture(), width: LEAF_ACROSS * 2, height: 1 };
+  let before = gl.createTexture(); // the table of the exposure before
   let numbers = new Float32Array(0);
   let lists = []; // fronts and backs in full light, fronts and backs with light behind them, rims
   let prints = [];
   let printKey = '';
   let sim = null;
   let simKey = '';
+  const steps = new Map(); // the last few steps of the simulation, for the moments between them
   const HEAVY = 3;               // place after the leaves: right block, foot of the left block, heavy leaf, top of the left block
   const EXTRA = HEAVY + 1;
 
@@ -2245,9 +2361,11 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
     sheets = Array.from({ length: many }, leafCurve);
     table = { ...table, height: many * LEAF_ROWS };
     numbers = new Float32Array(table.width * table.height * 4);
-    gl.bindTexture(gl.TEXTURE_2D, table.tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, table.width, table.height, 0, gl.RGBA, gl.FLOAT, null);
-    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+    for (const t of [table.tex, before]) {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, table.width, table.height, 0, gl.RGBA, gl.FLOAT, null);
+      for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+    }
   }
 
   /** What is printed on every leaf. The crops move in on the first picture and out of the second, so the riffle has a direction of its own. */
@@ -2288,46 +2406,67 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
     const key = JSON.stringify([o.leaves, o.stiffness, o.binding, host.width, host.height, s.tracks]);
     if (key === simKey && sim) return;
     simKey = key;
+    steps.clear();
     const cue = (t) => ({ riffle: at(s, 'riffle', t), press: at(s, 'press', t), camera: at(s, 'camera', Math.min(t, s.hold)) });
     sim = new Sim({ dt: LEAF_DT, every: 40, ...leafWorld({ count, stiff: o.stiffness, cue, along: alongBook }) }, host.input);
   }
   const still = (key) => ({ out: 0, way: 0, frame: 0, shake: 0, life: 0, shown: [], fast: 0, still: true, whole: key });
 
   const heights = () => {
-    const h = 0.0034 * (40 / count) ** 0.55;               // one leaf
-    const under = 0.075, left = 0.06;                       // blocks that stay where they are
+    const h = 0.0022 * (40 / count) ** 0.55;               // one leaf
+    const under = 0.12, left = 0.1;                         // blocks that stay where they are
     const floor = -(h * (count + 1) + under);
     return { h, under, left, floor, heavy: 0.0075 };
   };
 
-  function lay(i, a, b, bow, right, left, spine, spread) {
+  function lay(i, a, b, bow, right, left, spine, steep, spread) {
     const curl = mix(1.6, 0.9, host.opts.stiffness);
     for (let r = 0; r < LEAF_ROWS; r++) {
       const [da, db] = spread(r / (LEAF_ROWS - 1));
       const root = clamp(a + da, 0, Math.PI);
       const over = (1 - Math.cos(root)) / 2;
-      leafShape(sheets[i], r, root, b + db, bow, mix(right, spine, over), curl, (left - spine) * over);
+      leafShape(sheets[i], r, root, b + db, bow, mix(right, spine, over), curl, (left - spine) * over, steep * over);
     }
   }
 
+  /** The book at any time: an exposure is shorter than a step, and a leaf must not jump in the middle of it. */
+  function between(clock) {
+    const k = Math.floor(clock / LEAF_DT + 1e-6), f = clamp(clock / LEAF_DT - k);
+    const step = (i) => {
+      let s = steps.get(i);
+      if (!s) {
+        s = { ...sim.at((i + 0.01) * LEAF_DT) };
+        for (const q of ['root', 'tip', 'vRoot', 'vTip']) s[q] = s[q].slice();
+        if (steps.size > 24) steps.clear();
+        steps.set(i, s);
+      }
+      return s;
+    };
+    const a = step(k), b = step(k + 1), c = { ...b, slap: a.slap, since: a.since + f * LEAF_DT };
+    for (const q of ['u', 'vu', 'press', 'vPress', 'out', 'vOut', 'grip']) c[q] = mix(a[q], b[q], f);
+    for (const q of ['root', 'tip', 'vRoot', 'vTip']) c[q] = a[q].map((v, i) => mix(v, b[q][i], f));
+    return c;
+  }
+
   function riffle(t, clock) {
-    const s = sim.at(clock);
+    const s = between(clock);
     const n = count;
-    const lead = clock - Math.floor(clock / LEAF_DT + 1e-6) * LEAF_DT;
     let quiet = s.out < 1e-4 && s.press < 1e-3;
     if (quiet) for (let i = 0; i <= n; i++) if (Math.sin(s.root[i]) > 1e-3 || Math.abs(Math.sin(s.tip[i])) > 1e-3) quiet = false;
     if (quiet && (s.u < 0.01 || s.u > n - 0.01)) return still(s.u < 0.01 ? 'from' : 'to');
     const { h, left, floor } = heights();
-    const frame = -h * n * smooth(0, 1, s.u / n), spine = frame - 0.004;
-    blocks(spine);
+    const frame = -h * n * smooth(0, 1, s.u / n), spine = frame - 0.0008;
+    const steep = leafSteep(s);
+    blocks(spine, steep);
     for (let i = 0; i <= n; i++) {
-      const a = clamp(s.root[i] + s.vRoot[i] * lead, 0, Math.PI), b = s.tip[i] + s.vTip[i] * lead;
-      const held = i > s.u - 1 && a < 1.3;
-      lay(i, a, b, leafBow(s, i, n, a), -h * i, floor + left + h * i, spine, (v) => {
+      const a = clamp(s.root[i], 0, Math.PI), b = s.tip[i];
+      // The thumb lets go of a corner, not all at once: the page straightens over the time of one leaf.
+      const held = (1 - smooth(0.1, 1.1, s.u - i)) * (1 - smooth(0.9, 1.5, a));
+      lay(i, a, b, leafBow(s, i, n, a), -h * i, floor + left + h * i, spine, steep, (v) => {
         const off = (v - s.grip) ** 2 * 1.3;
         if (a <= 0 && b <= 0) return [0, 0];
         if (a >= Math.PI && b >= Math.PI) return [0, 0];
-        return held ? [0, -b * 0.42 * off - s.vTip[i] * 0.004 * off] : [-s.vRoot[i] * 0.009 * off, -s.vTip[i] * 0.014 * off];
+        return [-s.vRoot[i] * 0.009 * off * (1 - held), -s.vTip[i] * mix(0.014, 0.004, held) * off - b * 0.42 * off * held];
       });
     }
     const shown = [];
@@ -2348,26 +2487,26 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
     const { h, left, floor, heavy } = heights();
     const flat = () => [0, 0];
     const spine = -h * n - 0.002;
-    blocks(spine);
-    for (let i = 0; i < n; i++) lay(i, Math.PI, Math.PI, 0, 0, floor + left + h * i, spine, flat);
-    lay(n, 0, 0, 0, -h * n, 0, 0, flat);
+    blocks(spine, 0);
+    for (let i = 0; i < n; i++) lay(i, Math.PI, Math.PI, 0, 0, floor + left + h * i, spine, 0, flat);
+    lay(n, 0, 0, 0, -h * n, 0, 0, 0, flat);
     // The fingers lift the free edge first; coming down, the air holds it back.
     const angle = (d) => Math.PI * (1 - at(sc, 'turn', t + d));
     const loose = mix(1.4, 0.6, host.opts.stiffness);
     const a = angle(0), b = angle(mix(0.12, -0.13, smooth(0.15, 0.7, p)) * loose);
-    lay(n + HEAVY, a, b, 0, -h * n + heavy, floor + left + h * n, spine, (v) => {
+    lay(n + HEAVY, a, b, 0, -h * n + heavy, floor + left + h * n, spine, 0, (v) => {
       const later = angle(-0.05 * v) - angle(0);
       return [later * 0.5, later];
     });
     return { out: camera * host.opts.camera, way: at(sc, 'orbit', t), frame: mix(-h * n, -h * n + heavy, smooth(0.2, 0.9, p)), shake: 0, life: smooth(0, 0.6, Math.max(camera, Math.sin(a))), shown: [n - 1, n + HEAVY, n], fast: Math.abs(angle(0.01) - angle(-0.01)) * 50 + Math.abs(at(sc, 'camera', t + 0.01) - at(sc, 'camera', t - 0.01)) * 40, still: false, whole: '' };
   }
 
-  function blocks(spine) {
+  function blocks(spine, steep) {
     const { h, left, floor } = heights();
     const flat = () => [0, 0];
-    lay(count + 1, 0, 0, 0, -h * (count + 1), 0, 0, flat);
-    lay(count + 2, Math.PI, Math.PI, 0, 0, floor, floor, flat);
-    lay(count + EXTRA, Math.PI, Math.PI, 0, 0, floor + left, spine, flat);
+    lay(count + 1, 0, 0, 0, -h * (count + 1), 0, 0, 0, flat);
+    lay(count + 2, Math.PI, Math.PI, 0, 0, floor, floor, 0, flat);
+    lay(count + EXTRA, Math.PI, Math.PI, 0, 0, floor + left, spine, steep, flat);
   }
 
   /* ---- camera ---- */
@@ -2402,6 +2541,25 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
     return { view, eye, right, up, ahead, lens, vec, unit, page, along, W, H };
   }
 
+  /** The leaves as they stand now, for the vertex shader. What was there before is kept as the place they came from. */
+  function write() {
+    const last = table.tex;
+    table = { ...table, tex: before };
+    before = last;
+    const across = LEAF_ACROSS * 2 * 4;
+    for (let i = 0; i < count + 1 + EXTRA; i++) {
+      const c = sheets[i];
+      for (let r = 0; r < LEAF_ROWS; r++) for (let k = 0; k < LEAF_ACROSS; k++) {
+        const p = (i * LEAF_ROWS + r) * across + k * 8, q = r * LEAF_ACROSS + k;
+        const lo = r ? q - LEAF_ACROSS : q, hi = r < LEAF_ROWS - 1 ? q + LEAF_ACROSS : q, per = (LEAF_ROWS - 1) / (hi === lo ? 1 : (hi - lo) / LEAF_ACROSS);
+        numbers[p] = c.x[q]; numbers[p + 1] = c.z[q]; numbers[p + 2] = (c.x[hi] - c.x[lo]) * per; numbers[p + 3] = (c.z[hi] - c.z[lo]) * per;
+        numbers[p + 4] = c.near[q]; numbers[p + 5] = c.far[q]; numbers[p + 6] = Math.cos(c.a[q]); numbers[p + 7] = Math.sin(c.a[q]);
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D, table.tex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, table.width, table.height, gl.RGBA, gl.FLOAT, numbers);
+  }
+
   /** Put numbers in the table and in the lists of what to draw. */
   function pack(pose, lamp, back) {
     const n = count;
@@ -2415,18 +2573,7 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
     sheets[n + EXTRA].near.fill(0.3);
     sheets[n + EXTRA].far.fill(0.3);
     if (!back && sheets[0].a[LEAF_ACROSS - 1] < 3) leafLight(sheets[n + EXTRA], null, sheets[0], lamp);
-    const across = LEAF_ACROSS * 2 * 4;
-    for (let i = 0; i < n + 1 + EXTRA; i++) {
-      const c = sheets[i];
-      for (let r = 0; r < LEAF_ROWS; r++) for (let k = 0; k < LEAF_ACROSS; k++) {
-        const p = (i * LEAF_ROWS + r) * across + k * 8, q = r * LEAF_ACROSS + k;
-        const lo = r ? q - LEAF_ACROSS : q, hi = r < LEAF_ROWS - 1 ? q + LEAF_ACROSS : q, per = (LEAF_ROWS - 1) / (hi === lo ? 1 : (hi - lo) / LEAF_ACROSS);
-        numbers[p] = c.x[q]; numbers[p + 1] = c.z[q]; numbers[p + 2] = (c.x[hi] - c.x[lo]) * per; numbers[p + 3] = (c.z[hi] - c.z[lo]) * per;
-        numbers[p + 4] = c.near[q]; numbers[p + 5] = c.far[q]; numbers[p + 6] = Math.cos(c.a[q]); numbers[p + 7] = Math.sin(c.a[q]);
-      }
-    }
-    gl.bindTexture(gl.TEXTURE_2D, table.tex);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, table.width, table.height, gl.RGBA, gl.FLOAT, numbers);
+    write();
     const list = (l, pieces) => {
       const fill = (name, of) => { pieces.forEach((p, q) => l.room.set(of(p), q * 4)); l.mesh.update(name, l.room.subarray(0, pieces.length * 4)); };
       fill('leaf', (p) => [p.first * LEAF_ROWS, p.last * LEAF_ROWS, p.thick, p.lines]);
@@ -2468,7 +2615,7 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
       if (key !== printKey) { printKey = key; compose(); }
       return count;
     },
-    onInput: (t) => sim?.forget(t),
+    onInput: (t) => (steps.clear(), sim?.forget(t)),
     draw({ t, clock, still: paused, quality }) {
       const o = host.opts, s = host.score;
       develop();
@@ -2476,6 +2623,8 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
       const W = g.canvas.width, H = g.canvas.height;
       const back = t > s.hold && t === clock;
       const moment = (d) => (back ? turnBack(Math.max(s.hold, t + d)) : riffle(clamp(t + d, 0, s.hold), Math.max(0, clock + d)));
+      // In order of time, because a simulation that has to go back starts from its last snapshot.
+      if (!back) moment(-o.shutter / 360 / 24);
       const now = moment(0);
       if (now.still) {
         g.begin(null);
@@ -2486,25 +2635,33 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
       const lamp = { key: Math.PI / 2 - (o.light * Math.PI) / 180, soft: 0.34, shade: o.shadow, sheer: o.sheer, sky: back ? 0.17 : 0.3 };
       const open = leafOpen(lamp);
       const { h, floor, under } = heights();
-      // Every sub-frame is also shifted by part of a pixel, so the same samples blur the motion and smooth the edges.
-      // The exposure never outruns the samples: a leaf that is thrown leaves a smear, not a row of ghosts.
+      // The exposure never outruns the samples: what lies between two of them is closed by the film, and that only goes so far.
       const streak = (now.fast * (o.shutter / 360 / 24) * Math.max(W, H)) / 1.4;
-      const samples = paused ? Math.round(clamp(streak / 2.5, 6, quality > 0.8 ? 16 : 9)) : quality > 0.4 ? 4 : 3;
-      const shutter = o.shutter * Math.min(1, (samples * (paused ? 2.5 : 3.5)) / Math.max(streak, 1));
-      let turn = 0;
-      film.expose(0, 360, samples, (when) => {
-        const pose = moment((when * shutter) / 360);
+      const samples = paused ? Math.round(clamp(streak / 3, 6, quality > 0.8 ? 20 : 10)) : quality > 0.8 ? 4 : 3;
+      const shutter = o.shutter * Math.min(1, (samples * (paused ? 6 : 12)) / Math.max(streak, 1));
+      const when = (i) => (((i + 0.5) / samples - 0.5) * shutter) / 360 / 24;
+      /** The camera for this moment. Every exposure is shifted by part of a pixel, which smooths the edges. */
+      const stand = (pose, i) => {
         const cam = shoot(pose.still ? { ...now, out: 0 } : pose, back);
-        turn++;
-        const jog = [((turn * 0.7549) % 1) - 0.5, ((turn * 0.5698) % 1) - 0.5];
+        const jog = [(((i + 1) * 0.7549) % 1) - 0.5, (((i + 1) * 0.5698) % 1) - 0.5];
         for (let c = 0; c < 4; c++) for (const e of [0, 1]) cam.view[c * 4 + e] += ((jog[e] * 2) / (e ? H : W)) * cam.view[c * 4 + 3];
+        return cam;
+      };
+      // The first exposure needs to know where the leaves came from, too.
+      let last = moment(when(-1));
+      if (!last.still) write();
+      film.expose(samples, paused ? 12 : quality > 0.4 ? 5 : 4, clamp((streak * shutter) / Math.max(o.shutter, 1) / samples / 2 + 0.5, 1, 6), (i) => {
+        const pose = moment(when(i));
+        const cam = stand(pose, i), was = stand(last, i);
+        const trail = pose.still || last.still ? 0 : 1;
+        last = pose;
         pack(pose.still ? now : pose, lamp, back);
         const toKey = cam.unit(cam.vec(Math.cos(lamp.key), 0.3, Math.sin(lamp.key))), toSide = cam.unit(cam.vec(0.8, -0.28, 0.5));
         const exposure = mix(1, 0.92, pose.life);
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
         const { page, along } = cam;
-        const lit = { curves: table, view: cam.view, page, along, eye: cam.eye, toKey, toSide, edge: linear(o.edge).slice(0, 3), paper: [0.9, 0.9, 0.885], gloss: o.gloss, exposure };
+        const lit = { curves: table, before: { ...table, tex: before }, view: cam.view, viewBefore: was.view, frame: [W, H, trail], heavy: g.half ? 10 : 0, page, along, eye: cam.eye, toKey, toSide, edge: linear(o.edge).slice(0, 3), paper: [0.93, 0.93, 0.93], gloss: o.gloss, exposure };
         const show = (...which) => { for (const i of which) if (lists[i].used) g.draw(lists[i].mesh, undefined, lists[i].used); };
         const face = { ...lit, plates: pictures, life: pose.life, open, sheer: o.sheer * (back ? 1.5 : 0.9), stage: [cam.W, cam.H], cells: 44 / Math.max(cam.W, cam.H * 0.8) };
         gl.enable(gl.CULL_FACE);
@@ -2528,6 +2685,7 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
     },
     dispose() {
       gl.deleteTexture(table.tex);
+      gl.deleteTexture(before);
       gl.deleteTexture(pictures.tex);
       g.dispose();
     },
