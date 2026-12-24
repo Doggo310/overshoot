@@ -85,6 +85,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let drawn: string[] = []; // the character in face.ts, or nothing
   let grids: Grid[] = []; // one per state of the plan
   let further: Grid[] = []; // where each of them creeps to
+  let poses: Grid[] = []; // between the two, right now
+  let done = new Float64Array(0), least = new Float64Array(0);
   let lags: { x: number[]; y: number[] }[] = [];
   let sim: Sim<Pull> | null = null;
   let scale = 1; // px per traced pixel: the same for the whole poster
@@ -152,6 +154,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const all = rows.map((_, r) => { const v = s.cols.slice(first[r], first[r] + rows[r].length); return grow(v, v.indexOf(Math.max(...v))); });
       return lay({ ...s, cols: all.flat(), bands: grow(s.bands, s.bands.indexOf(Math.max(...s.bands))) });
     });
+    poses = grids.map(({ x, y }) => ({ x: x.slice(), y: y.slice() }));
+    done = new Float64Array(plan.beats.length * STRETCH_LAGS);
+    least = new Float64Array(Math.max(R, ...rows.map((row) => row.length)));
     // The seams next to the cell on stage go first, the others are pushed by them.
     lags = plan.states.slice(1).map(({ star }) => {
       let row = 0;
@@ -165,31 +170,44 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     sim = null;
   };
 
-  /** The choreography alone: where every seam is at time t. */
+  /**
+   * The choreography alone: where every seam is at time t. A seam adds up what each hit has done to it so far.
+   * Hits may run into one another and seams may lag as they like: nothing is ever reset, so nothing can jump.
+   */
   const place = (t: number, out: Grid) => {
     const { score } = host;
-    const n = lags.length;
-    const lag = lags[clamp(Math.round(at(score, 'count', t)), 0, n - 1)];
-    const creep = at(score, 'creep', t);
-    for (const axis of ['x', 'y'] as const) {
-      const to = out[axis];
-      for (let s = 0; s < to.length; s++) {
-        const k = clamp(Math.round(at(score, 'count', t, lag[axis][s])), 0, n - 1), f = at(score, 'push', t, lag[axis][s]);
-        const a = grids[k][axis][s], b = grids[k + 1][axis][s];
-        const a2 = a + (further[k][axis][s] - a) * creep, b2 = b + (further[k + 1][axis][s] - b) * creep;
-        to[s] = a2 + (b2 - a2) * f;
-      }
+    const n = lags.length, creep = at(score, 'creep', t);
+    for (let k = 0; k <= n; k++) for (const axis of ['x', 'y'] as const) {
+      const a = grids[k][axis], b = further[k][axis], to = poses[k][axis];
+      for (let s = 0; s < a.length; s++) to[s] = a[s] + (b[s] - a[s]) * creep;
     }
-    // Seams arrive one after another. In between, no neighbour is squeezed below what it is about to have.
-    const k = clamp(Math.round(at(score, 'count', t)), 0, n - 1);
-    const floor = (axis: 'x' | 'y', from: number, cells: number) => {
+    // How much of hit j has reached a seam that answers `lag` steps late: 0 before, 1 after, past 1 on the overshoot.
+    for (let lag = 0; lag < STRETCH_LAGS; lag++) {
+      const k = Math.round(at(score, 'count', t, lag)), f = at(score, 'push', t, lag);
+      for (let j = 0; j < n; j++) done[j * STRETCH_LAGS + lag] = k < j ? 0 : k > j ? 1 : f;
+    }
+    const row = (axis: 'x' | 'y', from: number, cells: number) => {
       const v = out[axis], end = from + cells;
-      const least = (s: number) => 0.85 * Math.min(grids[k][axis][s + 1] - grids[k][axis][s], grids[k + 1][axis][s + 1] - grids[k + 1][axis][s]);
-      for (let s = from; s < end - 1; s++) v[s + 1] = Math.max(v[s + 1], (s === from ? 0 : v[s]) + least(s));
-      for (let s = end - 1; s > from; s--) if (least(s) > 0) v[s] = Math.min(v[s], (s === end - 1 ? 1 : v[s + 1]) - least(s));
+      for (let s = from; s <= end; s++) {
+        v[s] = poses[0][axis][s];
+        for (let j = 0; j < n; j++) v[s] += (poses[j + 1][axis][s] - poses[j][axis][s]) * done[j * STRETCH_LAGS + lags[j][axis][s]];
+      }
+      // Seams arrive one after another. In between, no cell is squeezed below what it would have if they all kept
+      // time: whichever lag gives it least. Those shares never add up to more than there is.
+      least.fill(1, 0, cells);
+      for (let lag = 0; lag < STRETCH_LAGS; lag++) {
+        for (let i = 0, left = 0; i < cells; i++) {
+          let right = poses[0][axis][from + i + 1];
+          for (let j = 0; j < n; j++) right += (poses[j + 1][axis][from + i + 1] - poses[j][axis][from + i + 1]) * clamp(done[j * STRETCH_LAGS + lag]);
+          least[i] = Math.min(least[i], Math.max(0, right - left) * 0.85);
+          left = right;
+        }
+      }
+      for (let i = 0; i < cells - 1; i++) v[from + i + 1] = Math.max(v[from + i + 1], (i ? v[from + i] : 0) + least[i]);
+      for (let i = cells - 1; i > 0; i--) v[from + i] = Math.min(v[from + i], (i === cells - 1 ? 1 : v[from + i + 1]) - least[i]);
     };
-    plan.rows.forEach((row, r) => floor('x', seat(r), row.length));
-    floor('y', 0, plan.rows.length);
+    plan.rows.forEach((cells, r) => row('x', seat(r), cells.length));
+    row('y', 0, plan.rows.length);
   };
   /** Seams push one another but never cross, and never leave the stage: no letter is cut by its edge. */
   const tidy = (v: Float64Array, from: number, n: number) => {
@@ -341,7 +359,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
       const last = plan.states.length - 1;
       const pushing = Math.round(at(score, 'field', t)), star = pushing < 0 ? -1 : plan.states[Math.min(pushing, last)].star;
-      const k0 = clamp(Math.round(at(score, 'count', t)), 0, last - 1), from = plan.states[k0], to = plan.states[k0 + 1];
+      const k0 = clamp(Math.round(at(score, 'count', t)), 0, last - 1);
+      /** Opening or closing, or only just done with it: some seams are late. */
+      const swaps = (shut: (s: StretchState) => boolean) => shut(plan.states[Math.max(0, k0 - 1)]) || shut(plan.states[k0]) || shut(plan.states[k0 + 1]);
       const heft = Math.max(0.05, at(score, 'heft', t));
       for (let r = 0; r < rows.length; r++) {
         const top = now.y[r] * H, high = now.y[r + 1] * H - top;
@@ -351,7 +371,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           if (broad < 0.4) continue;
           if (k === star) { ctx.fillStyle = o.hot; ctx.fillRect(left, top, broad, high); }
           ctx.fillStyle = flip ? o.paper : k === star ? over : o.ink;
-          letter(k, left, top, broad, high, heft, !from.cols[k] || !to.cols[k] || !from.bands[r] || !to.bands[r]);
+          letter(k, left, top, broad, high, heft, swaps((s) => !s.cols[k] || !s.bands[r]));
         }
       }
     },

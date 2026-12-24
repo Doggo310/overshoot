@@ -146,27 +146,33 @@ export function scoreStretch(p: StretchPlan, bpm: number, bounce: number): Score
   const each = 0.026;
   const last = p.beats.length - 1;
   const time = (k: number) => p.beats[k] * beat;
+  // A hit has to be over before the next one draws breath: whatever the pace, each takes its times from the rests around it.
+  const rest = (k: number) => (k < 0 ? 1 : k > last ? 1 : k ? time(k) - time(k - 1) : time(0));
+  const soft = (k: number) => k === p.after; // the aftershock is a recoil, not a blow
+  /** Travel into hit k, the breath before it, and the way home after it. */
+  const go = (k: number) => Math.min(soft(k) ? 0.16 : 0.07, rest(k) * 0.38);
+  const wind = (k: number) => Math.min(0.09, rest(k) * 0.16);
+  const start = (k: number) => time(k) - go(k) - wind(k);
+  const home = (k: number) => Math.min(soft(k) ? 0.3 : 0.19, k < last ? start(k + 1) - time(k) : 1);
   // Every hit: a hint of the other way, four frames of travel, past the mark on the beat, home.
   const push: Key[] = [{ t: 0, v: 0, e: 'hold' }];
   const count: Key[] = [{ t: 0, v: 0, e: 'hold' }];
   const field: Key[] = [{ t: 0, v: 0, e: 'hold' }];
   const creep: Key[] = [{ t: 0, v: 0, e: 'linear' }];
   p.beats.forEach((_, k) => {
-    const t = time(k), before = k ? time(k - 1) : 0;
-    const s = Math.min(1, (t - before) / 0.42); // at a very quick pace everything gets shorter
-    const soft = k === p.after; // the aftershock is a recoil, not a blow
-    const go = soft ? 0.16 : 0.075, home = soft ? 0.3 : 0.19;
-    if (k) count.push({ t: t - (go + 0.09) * s, v: k, e: 'hold' });
+    const t = time(k), from = start(k), off = t - go(k), back = t + home(k);
+    // The slam goes too far as a whole, and the aftershock brings it back: no second overshoot on top.
+    const past = soft(k) || k === last || k === p.lock ? 0 : over;
+    if (k) count.push({ t: from, v: k, e: 'hold' });
     push.push(
-      { t: t - (go + 0.09) * s, v: 0, e: [0.4, 0, 0.6, 1] },
-      { t: t - go * s, v: soft ? 0 : -0.035, e: soft ? [0.4, 0, 0.3, 1] : [0.5, 0, 0.6, 1] },
-      { t, v: 1 + (soft || k === last ? 0 : over), e: [0.35, 0, 0.3, 1] },
-      { t: t + home * s, v: 1, e: 'hold' },
+      { t: from, v: 0, e: [0.4, 0, 0.6, 1] },
+      { t: off, v: soft(k) ? 0 : -0.035, e: soft(k) ? [0.4, 0, 0.3, 1] : [0.5, 0, 0.6, 1] },
+      { t, v: 1 + past, e: [0.35, 0, 0.3, 1] },
+      { t: back, v: 1, e: 'hold' },
     );
-    if (k === p.lock || p.states[k + 1].star !== p.states[k].star) field.push({ t: t - 0.05 * s, v: k + 1, e: 'hold' });
+    if (k === p.lock || p.states[k + 1].star !== p.states[k].star) field.push({ t: t - go(k) * 0.65, v: k + 1, e: 'hold' });
     // Between hits nothing stands quite still.
-    const gap = t - before;
-    creep.push({ t: t - (go + 0.05) * s, v: k === p.leave ? 1 : k ? Math.min(1, gap * 0.7) : 0, e: [0.4, 0, 0.6, 1] }, { t, v: 0, e: 'hold' }, { t: t + home * s, v: 0, e: k === p.after ? [0.3, 0, 0.6, 1] : 'linear' });
+    creep.push({ t: off - wind(k) / 2, v: k === p.leave ? 1 : k ? Math.min(1, rest(k) * 0.7) : 0, e: [0.4, 0, 0.6, 1] }, { t, v: 0, e: 'hold' }, { t: back, v: 0, e: soft(k) ? [0.3, 0, 0.6, 1] : 'linear' });
   });
   // Red is for pushing. During the rest nobody does.
   field.push({ t: time(p.flip) + beat * 0.75, v: -1, e: 'hold' });

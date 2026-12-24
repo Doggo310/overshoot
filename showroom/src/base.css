@@ -1,10 +1,10 @@
 /*
- The room is white, or black at night, and stays out of the way. One colour, used only for what is
+ The room is the paper white of the studio sweep, or black at night, and stays out of the way. One colour, used only for what is
  moving now: playhead, live state. Behind it is blue, ahead of it red, as on an animation table.
 */
 :root {
   color-scheme: light;
-  --ground: #fff; --panel: #fff; --raised: #f0f0ee; --well: #dededb;
+  --ground: #f1f1ef; --panel: #f1f1ef; --raised: #e3e3e0; --well: #d2d2ce;
   --ink: #0a0a0a; --ink-2: #484846; --ink-3: #6e6e6a;
   --line: rgb(0 0 0 / .13); --edge: transparent;
   --now: #f0240a; --now-ink: #0a0a0a; --past: #1767b8; --ahead: #c81d05;

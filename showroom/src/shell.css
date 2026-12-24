@@ -33,6 +33,7 @@
   position: absolute; left: 0; right: 0; bottom: 0; height: 40px; margin: 0; padding: 12px 0 0;
   font-size: 13px; line-height: 18px; color: var(--ink-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
+.bleeds .caption { left: 20px; right: 20px; }
 .caption b { color: var(--ink); font-weight: 600; margin-right: 8px; }
 .caption b + b { font-weight: 500; margin-right: 14px; }
 .caption span { transition: color .2s; }
@@ -336,5 +337,6 @@
   .top nav { display: flex; column-gap: 0; padding: 0 6px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
   .top nav::-webkit-scrollbar { display: none; }
   .top nav button { flex: none; height: 44px; padding: 0 10px; }
-  .health { position: absolute; right: 16px; top: calc(var(--word) * .9 + 9px); min-height: 0; font-size: 12px; }
+  .index { align-items: center; }
+  .top nav + .health { position: absolute; right: 16px; top: calc(var(--word) * .9 + 9px); min-height: 0; font-size: 12px; background: var(--ground); padding-left: 10px; }
 }

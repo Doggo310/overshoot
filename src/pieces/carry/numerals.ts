@@ -31,7 +31,7 @@ export function printNumerals(font: string, drumWidth: number, upright: boolean)
   const rise = Math.max(...boxes.map((m) => m.actualBoundingBoxAscent));
   const drop = Math.max(...boxes.map((m) => m.actualBoundingBoxDescent));
   const wide = Math.max(1, ...boxes.map((m) => m.actualBoundingBoxRight + m.actualBoundingBoxLeft));
-  const [across, down] = upright ? [cell * 0.8, W * 0.86] : [W * 0.86, cell * 0.87];
+  const [across, down] = upright ? [cell * 0.8, W * 0.86] : [W * 0.925, cell * 0.87];
   const k = Math.min(down / Math.max(1, rise + drop), across / wide);
   ctx.font = fontAt(font, probe * k);
   ctx.fillStyle = '#fff';
@@ -68,6 +68,23 @@ export function inkWidth(s: string, font: string): number {
   return Math.max(0.05, (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) / 100);
 }
 
+/** Width of a full stop or the head of a comma in font sizes: a little more than the font's own, because it is round. */
+export const dotWidth = (font: string) => inkWidth('.', font) * 1.16;
+
+/** A round full stop on the baseline, `r` its radius; with a tail it is a comma. Many grotesques only have a slanted block, which reads as dirt here. */
+function point(ctx: CanvasRenderingContext2D, r: number, tail: boolean) {
+  ctx.beginPath();
+  ctx.arc(0, -r, r, 0, Math.PI * 2);
+  if (tail) {
+    ctx.moveTo(r, -r);
+    ctx.bezierCurveTo(r, r * 0.7, r * 0.25, r * 1.75, -r * 0.72, r * 2.2);
+    ctx.lineTo(-r * 1.02, r * 1.62);
+    ctx.bezierCurveTo(-r * 0.35, r * 1.25, r * 0.02, r * 0.7, 0, -r * 0.1);
+    ctx.closePath();
+  }
+  ctx.fill();
+}
+
 /** Something engraved on a disc that never turns. x along the axle, y round it (up is positive), in drum radii. */
 export interface Engraving { text: string; x: number; y: number; size: number; /** The y given is a baseline; otherwise the ink is centred on it. */ baseline: boolean }
 
@@ -89,6 +106,7 @@ export function engrave(list: readonly Engraving[], font: string, x0: number, x1
     ctx.setTransform(1, 0, 0, 1, (e.x - x0) * k, (half - e.y) * k);
     if (upright) ctx.rotate(-Math.PI / 2);
     ctx.scale(s, s);
+    if (e.text === ',' || e.text === '.') { point(ctx, dotWidth(font) * 50, e.text === ','); continue; }
     ctx.fillText(e.text, -(m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, e.baseline ? 0 : (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
   }
   return { canvas: ctx.canvas, x0, span, half };

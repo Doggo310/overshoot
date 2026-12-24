@@ -88,6 +88,7 @@ export class Print {
 
   hang(r: Rect, strip: number) {
     this.strip = strip;
+    this.el.classList.toggle('bleeds', r.x < 0);
     this.rest = { w: Math.round(r.w), h: Math.round(r.h - strip) };
     if (!this.away) this.fit();
     this.place(r);

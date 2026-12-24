@@ -9,14 +9,19 @@ type Node = Leaf | Group;
 
 const row = (weight: number, ...kids: Node[]): Group => ({ dir: 'row', weight, kids });
 const col = (weight: number, ...kids: Node[]): Group => ({ dir: 'col', weight, kids });
+/** A place left empty on purpose. */
+const VOID = '';
+/** The picture that opens the wall runs past the margins to both edges of the window. */
+const OPENER = 'ambiform';
 const isLeaf = (n: Node): n is Leaf => Array.isArray(n);
 
-/** Hung by eye: one large picture opens, the rest change size and side so that no two rows rhyme. */
+/** Hung by eye: one picture opens across the window, the rest change size and side so that no two rows rhyme. */
 const wide = col(1,
-  row(33, ['ambiform', 65], ['stretch', 35]),
-  row(23, ['slitscan', 42], ['carry', 58]),
-  row(28, ['mochi', 36], ['bokeh', 64]),
-  row(22, ['redline', 50], ['stitch', 50]));
+  ['ambiform', 26],
+  row(25, ['stretch', 40], ['carry', 60]),
+  row(27, ['bokeh', 63], [VOID, 9], col(28, [VOID, 30], ['mochi', 70])),
+  row(20, ['redline', 46], ['slitscan', 54]),
+  row(15, [VOID, 66], ['stitch', 34]));
 
 const tall = col(1,
   ['ambiform', 27],
@@ -31,9 +36,9 @@ const phone: Record<string, number> = {
 };
 
 const prune = (n: Node, has: (id: string) => boolean): Node | null => {
-  if (isLeaf(n)) return has(n[0]) ? n : null;
+  if (isLeaf(n)) return n[0] === VOID || has(n[0]) ? n : null;
   const kids = n.kids.map((k) => prune(k, has)).filter((k) => k !== null);
-  return kids.length ? { ...n, kids } : null;
+  return kids.some((k) => !isLeaf(k) || k[0] !== VOID) ? { ...n, kids } : null;
 };
 const leaves = (n: Node): string[] => (isLeaf(n) ? [n[0]] : n.kids.flatMap(leaves));
 
@@ -43,7 +48,7 @@ export interface Wall {
   solve(interest?: (id: string) => number): Map<string, Rect>;
 }
 
-export function compose(ids: string[], width: number, room: number, gap: number, strip: (id: string) => number): Wall {
+export function compose(ids: string[], width: number, room: number, gap: number, margin: number, strip: (id: string) => number): Wall {
   if (width < 640) {
     const out = new Map<string, Rect>();
     let y = 0;
@@ -68,14 +73,14 @@ export function compose(ids: string[], width: number, room: number, gap: number,
     }
     tree = col(1, ...rows);
   }
-  const least = width * (landscape ? 1.62 : 2.35) * (tree && hung.size ? 1 : 0) + Math.ceil(rest.length / 2) * 420;
+  const least = width * (landscape ? 1.84 : 2.35) * (tree && hung.size ? 1 : 0) + Math.ceil(rest.length / 2) * 420;
   const height = Math.max(room, least);
 
   const solve = (interest: (id: string) => number = () => 0) => {
     const out = new Map<string, Rect>();
-    const want = (n: Node): number => (isLeaf(n) ? interest(n[0]) : Math.max(...n.kids.map(want)));
+    const want = (n: Node): number => (isLeaf(n) ? (n[0] === VOID ? 0 : interest(n[0])) : Math.max(...n.kids.map(want)));
     const place = (n: Node, r: Rect) => {
-      if (isLeaf(n)) { out.set(n[0], r); return; }
+      if (isLeaf(n)) { if (n[0] !== VOID) out.set(n[0], n[0] === OPENER ? { ...r, x: -margin, w: width + margin * 2 } : r); return; }
       const weights = n.kids.map((k) => (isLeaf(k) ? k[1] : k.weight) * (1 + 0.3 * want(k)));
       const sum = weights.reduce((a, b) => a + b, 0);
       const free = (n.dir === 'row' ? r.w : r.h) - gap * (n.kids.length - 1);

@@ -4,19 +4,19 @@
    "export": "ambiform",
    "name": "雙面",
    "latin": "Ambiform",
-   "line": "同一排金屬塊，正面讀是一個詞，轉過去是另一個。",
+   "line": "四片薄板，影子先寫出一個詞；轉過去，長成另一個。",
    "webgl2": true,
    "ts": {
     "file": "ambiform.ts",
-    "bytes": 126531,
-    "gzip": 44323,
-    "lines": 2767
+    "bytes": 127813,
+    "gzip": 44739,
+    "lines": 2727
    },
    "js": {
     "file": "ambiform.js",
-    "bytes": 110734,
-    "gzip": 39423,
-    "lines": 2470
+    "bytes": 111975,
+    "gzip": 39809,
+    "lines": 2429
    },
    "core": [
     "params",
@@ -78,15 +78,15 @@
    "webgl2": true,
    "ts": {
     "file": "carry.ts",
-    "bytes": 133854,
-    "gzip": 47369,
-    "lines": 2879
+    "bytes": 139081,
+    "gzip": 49182,
+    "lines": 2960
    },
    "js": {
     "file": "carry.js",
-    "bytes": 116488,
-    "gzip": 41983,
-    "lines": 2546
+    "bytes": 121664,
+    "gzip": 43774,
+    "lines": 2627
    },
    "core": [
     "params",
@@ -251,15 +251,15 @@
    "webgl2": false,
    "ts": {
     "file": "stretch.ts",
-    "bytes": 181416,
-    "gzip": 59451,
-    "lines": 3674
+    "bytes": 183244,
+    "gzip": 60092,
+    "lines": 3700
    },
    "js": {
     "file": "stretch.js",
-    "bytes": 158972,
-    "gzip": 52587,
-    "lines": 3275
+    "bytes": 160722,
+    "gzip": 53220,
+    "lines": 3301
    },
    "core": [
     "params",

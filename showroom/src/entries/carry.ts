@@ -13,7 +13,7 @@ export const entry: Entry = {
   presets: [
     { name: '10,000', options: {} },
     { name: '跨年', options: { from: 1990, to: 2000, digits: 4, group: false, drum: '#f4f4f2', ground: '#f4f4f2', angle: -28 } },
-    { name: '倒數', options: { from: 10, to: 0, digits: 2, angle: 22, crop: 1.05, detent: 1 } },
+    { name: '倒數', options: { from: 10, to: 0, digits: 2, angle: 22, crop: 1.15, detent: 1 } },
   ],
   ground: '#0a0a0a',
   notes: [

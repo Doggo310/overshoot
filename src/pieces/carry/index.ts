@@ -3,7 +3,7 @@ import {
   type CommonOptions, type Host, type InputTrack, type Renderer, type Score, type Target, type Tex, type Values,
 } from '../../core';
 import { CARRY_BOKEH, CARRY_DISCS, CARRY_MAX, carryFrag, carryLens } from './shader';
-import { engrave, inkWidth, leads, printNumerals, type Engraving, type NumeralTable } from './numerals';
+import { dotWidth, engrave, inkWidth, leads, printNumerals, type Engraving, type NumeralTable } from './numerals';
 import { carriedOn, countScore, gearTrain, homeDigit, inputCurve, readCount, type Count, type CountOptions } from './motion';
 
 /**
@@ -26,7 +26,7 @@ const params = {
   accent: color('#f0240a', '主動輪顏色', { hint: '唯一被驅動的那一輪' }),
   ground: color('#0a0a0a', '背景', { clear: true, hint: '背景越亮，攝影棚越亮' }),
   angle: num(13, '機位角度', { min: -40, max: 40, step: 1, unit: '°', hint: '停下時從哪一側看；0 = 正面' }),
-  crop: num(1, '裁切', { min: 0.6, max: 1.6, step: 0.05, unit: '×', hint: '1 = 整個數字剛好撐滿畫面，更大就裁掉兩端' }),
+  crop: num(1, '裁切', { min: 0.6, max: 1.6, step: 0.05, unit: '×', hint: '1 = 數字撐滿，主動輪裁出畫面一些；0.85 = 每一輪都完整' }),
   detent: num(0.8, '頓點', { min: 0, max: 1, hint: '慢速時每一格卡住與回彈的力道' }),
   resume: flag(true, '接著數', { hidden: true, hint: '停下後只換目標值，就從目前的數字接著數；關閉、循環或含退場時一律從起始值開始' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '字輪拖影的長度，0 = 關閉' }),
@@ -63,8 +63,8 @@ interface Plan {
 function draughtPlan(o: Options, c: Count, upright: boolean, half: number, size: number): Plan {
   const { drums } = c;
   // Lying: as narrow as the numerals allow. Standing: as thick as a numeral is high.
-  const wide = upright ? 0.6 : 0.5;
-  const gap = 0.06;
+  const wide = upright ? 0.6 : 0.47;
+  const gap = 0.042;
   const discs: Plan['discs'] = [];
   const at0: number[] = [];
   const engravings: Engraving[] = [];
@@ -87,7 +87,7 @@ function draughtPlan(o: Options, c: Count, upright: boolean, half: number, size:
     const rest = c.whole + +c.signed - 1 - i; // whole digits still to come
     const mark = i < +c.signed || i === drums - 1 ? '' : rest === 0 ? '.' : o.group && rest > 0 && rest % 3 === 0 ? ',' : '';
     if (!mark) continue;
-    const w = upright ? 0.2 : inkWidth(mark, o.font) * size + 0.05;
+    const w = upright ? 0.2 : dotWidth(o.font) * size + 0.045;
     engravings.push({ text: mark, x: x + w / 2, y: upright ? 0.24 : -half, size: upright ? size * 0.62 : size, baseline: !upright });
     add(w, 2);
   }
@@ -136,6 +136,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const far = Math.max((span * (c * c - w * w * s * s)) / (2 * w * c), (need * FOV) / 2 / share);
     return [x0 + (w * far) / (c - w * s) + (span - (2 * w * far * c) / (c * c - w * w * s * s)) / 2, far];
   }
+  /** How much of the outer drums the frame cuts off, left and right, in drum radii. */
+  const trim = [0.08, 0.17];
   function aim(t: number) {
     const { score: s, opts: o } = host;
     const p = at(s, 'pull', t);
@@ -146,7 +148,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const turn = o.angle * RAD;
     // 2: the whole number. 1: all but the highest drum. 0: the driven drum.
     const yaw2 = turn, yaw1 = turn * 0.6 + 0.3, yaw0 = plan.upright ? 0.42 : 0.62;
-    const whole = frame(discs[0][0], last, yaw2, o.crop);
+    // The number runs out of the picture: a whole drum on the right would only touch the edge.
+    const first = discs[plan.at[0]];
+    const whole = frame(discs[0][0] + (discs[0] === first ? trim[0] : 0), last - (last === low[1] ? trim[1] : 0), yaw2, o.crop);
     const most = drums > 2 ? frame(discs[plan.at[1]][0], low[1], yaw1, Math.max(1, o.crop)) : [whole[0], whole[1] * 0.93];
     // Nearer than everything else, but with room for one whole numeral.
     const near = Math.max((plan.upright ? 1.1 : 0.72) * FOV / 2, Math.min(((plan.upright ? 1.25 : 0.92) * FOV) / 2, most[1] * 0.86));
@@ -155,13 +159,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const pitch = mix(0.17, 0.09, a) - 0.05 * b;
     const x = mix(low[0] + (plan.upright ? 0.26 : -0.02), most[0], a) + (whole[0] - most[0]) * b;
     const z = near * (most[1] / near) ** a * (whole[1] / most[1]) ** b;
-    view.look[0] = x; view.look[1] = 0; view.look[2] = 1;
+    const drop = plan.upright ? 0 : -0.075 * b; // off centre, so that the row above is cut by the frame
+    view.look[0] = x; view.look[1] = drop; view.look[2] = 1;
     view.eye[0] = x + Math.sin(yaw) * Math.cos(pitch) * z;
-    view.eye[1] = Math.sin(pitch) * z;
+    view.eye[1] = drop + Math.sin(pitch) * z;
     view.eye[2] = 1 + Math.cos(yaw) * Math.cos(pitch) * z;
     // Focus on the skin of one drum, on the reading line.
     const fx = centre(at(s, 'focus', t)) - view.eye[0];
-    view.focus = -(fx * (view.eye[0] - x) + -view.eye[1] * view.eye[1] + (1 - view.eye[2]) * (view.eye[2] - 1)) / z;
+    view.focus = -(fx * (view.eye[0] - x) + -view.eye[1] * (view.eye[1] - drop) + (1 - view.eye[2]) * (view.eye[2] - 1)) / z;
     return view;
   }
   /** Lowest drum's patch on the stage as fractions [x0, y0, x1, y1], and its radius as a share of the way a drag goes. */
@@ -323,7 +328,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const upright = host.height > host.width * 1.15;
       const turned = !plan || plan.upright !== upright;
       if (has('font') || turned || !table) {
-        sums = printNumerals(o.font, upright ? 0.6 : 0.5, upright);
+        sums = printNumerals(o.font, upright ? 0.6 : 0.47, upright);
         if (table) gl.deleteTexture(table.tex);
         table = g.texture({ data: null, width: 1, height: 1, channels: 1 }, { linear: false });
         // Full 32-bit floats, read texel by texel: half floats would lose the small differences between sums.

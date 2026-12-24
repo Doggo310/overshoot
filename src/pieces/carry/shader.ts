@@ -41,7 +41,8 @@ uniform float bright;          // 0 = black studio, 1 = white studio
 uniform vec3 drumTint, inkTint, accentTint, accentInk, groundTint;
 ${glslKit}
 const float PI = 3.14159265;
-const float EDGE = 0.011;                    // bevel cut through the coating, down to bare metal
+const float EDGE = 0.007;                    // bevel cut through the coating, down to bare metal
+const float DEPTH = 0.02;                    // how deep the numerals are cut
 const float SHAFT = 0.52, RING = 0.69, TOOTH = 0.026;
 const float PINION = RING * 8.0 / 40.0;      // 40 teeth on the ring, 8 on the pinion
 const float MESH = -0.45;                    // where round the drum the pinions sit: just below the reading line
@@ -49,17 +50,23 @@ const vec3 METAL = vec3(0.80, 0.81, 0.82);
 
 float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+/* Smooth noise between 0 and 1. */
+float soft21(vec2 p) {
+  vec2 c = floor(p), w = p - c;
+  w *= w * (3.0 - 2.0 * w);
+  return mix(mix(h21(c), h21(c + vec2(1.0, 0.0)), w.x), mix(h21(c + vec2(0.0, 1.0)), h21(c + vec2(1.0, 1.0)), w.x), w.y);
+}
 /* Tool marks: fine rings left by the lathe, fading out where a pixel is wider than they are. */
 float turned(float x, float px) {
   float s = 0.0;
-  float f = 90.0;
-  for (int i = 0; i < 3; i++) {
+  float f = 110.0;
+  for (int i = 0; i < 2; i++) {
     float a = 1.0 - smoothstep(0.25, 0.9, px * f);
     if (a > 0.0) {
       float q = x * f + 31.7 * float(i), c = floor(q), w = q - c;
       s += a * (mix(h11(c), h11(c + 1.0), w * w * (3.0 - 2.0 * w)) - 0.5);
     }
-    f *= 2.7;
+    f *= 3.3;
   }
   return s;
 }
@@ -85,6 +92,20 @@ float inkIn(vec2 a, vec2 b) {
   float s = corner(b) - corner(vec2(a.x, b.y)) - corner(vec2(b.x, a.y)) + corner(a);
   return clamp(s / ((b.x - a.x) * (b.y - a.y)) + mean, 0.0, 1.0);
 }
+/* The same without looking between the texels: a quarter of the reads, good enough for a soft shadow. */
+float roughCorner(vec2 p) {
+  float turn = floor(p.y / strip.y);
+  ivec2 i = ivec2(p.x + 0.5, p.y - turn * strip.y + 0.5);
+  float s = texelFetch(table, i, 0).r;
+  if (turn != 0.0) s += turn * texelFetch(table, ivec2(i.x, int(strip.y)), 0).r;
+  return s;
+}
+float roughInk(vec2 a, vec2 b) {
+  a = floor(a + 0.5); b = floor(b + 0.5);
+  a.x = clamp(a.x, 0.0, strip.x - 1.0); b.x = clamp(b.x, a.x + 1.0, strip.x);
+  float s = roughCorner(b) - roughCorner(vec2(a.x, b.y)) - roughCorner(vec2(b.x, a.y)) + roughCorner(a);
+  return clamp(s / ((b.x - a.x) * (b.y - a.y)) + mean, 0.0, 1.0);
+}
 
 /* ---- studio ---- */
 /* What a mirror sees in direction r. All sources are long and lie along the axle, so on the drums they
@@ -99,7 +120,7 @@ vec3 studio(vec3 r, float s, float t) {
   float low = smoothstep(0.14 + s, 0.01, abs(a + 2.2)) * 0.22;
   // A narrow card to the right of the lens: it lives in the bevels only.
   float card = smoothstep(0.62, 0.9, r.x) * smoothstep(-0.9, 0.7, a) * smoothstep(2.4, 1.2, a);
-  float dark = box * light.y + rim * 9.0 + low * 3.0 + card * 1.3 + 0.004;
+  float dark = box * light.y + rim * 3.0 + low * 0.9 + card * 1.3 + 0.004;
   // White studio: the room itself is the light, and two black flags draw the edges of the metal.
   float flags = 1.0 - 0.9 * smoothstep(0.42 + s, 0.2, abs(a - 1.95)) - 0.85 * smoothstep(0.4 + s, 0.2, abs(a + 1.7));
   float white = flags * mix(0.75, 1.0, smoothstep(-0.6, 0.9, a)) + box * 1.0;
@@ -138,6 +159,14 @@ float slotAt(vec3 p, vec4 w) {
   return d;
 }
 
+/* Paint in the still discs, size: width of a pixel in texels. */
+float printAt(float x, float phi, float size) {
+  vec2 at = vec2((x - sheetBox.x) / sheetBox.y, 0.5 - phi / sheetBox.z * 0.5);
+  if (abs(phi) >= sheetBox.z || at.x <= 0.0 || at.x >= 1.0) return 0.0;
+  float ink = textureLod(sheet, at, max(0.0, log2(size))).r;
+  return clamp((ink - 0.5) / clamp(size, 0.25, 1.0) + 0.5, 0.0, 1.0);
+}
+
 /* Dyed metal mirrors in its own colour; only a colourless coat has a neutral sheen. */
 vec3 spec(vec3 tint) {
   float chroma = max(tint.r, max(tint.g, tint.b)) - min(tint.r, min(tint.g, tint.b));
@@ -153,53 +182,70 @@ vec3 skin(vec3 p, vec3 rd, vec4 disc, float px) {
   vec3 coat = driven ? accentTint : drumTint;
   vec3 mark = driven ? accentInk : inkTint;
   float lx = p.x - disc.x - d.z, w = disc.y - disc.x;
-  float phi = atan(p.y, p.z);
-  float slant = px / max(-dot(rd, n), 0.1);
-  float ink = 0.0, lip = 0.0;
+  float phi = atan(p.y, p.z), turnAt = d.x + 0.05 - phi / (2.0 * PI);
+  float facing = max(-dot(rd, n), 0.1), slant = px / facing;
+  // The numerals are cut in and filled to just below the skin. ink: the mouth of the cut; deep: its floor, seen
+  // past the lip; lit: the part of the floor that the lamp reaches.
+  vec2 past = DEPTH / facing * vec2(rd.x, dot(rd.yz, vec2(p.z, -p.y)));
+  const vec2 SHADE = vec2(-0.007, 0.017);    // where the lamp's side of the lip is, along the axle and round it
+  float crisp = smoothstep(0.012, 0.004, slant);
+  float ink = 0.0, deep = 0.0, lit = 1.0;
   if (disc.z == 1.0) {
     // One pixel on the skin, stretched by the slant, plus the turn made while the shutter was open.
     float foot = slant / (2.0 * PI);
-    float v = d.x + 0.05 - phi / (2.0 * PI);
-    vec2 a = vec2(lx / w - px / w * 0.5, v - foot * 0.5) * strip;
-    vec2 b = vec2(lx / w + px / w * 0.5, v + d.y + foot * 0.5) * strip;
+    vec2 a = vec2(lx / w - px / w * 0.5, turnAt - foot * 0.5) * strip;
+    vec2 b = vec2(lx / w + px / w * 0.5, turnAt + d.y + foot * 0.5) * strip;
     vec2 size = b - a, grow = max(1.0 - size, 0.0) * 0.5;
-    ink = inkIn(a - grow, b + grow);
+    a -= grow; b += grow;
     // Closer than the strip is fine: steepen the edge so that it is one pixel wide again.
     float sharp = 1.0 / clamp(max(size.x, size.y), 0.25, 1.0);
-    ink = clamp((ink - 0.5) * sharp + 0.5, 0.0, 1.0);
-    // The cut has a depth: its upper wall lies in shadow, its lower lip catches the softbox.
-    if (d.y * strip.y < 6.0) {
-      vec2 up = vec2(0.0, -0.0075 / (2.0 * PI) * strip.y);
-      float above = clamp((inkIn(a - grow + up, b + grow + up) - 0.5) * sharp + 0.5, 0.0, 1.0);
-      lip = (ink - above) * smoothstep(0.012, 0.004, slant) * (1.0 - d.y * strip.y / 6.0);
+    ink = deep = clamp((inkIn(a, b) - 0.5) * sharp + 0.5, 0.0, 1.0);
+    crisp *= clamp(1.0 - d.y * strip.y / 60.0, 0.0, 1.0);
+    if (ink > 0.004 && crisp > 0.0) {
+      vec2 unit = vec2(strip.x / w, -strip.y / (2.0 * PI));
+      vec2 to = past * unit, up = SHADE * unit;
+      deep = clamp((inkIn(a + to, b + to) - 0.5) * sharp + 0.5, 0.0, 1.0);
+      vec2 pen = abs(up) * 0.6;              // the lamp is wide, so the shadow has a soft edge
+      lit = roughInk(a + up - pen, b + up + pen);
     }
   } else if (disc.z == 3.0) {
     // Sign drum: a bar on every other face, averaged over the same rectangle as the numerals.
     float foot = slant / (2.0 * PI);
-    float v = d.x + 0.05 - phi / (2.0 * PI);
-    vec2 y = vec2(v - foot * 0.5, v + d.y + foot * 0.5) * 10.0;
+    vec2 y = vec2(turnAt - foot * 0.5, turnAt + d.y + foot * 0.5) * 10.0;
     vec2 run = floor(y * 0.5) * 0.16 + clamp(mod(y, 2.0) - 1.42, 0.0, 0.16);
     float x = smoothstep(px, 0.0, abs(lx - w * 0.5) - w * 0.32);
-    ink = clamp((run.y - run.x) / (y.y - y.x), 0.0, 1.0) * x;
+    ink = deep = clamp((run.y - run.x) / (y.y - y.x), 0.0, 1.0) * x;
   } else if (disc.z == 2.0) {
-    vec2 at = vec2((p.x - sheetBox.x) / sheetBox.y, 0.5 - phi / sheetBox.z * 0.5);
-    if (abs(phi) < sheetBox.z && at.x > 0.0 && at.x < 1.0) {
-      float size = slant * sheetBox.w;
-      ink = textureLod(sheet, at, max(0.0, log2(size))).r;
-      ink = clamp((ink - 0.5) / clamp(size, 0.25, 1.0) + 0.5, 0.0, 1.0);
-    }
+    float size = slant * sheetBox.w;
+    ink = deep = printAt(p.x, phi, size);
+    if (ink > 0.004) { deep = printAt(p.x + past.x, phi + past.y, size); lit = printAt(p.x + SHADE.x, phi + SHADE.y, size + 0.02 * sheetBox.w); }
   }
-  float marks = turned(p.x + float(k) * 3.7, px) * (1.0 - ink) * smoothstep(0.05, 0.6, -dot(rd, n));
+  float wall = ink * (1.0 - deep) * crisp;
+  // No two rings are alike: bands of coarse and fine turning, and wear that comes and goes round the drum.
+  float wear = 0.5, marks = 0.0;
+  if (ink < 0.99) {
+    float still = exp(-d.y * 30.0), grain = p.x + float(k) * 3.7;
+    wear = mix(0.5, soft21(vec2(grain * 9.0, turnAt * 7.0 + float(k) * 5.3)), still);
+    marks = turned(grain, px) * (h11(floor(grain * 23.0)) * 0.5 + 0.45 + 0.45 * sin(grain * 29.0 + 2.0 * sin(grain * 11.0))) * (0.35 + wear);
+    if (px < 0.0035) marks += (soft21(vec2(grain * 260.0, turnAt * 22.0)) - 0.5) * wear * 0.8 * still * (1.0 - smoothstep(0.0012, 0.0035, px));
+    marks *= (1.0 - ink) * smoothstep(0.05, 0.6, facing);
+  }
   // The rings run round the drum, so they scatter light along the axle and leave its edges crisp round it.
   vec3 r = reflect(rd, n);
   r.x += marks * 0.35;
-  float fres = pow(1.0 - clamp(-dot(rd, n), 0.0, 1.0), 5.0);
+  float fres = pow(1.0 - clamp(facing, 0.0, 1.0), 5.0);
   float fall = pool(p.x);
   vec3 sheen = mix(spec(coat), vec3(0.02 - 0.014 * bright), ink);
-  sheen += (1.0 - sheen) * fres * mix(0.85, 0.25, ink) * (1.0 - 0.5 * bright);
-  vec3 col = mix(coat, mark, ink) * lamp(n) * (1.0 - max(lip, 0.0) * 0.62);
-  col += sheen * studio(r, mix(0.10, 0.3, ink), 0.35) * (1.0 + marks * 0.55);
-  col += max(-lip, 0.0) * mix(spec(coat) * 1.4, coat * 0.5, bright);
+  sheen += (1.0 - sheen) * fres * mix(0.6, 0.2, ink) * (1.0 - 0.5 * bright);
+  vec3 col = mix(coat, mark * mix(1.0, 0.34 + 0.66 * lit, crisp), ink) * lamp(n);
+  col += sheen * studio(r, mix(mix(0.05, 0.34, wear), 0.3, ink), 0.35) * (1.0 + marks * 0.55) * mix(1.25 - wear * 0.6, 1.0, ink);
+  if (wall > 0.004) {
+    // The wall of the cut is fresh metal, dyed where the coat is.
+    vec2 q = past / max(length(past), 1e-4);
+    vec3 nw = normalize(n * 0.6 - vec3(q.x, q.y * p.z, -q.y * p.y));
+    float glint = smoothstep(-0.1, 1.0, dot(nw, vec3(-0.35, 0.66, 0.66)));
+    col = mix(col, mix(METAL, coat, driven ? 0.75 : 0.4) * (glint * 1.3 + 0.03) * lamp(n), wall);
+  }
   return col * fall;
 }
 
@@ -265,30 +311,42 @@ void main() {
       if (p.x < discs[i].y + half1) { disc = discs[i]; slot = i; break; }
     }
   }
-  vec3 col;
-  if (p.x > disc.x + EDGE && p.x < disc.y - EDGE) col = skin(p, rd, disc, t * cone);
-  else {
-    // Into the slot. Between two walls there is only this one slot to look at.
-    bool right = p.x > (disc.x + disc.y) * 0.5;
-    slotMid = right ? disc.y + half1 : disc.x - half1;
-    int g = right ? slot : slot - 1;
-    vec4 w = slot < 0 || g < 0 ? vec4(0.0) : gears[g];
-    float s = t;
-    bool hit = false;
-    for (int i = 0; i < 48; i++) {
-      float d = slotAt(ro + rd * s, w);
-      if (d < 0.0007) { hit = true; break; }
-      s += d;
-      if (s > t + 1.6) break;
+  // Across a slot lie five strips: skin, bevel, slot, bevel, skin. The bevels are thinner than a pixel is wide on a
+  // small screen, so every strip counts for the share of the pixel it covers, and only what is there gets shaded.
+  bool right = p.x > (disc.x + disc.y) * 0.5;
+  slotMid = right ? disc.y + half1 : disc.x - half1;
+  float px = t * cone, lean = clamp(rd.x / max(-dot(rd.yz, p.yz), 0.05), -0.9, 0.9) * EDGE;
+  vec4 cover = clamp((p.x - slotMid - vec4(-half1 - EDGE, -half1 - lean, half1 - lean, half1 + EDGE)) / (px * 1.25) + 0.5, 0.0, 1.0);
+  // One skin and one bevel per pixel: where two of either share it, the nearer one speaks for both.
+  float skins = 1.0 - cover.x + cover.w;
+  vec3 col = vec3(0.0);
+  if (skins > 0.004) col = skin(p, rd, disc, px) * skins;
+  if (skins < 0.996) {
+    vec4 other = vec4(0.0);
+    if (slot >= 0) { int m = right ? slot + 1 : slot - 1; if (m >= 0 && m <= last) other = discs[m]; }
+    vec2 bevel = vec2(cover.x - cover.y, cover.z - cover.w);
+    // Hardly two hairs wide, and turned by hand: the light breaks along them.
+    float nick = 0.3 + 0.7 * soft21(vec2(slotMid * 37.0, atan(p.y, p.z) * 4.0));
+    if (bevel.x + bevel.y > 0.004) col += bare(normalize(vec3(bevel.x > bevel.y ? 1.0 : -1.0, p.yz)), rd, 0.3) * pool(p.x) * (bevel.x + bevel.y) * nick;
+    float open = cover.y - cover.z;
+    if (open > 0.004) {
+      // Into the slot. Between two walls there is only this one slot to look at.
+      int g = right ? slot : slot - 1;
+      vec4 w = slot < 0 || g < 0 ? vec4(0.0) : gears[g];
+      float s = t;
+      bool hit = false;
+      for (int i = 0; i < 48; i++) {
+        float d = slotAt(ro + rd * s, w);
+        if (d < 0.0007) { hit = true; break; }
+        s += d;
+        if (s > t + 1.6) break;
+      }
+      int what = part;
+      vec3 h = ro + rd * s;
+      // The wall may belong to the neighbour. Whatever glints in there is small: held back, or it sparkles.
+      if (hit) col += min(slotShade(h, rd, w, what, (h.x > slotMid) == right ? other : disc, s * cone), vec3(1.6)) * open;
+      if (open > 0.5) t = s;
     }
-    int what = part;
-    vec3 h = ro + rd * s;
-    if (hit) {
-      // The wall may belong to the neighbour.
-      if ((h.x > slotMid) == right) { if (slot >= 0) { int m = right ? slot + 1 : slot - 1; disc = m >= 0 && m <= last ? discs[m] : vec4(0.0); } }
-      col = slotShade(h, rd, w, what, disc, s * cone);
-    } else col = vec3(0.0);
-    t = s;
   }
   // Circle of confusion of a real lens, as a share of the picture's height.
   float z = max(t * dot(rd, f), 0.01);
@@ -316,7 +374,7 @@ void main() {
     float n = min(taps, floor(mine * mine) + 5.0);
     float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy + shift * 57.0, vec2(0.06711056, 0.00583715)))) * 6.2831853;
     // Few taps over a large disc: read a coarser copy, so that thin bright edges do not break into dots.
-    float level = max(0.0, log2(mine * 1.5 / sqrt(n)));
+    float level = max(0.0, log2(mine * 2.0 / sqrt(n)));
     vec4 all = vec4(0.0);
     float weight = 0.0;
     for (int i = 0; i < 64; i++) {

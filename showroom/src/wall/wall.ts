@@ -29,7 +29,7 @@ export function createWall(category: Category) {
     const style = getComputedStyle(hall);
     const room = innerHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
     const strips = new Map(prints.map((p) => [p.entry.id, strip(p)]));
-    plan = compose(prints.map((p) => p.entry.id), width, room, width < 640 ? 8 : GAP, (id) => strips.get(id)!);
+    plan = compose(prints.map((p) => p.entry.id), width, room, width < 640 ? 8 : GAP, hall.offsetLeft, (id) => strips.get(id)!);
     hall.style.height = `${plan.height + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)}px`;
     rects = plan.solve();
     for (const p of prints) {
