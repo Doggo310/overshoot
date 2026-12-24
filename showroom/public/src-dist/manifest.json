@@ -140,6 +140,75 @@
     "color"
    ]
   },
+  "caustic": {
+   "export": "caustic",
+   "name": "焦散",
+   "latin": "Caustic",
+   "line": "字磨在壓克力的起伏裡，只有掛到一個位置，折射的光才聚成字。",
+   "webgl2": true,
+   "ts": {
+    "file": "caustic.ts",
+    "bytes": 137409,
+    "gzip": 46954,
+    "lines": 2906
+   },
+   "js": {
+    "file": "caustic.js",
+    "bytes": 119013,
+    "gzip": 41424,
+    "lines": 2582
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sim",
+    "color"
+   ]
+  },
+  "grain": {
+   "export": "grain",
+   "name": "刷紋",
+   "latin": "Grain",
+   "line": "整塊鋁板沒有印刷也沒有刻字，字只是刷的方向不同；燈轉到對的位置才看得見。",
+   "webgl2": true,
+   "ts": {
+    "file": "grain.ts",
+    "bytes": 130448,
+    "gzip": 45859,
+    "lines": 2904
+   },
+   "js": {
+    "file": "grain.js",
+    "bytes": 110707,
+    "gzip": 39599,
+    "lines": 2507
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sdf",
+    "sim",
+    "color"
+   ]
+  },
   "halftone": {
    "export": "halftone",
    "name": "網點",
@@ -210,6 +279,75 @@
     "color"
    ]
   },
+  "litho": {
+   "export": "litho",
+   "name": "瓷影",
+   "latin": "Litho",
+   "line": "照片只存在瓷片的厚薄裡：正面是一片白色起伏，燈移到背後才透出影像。",
+   "webgl2": true,
+   "ts": {
+    "file": "litho.ts",
+    "bytes": 132823,
+    "gzip": 46151,
+    "lines": 2854
+   },
+   "js": {
+    "file": "litho.js",
+    "bytes": 114092,
+    "gzip": 40324,
+    "lines": 2500
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "rand",
+    "media",
+    "gl",
+    "sim",
+    "color"
+   ]
+  },
+  "mirror": {
+   "export": "mirror",
+   "name": "柱鏡",
+   "latin": "Mirror",
+   "line": "紙上是一片拖開的色塊，只有一個位置能在鋼柱裡讀到字。",
+   "webgl2": true,
+   "ts": {
+    "file": "mirror.ts",
+    "bytes": 122125,
+    "gzip": 42705,
+    "lines": 2564
+   },
+   "js": {
+    "file": "mirror.js",
+    "bytes": 104098,
+    "gzip": 37108,
+    "lines": 2229
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sim",
+    "color"
+   ]
+  },
   "miura": {
    "export": "miura",
    "name": "三浦摺",
@@ -240,6 +378,41 @@
     "piece",
     "media",
     "gl",
+    "rand",
+    "sim",
+    "color"
+   ]
+  },
+  "polar": {
+   "export": "polar",
+   "name": "偏光",
+   "latin": "Polar",
+   "line": "兩張透光的濾片一轉就全黑，只有夾在中間的字還亮著。",
+   "webgl2": true,
+   "ts": {
+    "file": "polar.ts",
+    "bytes": 116622,
+    "gzip": 40950,
+    "lines": 2595
+   },
+   "js": {
+    "file": "polar.js",
+    "bytes": 96720,
+    "gzip": 34684,
+    "lines": 2187
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "sdf",
     "rand",
     "sim",
     "color"
@@ -314,6 +487,41 @@
     "rand",
     "sdf",
     "contour"
+   ]
+  },
+  "sequin": {
+   "export": "sequin",
+   "name": "亮片",
+   "latin": "Sequin",
+   "line": "兩千多片雙面圓片，一撫全部翻亮，再撫回去，只有字留在亮面。",
+   "webgl2": true,
+   "ts": {
+    "file": "sequin.ts",
+    "bytes": 131072,
+    "gzip": 45820,
+    "lines": 2866
+   },
+   "js": {
+    "file": "sequin.js",
+    "bytes": 111121,
+    "gzip": 39539,
+    "lines": 2460
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sdf",
+    "sim",
+    "color"
    ]
   },
   "shatter": {
@@ -484,6 +692,76 @@
     "media",
     "gl",
     "rand",
+    "sim",
+    "color"
+   ]
+  },
+  "temper": {
+   "export": "temper",
+   "name": "熾鐵",
+   "latin": "Temper",
+   "line": "鋼字由內燒到近白，一道水線劈過，黑色鐵皮崩落，露出亮鋼。",
+   "webgl2": true,
+   "ts": {
+    "file": "temper.ts",
+    "bytes": 144878,
+    "gzip": 49812,
+    "lines": 3030
+   },
+   "js": {
+    "file": "temper.js",
+    "bytes": 125670,
+    "gzip": 43808,
+    "lines": 2655
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "sdf",
+    "rand",
+    "sim",
+    "color"
+   ]
+  },
+  "vacuum": {
+   "export": "vacuum",
+   "name": "真空",
+   "latin": "Vacuum",
+   "line": "一口氣把空氣抽光，紅色乳膠貼死底下的字；放氣就鼓回來。",
+   "webgl2": true,
+   "ts": {
+    "file": "vacuum.ts",
+    "bytes": 129954,
+    "gzip": 45004,
+    "lines": 2802
+   },
+   "js": {
+    "file": "vacuum.js",
+    "bytes": 110591,
+    "gzip": 39027,
+    "lines": 2415
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sdf",
     "sim",
     "color"
    ]

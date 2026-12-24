@@ -35,5 +35,5 @@ export const entry: Entry = {
   ],
   hand: '拖鋼柱，字會散開；拖其他地方，繞著它看',
   kind: 'video',
-  gpu: { film: [880, 560], phone: [560, 448], load: 4 },
+  gpu: { film: [760, 648], phone: [560, 448], load: 4 },
 };

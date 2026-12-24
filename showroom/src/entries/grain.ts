@@ -35,5 +35,5 @@ export const entry: Entry = {
   ],
   hand: '在板上拖曳，刷出自己的紋路',
   kind: 'video',
-  gpu: { film: [880, 400], phone: [560, 448], load: 3 },
+  gpu: { film: [920, 410], phone: [560, 404], load: 3 },
 };

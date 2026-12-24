@@ -35,5 +35,5 @@ export const entry: Entry = {
   ],
   hand: '拖圓片的邊會轉，拖中間會滑；上下兩張都拿得起來',
   kind: 'video',
-  gpu: { film: [880, 550], phone: [560, 448], load: 2 },
+  gpu: { film: [600, 676], phone: [560, 560], load: 2 },
 };

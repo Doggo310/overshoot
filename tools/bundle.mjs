@@ -373,7 +373,7 @@ function header(id, about, def, { common, webgl, seeded, js }) {
   };
   const shared = Object.fromEntries(Object.entries(common).filter(([k]) => (seeded || k !== 'seed') && (def.interactive || !['interactive', 'keepTake'].includes(k))));
   const first = Object.entries(def.params).find(([, p]) => p.kind === 'text') ?? Object.entries(def.params)[0];
-  const sample = EXAMPLES[id] ?? (def.media ? { options: { from: './before.jpg', to: './after.jpg' }, fonts: [] } : null) ?? { options: { [first[0]]: first[1].default }, fonts: [] };
+  const sample = EXAMPLES[id] ?? (def.media ? { options: def.params.from ? { from: './before.jpg', to: './after.jpg' } : { picture: './photo.jpg' }, fonts: [] } : null) ?? { options: { [first[0]]: first[1].default }, fonts: [] };
   for (const k of Object.keys(sample.options)) if (!(k in def.params)) throw new BundleError(`tools/bundle.mjs  the example for ${id} uses "${k}", which is not an option any more`);
   const pairs = Object.entries(sample.options);
   const inline = `{ ${pairs.map(([k, v]) => `${k}: ${show(v)}`).join(', ')} }`;

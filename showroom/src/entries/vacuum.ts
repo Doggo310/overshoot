@@ -42,5 +42,5 @@ export const entry: Entry = {
   ],
   hand: '用手指按膜，按住、拖著走',
   kind: 'video',
-  gpu: { film: [880, 550], phone: [560, 448], load: 6 },
+  gpu: { film: [900, 500], phone: [560, 404], load: 6 },
 };

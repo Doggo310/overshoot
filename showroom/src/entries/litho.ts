@@ -42,5 +42,5 @@ export const entry: Entry = {
   ],
   hand: '按住畫面，拖動瓷片後面的燈',
   kind: 'video',
-  gpu: { film: [880, 550], phone: [560, 448], load: 3 },
+  gpu: { film: [700, 656], phone: [560, 448], load: 3 },
 };

@@ -33,5 +33,5 @@ export const entry: Entry = {
   ],
   hand: '拖壓克力讓它擺動，或拖地上的光移動燈',
   kind: 'video',
-  gpu: { film: [880, 550], phone: [560, 448], load: 6 },
+  gpu: { film: [560, 930], phone: [560, 560], load: 6 },
 };

@@ -35,5 +35,5 @@ export const entry: Entry = {
   ],
   hand: '往右上撫會翻亮，往左下撫會翻暗',
   kind: 'video',
-  gpu: { film: [880, 440], phone: [560, 448], load: 6 },
+  gpu: { film: [1056, 420], phone: [560, 448], load: 6 },
 };

@@ -36,5 +36,5 @@ export const entry: Entry = {
   ],
   hand: '手指就是噴槍：慢慢畫燒得透，快速劃過只微微發紅',
   kind: 'video',
-  gpu: { film: [880, 550], phone: [560, 448], load: 5 },
+  gpu: { film: [880, 600], phone: [560, 448], load: 5 },
 };
