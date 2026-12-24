@@ -34,5 +34,5 @@ export const entry: Entry = {
   ],
   hand: '按住畫面往旁邊甩',
   kind: 'video',
-  gpu: { film: [800, 500], load: 5 },
+  gpu: { film: [1056, 440], phone: [560, 404], load: 5 },
 };

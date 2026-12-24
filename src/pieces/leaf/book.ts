@@ -182,10 +182,10 @@ export function leafWorld(o: LeafMake) {
 }
 
 /** One leaf ready to be drawn: rows of points, x z angle. */
-export interface LeafCurve { x: Float32Array; z: Float32Array; a: Float32Array; near: Float32Array; far: Float32Array }
+export interface LeafCurve { /** Every row is the same: only the first one was worked out. */ flat: boolean; /** The light was worked out for each row. */ lit: boolean; x: Float32Array; z: Float32Array; a: Float32Array; near: Float32Array; far: Float32Array }
 export const leafCurve = (): LeafCurve => {
   const f = () => new Float32Array(LEAF_ACROSS * LEAF_ROWS);
-  return { x: f(), z: f(), a: f(), near: f(), far: f() };
+  return { flat: false, lit: false, x: f(), z: f(), a: f(), near: f(), far: f() };
 };
 
 /**
@@ -194,23 +194,33 @@ export const leafCurve = (): LeafCurve => {
  * `steep` is the slope it leaves the spine with, downwards: the page opposite goes up with the same one, so that
  * paper runs through the fold in one line.
  */
+const spine = Array.from({ length: LEAF_ACROSS }, (_, k) => k / (LEAF_ACROSS - 1));
+const cosines = spine.map((s) => Math.cos(Math.PI * s)), nears = spine.map((s) => Math.exp(-((s / GUTTER) ** 2)));
+let curls: number[] = [], curled = NaN;
+
 export function leafShape(c: LeafCurve, row: number, root: number, tip: number, bow: number, z0: number, curl: number, rise: number, steep = 0) {
   let x = 0, z = z0, before = root + bow;
+  if (curl !== curled) { curled = curl; curls = spine.map((s) => s ** curl); }
+  const lies = rise !== 0 || steep !== 0, less = (1 - Math.cos(root)) / 2, straight = tip === root && !bow;
+  const cx = Math.cos(root), cz = Math.sin(root);
   const at = row * LEAF_ACROSS;
   const ds = 1 / (LEAF_ACROSS - 1);
   for (let k = 0; k < LEAF_ACROSS; k++) {
-    const s = k * ds;
-    const a = root + (tip - root) * s ** curl + (bow ? bow * Math.cos(Math.PI * s) : 0);
-    if (k) {
+    const s = spine[k];
+    const a = root + (tip - root) * curls[k] + bow * cosines[k];
+    if (straight) {
+      x = cx * s;
+      z = z0 + cz * s;
+    } else if (k) {
       const m = (a + before) / 2;
       x += Math.cos(m) * ds;
       z += Math.sin(m) * ds;
     }
     before = a;
-    const lies = rise !== 0 || steep !== 0, q = (s / GUTTER) ** 2, near = lies ? Math.exp(-q) : 1;
+    const near = lies ? nears[k] : 1;
     c.x[at + k] = x;
     c.z[at + k] = z + rise * (1 - near) - steep * s * near;
-    c.a[at + k] = a - (lies ? Math.atan((rise * 2 * s * near) / GUTTER ** 2 - steep * near * (1 - 2 * q)) * (1 - Math.cos(root)) / 2 : 0);
+    c.a[at + k] = a - (lies ? Math.atan((rise * 2 * s * near) / GUTTER ** 2 - steep * near * (1 - 2 * (s / GUTTER) ** 2)) * less : 0);
   }
 }
 

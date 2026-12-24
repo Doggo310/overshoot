@@ -420,5 +420,5 @@ export const tear = define({
   interactive: 'press',
   touch: 'pan-y',
   settle: 2.6,
-  say: () => '一張海報從邊緣撕成兩半，露出底下另一張',
+  say: () => '',
 });

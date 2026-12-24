@@ -218,12 +218,16 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
 
   function lay(i: number, a: number, b: number, bow: number, right: number, left: number, spine: number, steep: number, spread: (v: number) => [number, number]) {
     const curl = mix(1.6, 0.9, host.opts.stiffness);
-    for (let r = 0; r < LEAF_ROWS; r++) {
+    const c = sheets[i];
+    // Lying leaves are most of the book, and the same from head to tail.
+    c.flat = !bow && ((a <= 0 && b <= 0) || (a >= Math.PI && b >= Math.PI));
+    for (let r = 0; r < (c.flat ? 1 : LEAF_ROWS); r++) {
       const [da, db] = spread(r / (LEAF_ROWS - 1));
       const root = clamp(a + da, 0, Math.PI);
       const over = (1 - Math.cos(root)) / 2;
       leafShape(sheets[i], r, root, b + db, bow, mix(right, spine, over), curl, (left - spine) * over, steep * over);
     }
+    if (c.flat) for (const q of [c.x, c.z, c.a]) for (let r = 1; r < LEAF_ROWS; r++) q.copyWithin(r * LEAF_ACROSS, 0, LEAF_ACROSS);
   }
 
   /** The book at any time: an exposure is shorter than a step, and a leaf must not jump in the middle of it. */
@@ -245,7 +249,8 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
     return c;
   }
 
-  function riffle(t: number, clock: number): Pose {
+  /** `bare`: only how the book stands, without laying out its leaves. */
+  function riffle(t: number, clock: number, bare = false): Pose {
     const s = between(clock);
     const n = count;
     let quiet = s.out < 1e-4 && s.press < 1e-3;
@@ -254,8 +259,8 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
     const { h, left, floor } = heights();
     const frame = -h * n * smooth(0, 1, s.u / n), spine = frame - 0.0008;
     const steep = leafSteep(s);
-    blocks(spine, steep);
-    for (let i = 0; i <= n; i++) {
+    if (!bare) blocks(spine, steep);
+    for (let i = 0; !bare && i <= n; i++) {
       const a = clamp(s.root[i], 0, Math.PI), b = s.tip[i];
       // The thumb lets go of a corner, not all at once: the page straightens over the time of one leaf.
       const held = (1 - smooth(0.1, 1.1, s.u - i)) * (1 - smooth(0.9, 1.5, a));
@@ -346,30 +351,36 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
     const across = LEAF_ACROSS * 2 * 4;
     for (let i = 0; i < count + 1 + EXTRA; i++) {
       const c = sheets[i];
-      for (let r = 0; r < LEAF_ROWS; r++) for (let k = 0; k < LEAF_ACROSS; k++) {
+      const alike = c.flat && !c.lit;
+      for (let r = 0; r < (alike ? 1 : LEAF_ROWS); r++) for (let k = 0; k < LEAF_ACROSS; k++) {
         const p = (i * LEAF_ROWS + r) * across + k * 8, q = r * LEAF_ACROSS + k;
         const lo = r ? q - LEAF_ACROSS : q, hi = r < LEAF_ROWS - 1 ? q + LEAF_ACROSS : q, per = (LEAF_ROWS - 1) / (hi === lo ? 1 : (hi - lo) / LEAF_ACROSS);
         numbers[p] = c.x[q]; numbers[p + 1] = c.z[q]; numbers[p + 2] = (c.x[hi] - c.x[lo]) * per; numbers[p + 3] = (c.z[hi] - c.z[lo]) * per;
         numbers[p + 4] = c.near[q]; numbers[p + 5] = c.far[q]; numbers[p + 6] = Math.cos(c.a[q]); numbers[p + 7] = Math.sin(c.a[q]);
       }
+      if (alike) for (let r = 1; r < LEAF_ROWS; r++) numbers.copyWithin((i * LEAF_ROWS + r) * across, i * LEAF_ROWS * across, (i * LEAF_ROWS + 1) * across);
     }
     gl.bindTexture(gl.TEXTURE_2D, table.tex);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, table.width, table.height, gl.RGBA, gl.FLOAT, numbers);
   }
 
-  /** Put numbers in the table and in the lists of what to draw. */
-  function pack(pose: Pose, lamp: LeafLamp, back: boolean) {
+  /** Put numbers in the table and in the lists of what to draw. `kept`: the light of the exposure before will do. */
+  function pack(pose: Pose, lamp: LeafLamp, back: boolean, kept: boolean) {
     const n = count;
     const { h, under, left, heavy } = heights();
     const line = back ? [...Array(n).keys(), n + HEAVY, n, n + 1] : [...Array(n + 2).keys()];
     const seen = new Set(pose.shown);
     line.forEach((i, q) => {
+      if (kept && seen.has(i) && sheets[i].lit) return;
+      sheets[i].lit = seen.has(i);
       if (seen.has(i)) leafLight(sheets[i], q ? sheets[line[q - 1]] : sheets[n + EXTRA], q < line.length - 1 ? sheets[line[q + 1]] : null, lamp);
       else { sheets[i].near.fill(0.25); sheets[i].far.fill(0.25); }
     });
-    sheets[n + EXTRA].near.fill(0.3);
-    sheets[n + EXTRA].far.fill(0.3);
-    if (!back && sheets[0].a[LEAF_ACROSS - 1] < 3) leafLight(sheets[n + EXTRA], null, sheets[0], lamp);
+    const shaded = !back && sheets[0].a[LEAF_ACROSS - 1] < 3, base = sheets[n + EXTRA];
+    if (!shaded) { base.near.fill(0.3); base.far.fill(0.3); }
+    const again = !(kept && base.lit);
+    base.lit = shaded;
+    if (shaded && again) leafLight(sheets[n + EXTRA], null, sheets[0], lamp);
     write();
     /** A leaf by itself, or a run of leaves that lie close enough to be drawn as one block. */
     interface Piece { first: number; last: number; thick: number; lines: number }
@@ -421,10 +432,10 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
       wake();
       const W = g.canvas.width, H = g.canvas.height;
       const back = t > s.hold && t === clock;
-      const moment = (d: number) => (back ? turnBack(Math.max(s.hold, t + d)) : riffle(clamp(t + d, 0, s.hold), Math.max(0, clock + d)));
+      const moment = (d: number, bare = false) => (back ? turnBack(Math.max(s.hold, t + d)) : riffle(clamp(t + d, 0, s.hold), Math.max(0, clock + d), bare));
       // In order of time, because a simulation that has to go back starts from its last snapshot.
-      if (!back) moment(-o.shutter / 360 / 24);
-      const now = moment(0);
+      if (!back) moment(-o.shutter / 360 / 24, true);
+      const now = moment(0, true);
       if (now.still) {
         g.begin(null);
         copy.use({ plates: pictures, which: now.whole === 'from' ? 0 : 1 });
@@ -454,7 +465,8 @@ void main() { colour = vec4(textureLod(plates, vec3(at.x * 0.5 + 0.5, 0.5 - at.y
         const cam = stand(pose, i), was = stand(last, i);
         const trail = pose.still || last.still ? 0 : 1;
         last = pose;
-        pack(pose.still ? now : pose, lamp, back);
+        if (pose.still) moment(0);
+        pack(pose.still ? now : pose, lamp, back, !paused && i > 0);
         const toKey = cam.unit(cam.vec(Math.cos(lamp.key), 0.3, Math.sin(lamp.key))), toSide = cam.unit(cam.vec(0.8, -0.28, 0.5));
         const exposure = mix(1, 0.92, pose.life);
         gl.enable(gl.DEPTH_TEST);

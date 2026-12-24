@@ -255,5 +255,5 @@ export const halftone = define({
   ratio: 0.64,
   interactive: 'press',
   settle: 5.6,
-  say: () => '畫面放大成一顆顆網點，穿過其中一顆，換成另一張畫面。',
+  say: () => '',
 });

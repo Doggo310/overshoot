@@ -379,8 +379,9 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
     function stumble(err: unknown) {
       const said = String((err as Error)?.message ?? err);
       if (canvases.some((c) => backends.get(c)?.lost())) return lose();
-      if (!/^shader/.test(said) || !onCard()) throw err;
-      fail(said, 'compile', false);
+      const mute = /^the driver would not link/.test(said); // on its way down: worth another try
+      if (!(mute || /^shader/.test(said)) || !onCard()) throw err;
+      fail(said, mute ? 'draw' : 'compile', mute);
     }
     function paint(t: number, must = false) {
       relayout(must || !!fixed);

@@ -8,15 +8,15 @@
    "webgl2": true,
    "ts": {
     "file": "ambiform.ts",
-    "bytes": 131197,
-    "gzip": 45737,
-    "lines": 2781
+    "bytes": 131421,
+    "gzip": 45824,
+    "lines": 2782
    },
    "js": {
     "file": "ambiform.js",
-    "bytes": 113339,
-    "gzip": 40172,
-    "lines": 2449
+    "bytes": 113563,
+    "gzip": 40263,
+    "lines": 2450
    },
    "core": [
     "params",
@@ -43,15 +43,15 @@
    "webgl2": true,
    "ts": {
     "file": "bokeh.ts",
-    "bytes": 135851,
-    "gzip": 46531,
-    "lines": 3018
+    "bytes": 136075,
+    "gzip": 46611,
+    "lines": 3019
    },
    "js": {
     "file": "bokeh.js",
-    "bytes": 116111,
-    "gzip": 40336,
-    "lines": 2629
+    "bytes": 116335,
+    "gzip": 40419,
+    "lines": 2630
    },
    "core": [
     "params",
@@ -79,15 +79,15 @@
    "webgl2": true,
    "ts": {
     "file": "burn.ts",
-    "bytes": 129863,
-    "gzip": 44418,
-    "lines": 2808
+    "bytes": 130087,
+    "gzip": 44503,
+    "lines": 2809
    },
    "js": {
     "file": "burn.js",
-    "bytes": 111650,
-    "gzip": 38697,
-    "lines": 2458
+    "bytes": 111874,
+    "gzip": 38786,
+    "lines": 2459
    },
    "core": [
     "params",
@@ -114,15 +114,15 @@
    "webgl2": true,
    "ts": {
     "file": "carry.ts",
-    "bytes": 142701,
-    "gzip": 50290,
-    "lines": 3015
+    "bytes": 142925,
+    "gzip": 50378,
+    "lines": 3016
    },
    "js": {
     "file": "carry.js",
-    "bytes": 123264,
-    "gzip": 44266,
-    "lines": 2648
+    "bytes": 123488,
+    "gzip": 44360,
+    "lines": 2649
    },
    "core": [
     "params",
@@ -148,15 +148,15 @@
    "webgl2": true,
    "ts": {
     "file": "halftone.ts",
-    "bytes": 126657,
-    "gzip": 43739,
-    "lines": 2740
+    "bytes": 126803,
+    "gzip": 43766,
+    "lines": 2741
    },
    "js": {
     "file": "halftone.js",
-    "bytes": 109096,
-    "gzip": 38205,
-    "lines": 2406
+    "bytes": 109242,
+    "gzip": 38232,
+    "lines": 2407
    },
    "core": [
     "params",
@@ -183,15 +183,15 @@
    "webgl2": true,
    "ts": {
     "file": "leaf.ts",
-    "bytes": 144533,
-    "gzip": 49274,
-    "lines": 3054
+    "bytes": 146372,
+    "gzip": 49906,
+    "lines": 3077
    },
    "js": {
     "file": "leaf.js",
-    "bytes": 124603,
-    "gzip": 43105,
-    "lines": 2709
+    "bytes": 126283,
+    "gzip": 43686,
+    "lines": 2732
    },
    "core": [
     "params",
@@ -218,15 +218,15 @@
    "webgl2": true,
    "ts": {
     "file": "miura.ts",
-    "bytes": 147742,
-    "gzip": 49782,
-    "lines": 3215
+    "bytes": 147966,
+    "gzip": 49867,
+    "lines": 3216
    },
    "js": {
     "file": "miura.js",
-    "bytes": 127488,
-    "gzip": 43594,
-    "lines": 2835
+    "bytes": 127712,
+    "gzip": 43685,
+    "lines": 2836
    },
    "core": [
     "params",
@@ -253,15 +253,15 @@
    "webgl2": true,
    "ts": {
     "file": "press.ts",
-    "bytes": 189689,
-    "gzip": 63446,
-    "lines": 4105
+    "bytes": 189913,
+    "gzip": 63530,
+    "lines": 4106
    },
    "js": {
     "file": "press.js",
-    "bytes": 166436,
-    "gzip": 56595,
-    "lines": 3664
+    "bytes": 166660,
+    "gzip": 56684,
+    "lines": 3665
    },
    "core": [
     "params",
@@ -289,15 +289,15 @@
    "webgl2": true,
    "ts": {
     "file": "redline.ts",
-    "bytes": 226730,
-    "gzip": 77910,
-    "lines": 4788
+    "bytes": 226954,
+    "gzip": 78006,
+    "lines": 4789
    },
    "js": {
     "file": "redline.js",
-    "bytes": 197244,
-    "gzip": 68944,
-    "lines": 4256
+    "bytes": 197468,
+    "gzip": 69030,
+    "lines": 4257
    },
    "core": [
     "params",
@@ -324,15 +324,15 @@
    "webgl2": true,
    "ts": {
     "file": "shatter.ts",
-    "bytes": 174903,
-    "gzip": 58384,
-    "lines": 3650
+    "bytes": 175073,
+    "gzip": 58367,
+    "lines": 3651
    },
    "js": {
     "file": "shatter.js",
-    "bytes": 153885,
-    "gzip": 51939,
-    "lines": 3258
+    "bytes": 154055,
+    "gzip": 51953,
+    "lines": 3259
    },
    "core": [
     "params",
@@ -359,15 +359,15 @@
    "webgl2": true,
    "ts": {
     "file": "slitscan.ts",
-    "bytes": 119137,
-    "gzip": 42276,
-    "lines": 2617
+    "bytes": 119361,
+    "gzip": 42358,
+    "lines": 2618
    },
    "js": {
     "file": "slitscan.js",
-    "bytes": 100107,
-    "gzip": 36178,
-    "lines": 2237
+    "bytes": 100331,
+    "gzip": 36268,
+    "lines": 2238
    },
    "core": [
     "params",
@@ -393,15 +393,15 @@
    "webgl2": true,
    "ts": {
     "file": "stitch.ts",
-    "bytes": 241512,
-    "gzip": 81227,
-    "lines": 4758
+    "bytes": 241736,
+    "gzip": 81306,
+    "lines": 4759
    },
    "js": {
     "file": "stitch.js",
-    "bytes": 214972,
-    "gzip": 73160,
-    "lines": 4325
+    "bytes": 215196,
+    "gzip": 73254,
+    "lines": 4326
    },
    "core": [
     "params",
@@ -428,15 +428,15 @@
    "webgl2": false,
    "ts": {
     "file": "stretch.ts",
-    "bytes": 186797,
-    "gzip": 61095,
-    "lines": 3753
+    "bytes": 186920,
+    "gzip": 61148,
+    "lines": 3754
    },
    "js": {
     "file": "stretch.js",
-    "bytes": 162255,
-    "gzip": 53631,
-    "lines": 3320
+    "bytes": 162378,
+    "gzip": 53684,
+    "lines": 3321
    },
    "core": [
     "params",
@@ -461,15 +461,15 @@
    "webgl2": true,
    "ts": {
     "file": "tear.ts",
-    "bytes": 143009,
-    "gzip": 48776,
-    "lines": 3093
+    "bytes": 143176,
+    "gzip": 48797,
+    "lines": 3094
    },
    "js": {
     "file": "tear.js",
-    "bytes": 123388,
-    "gzip": 42676,
-    "lines": 2725
+    "bytes": 123555,
+    "gzip": 42700,
+    "lines": 2726
    },
    "core": [
     "params",
@@ -496,15 +496,15 @@
    "webgl2": true,
    "ts": {
     "file": "whip.ts",
-    "bytes": 152488,
-    "gzip": 52186,
-    "lines": 3188
+    "bytes": 152712,
+    "gzip": 52272,
+    "lines": 3189
    },
    "js": {
     "file": "whip.js",
-    "bytes": 131493,
-    "gzip": 45747,
-    "lines": 2810
+    "bytes": 131717,
+    "gzip": 45841,
+    "lines": 2811
    },
    "core": [
     "params",
@@ -531,15 +531,15 @@
    "webgl2": true,
    "ts": {
     "file": "yank.ts",
-    "bytes": 134488,
-    "gzip": 45648,
-    "lines": 2856
+    "bytes": 134712,
+    "gzip": 45725,
+    "lines": 2857
    },
    "js": {
     "file": "yank.js",
-    "bytes": 116219,
-    "gzip": 39928,
-    "lines": 2511
+    "bytes": 116443,
+    "gzip": 40017,
+    "lines": 2512
    },
    "core": [
     "params",

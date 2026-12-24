@@ -150,7 +150,7 @@ export class Print {
   /** Let go of the graphics card and keep moving on film. */
   async rest4good() {
     if (this.away || this.touched || !Reel.has(this.entry) || !this.piece) return false;
-    const reel = new Reel(this.entry);
+    const reel = new Reel(this.entry, this.rest.w / Math.max(1, this.rest.h));
     this.art.append(reel.el);
     await new Promise<void>((f) => { reel.video.addEventListener('loadeddata', () => f(), { once: true }); setTimeout(f, 6000); });
     if (this.away || !this.piece || !reel.showing) { reel.destroy(); return false; }
@@ -165,7 +165,7 @@ export class Print {
   private shown = false;
   cover() {
     if (this.shown || this.curtain || this.rested || this.poster || this.away || this.touched || !Reel.has(this.entry) || this.piece?.failed) return;
-    this.curtain = new Reel(this.entry);
+    this.curtain = new Reel(this.entry, this.rest.w / Math.max(1, this.rest.h));
     this.art.append(this.curtain.el);
   }
   /** Ask a stranded piece, or one on film, to go live again. */

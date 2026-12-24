@@ -34,5 +34,5 @@ export const entry: Entry = {
   ],
   hand: '抓住布的任何一處，拖開或甩出去',
   kind: 'video',
-  gpu: { film: [800, 500], load: 6 },
+  gpu: { film: [800, 564], phone: [560, 448], load: 6 },
 };

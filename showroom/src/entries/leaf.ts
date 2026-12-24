@@ -30,5 +30,5 @@ export const entry: Entry = {
   ],
   hand: '抓住書口往書脊拖，一頁一頁放；快甩就整疊翻過去',
   kind: 'video',
-  gpu: { film: [720, 450], load: 6 },
+  gpu: { film: [640, 640], phone: [560, 448], load: 6 },
 };

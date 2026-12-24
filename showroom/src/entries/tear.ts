@@ -33,5 +33,5 @@ export const entry: Entry = {
   ],
   hand: '按住畫面往任何方向撕',
   kind: 'video',
-  gpu: { film: [800, 500], load: 6 },
+  gpu: { film: [620, 690], phone: [560, 560], load: 6 },
 };

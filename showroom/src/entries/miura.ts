@@ -34,5 +34,5 @@ export const entry: Entry = {
   ],
   hand: '抓住任何一處往中間推，收過三分之一或用甩的就會摺完，不然會彈回',
   kind: 'video',
-  gpu: { film: [700, 438], load: 5 },
+  gpu: { film: [880, 400], phone: [560, 448], load: 5 },
 };

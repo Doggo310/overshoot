@@ -595,8 +595,9 @@ function define(def) {
     function stumble(err) {
       const said = String(err?.message ?? err);
       if (canvases.some((c) => backends.get(c)?.lost())) return lose();
-      if (!/^shader/.test(said) || !onCard()) throw err;
-      fail(said, 'compile', false);
+      const mute = /^the driver would not link/.test(said); // on its way down: worth another try
+      if (!(mute || /^shader/.test(said)) || !onCard()) throw err;
+      fail(said, mute ? 'draw' : 'compile', mute);
     }
     function paint(t, must = false) {
       relayout(must || !!fixed);
@@ -1276,7 +1277,7 @@ class GL {
       if (gl.isContextLost()) return out;
       if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
         const said = shaders.map((s) => (gl.getShaderParameter(s, gl.COMPILE_STATUS) ? '' : gl.getShaderInfoLog(s))).join('') || gl.getProgramInfoLog(p) || '';
-        if (!gl.isContextLost()) throw new Error(`shader: ${said.trim().slice(0, 600)}`);
+        if (!gl.isContextLost()) throw new Error(said.trim() ? `shader: ${said.trim().slice(0, 600)}` : 'the driver would not link, and gave no reason'); // no reason: it was on its way down
         return out;
       }
       shaders.forEach((s) => gl.deleteShader(s));

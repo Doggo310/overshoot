@@ -26,7 +26,7 @@ const site = await serve(`${ROOT}/dist`);
 let bad = 0;
 await Promise.all(Object.entries(cases).filter(([n]) => !only.length || only.includes(n)).map(async ([name, c]) => {
   const b = await browser();
-  const x = await b.newContext({ viewport: { width: 1200, height: 2560 }, deviceScaleFactor: 0.5 });
+  const x = await b.newContext({ viewport: { width: 1200, height: process.env.WALL ? 3400 : 2560 }, deviceScaleFactor: 0.5 });
   // One window tall enough for the whole wall: all eight pieces ask for the card at once.
   const p = await x.newPage();
   p.setDefaultTimeout(60000);
@@ -41,7 +41,7 @@ await Promise.all(Object.entries(cases).filter(([n]) => !only.length || only.inc
   // Pictures of the page, taken from outside: what a visitor sees, whoever drew it.
   const eye = await x.newPage();
   const shots = [];
-  for (let i = 0; i < 4; i++) { shots.push((await p.screenshot({ type: 'jpeg', quality: 90 })).toString('base64')); await p.waitForTimeout(700); }
+  for (let i = 0; i < 9; i++) { shots.push((await p.screenshot({ type: 'jpeg', quality: 90 })).toString('base64')); await p.waitForTimeout(650); }
   const tiles = await p.evaluate(() => [...document.querySelectorAll('.print')].map((el) => { const r = el.querySelector('.window').getBoundingClientRect(); return { id: el.dataset.piece, by: el.querySelector('.reel.on') ? 'film' : 'live', r: [r.x / 2, r.y / 2, r.width / 2, Math.min(r.height, innerHeight - 96 - r.y) / 2] }; }));
   const out = await eye.evaluate(async ([shots, tiles]) => {
     const pics = await Promise.all(shots.map(async (s) => createImageBitmap(await (await fetch(`data:image/jpeg;base64,${s}`)).blob())));

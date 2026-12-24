@@ -38,5 +38,5 @@ export const entry: Entry = {
   ],
   hand: '按住畫面就是把燈對在那裡，拖著走會燒出一條路；放手後火自己燒完',
   kind: 'video',
-  gpu: { film: [700, 450], load: 4 },
+  gpu: { film: [760, 570], phone: [560, 448], load: 4 },
 };

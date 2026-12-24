@@ -30,5 +30,5 @@ export const entry: Entry = {
   ],
   hand: '按住想進去的地方，拖曳控制深淺',
   kind: 'video',
-  gpu: { film: [1040, 650], load: 4 },
+  gpu: { film: [560, 930], phone: [560, 616], load: 4 },
 };

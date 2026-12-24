@@ -17,12 +17,15 @@ export class Reel {
   readonly el: HTMLElement;
   private ready = false;
   private asked = 0;
-  constructor(entry: Entry) {
+  /** `shape`: width over height of the place it will hang in. */
+  constructor(entry: Entry, shape: number) {
     this.el = h('div.reel', null, this.video);
     this.el.style.background = entry.ground;
     this.video.muted = true;
     this.video.addEventListener('loadeddata', () => { this.ready = true; this.el.classList.add('on'); this.fit(); }, { once: true });
-    if (entry.gpu) void load(entry.id).then((url) => { if (url) this.video.src = url; });
+    const { gpu } = entry;
+    const far = (s?: [number, number]) => (s ? Math.abs(Math.log(s[0] / s[1] / (shape || 1))) : Infinity);
+    if (gpu) void load(far(gpu.phone) < far(gpu.film) ? `${entry.id}-phone` : entry.id).then((url) => { if (url) this.video.src = url; });
   }
   static has(entry: Entry) { return !!entry.gpu; }
   get showing() { return this.ready && this.el.isConnected && !this.el.hidden; }
@@ -31,7 +34,7 @@ export class Reel {
     const { video: v, el } = this;
     if (!v.videoWidth || !el.clientHeight) return;
     const k = v.videoWidth / v.videoHeight / (el.clientWidth / el.clientHeight);
-    v.style.objectFit = Math.max(k, 1 / k) < 1.3 ? 'cover' : 'contain';
+    v.style.objectFit = Math.max(k, 1 / k) < 1.16 ? 'cover' : 'contain';
   }
   /** Be at t of a piece that lasts `length` seconds. */
   follow(t: number, length: number, playing: boolean, rate: number) {
@@ -85,7 +88,7 @@ export function backed(piece: Piece<any>, entry: Entry) {
   const check = () => {
     const want = piece.failed && Reel.has(entry) && shipped();
     if (want && !reel) {
-      reel = new Reel(entry);
+      reel = new Reel(entry, piece.root.clientWidth / Math.max(1, piece.root.clientHeight));
       reels.set(piece, reel);
       piece.root.insertBefore(reel.el, piece.root.lastElementChild);
       size = new ResizeObserver(() => reel?.fit());

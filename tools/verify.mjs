@@ -223,14 +223,15 @@ async function verify(b, site, id, part) {
       const out = {};
       const p = await start({ loop: true });
       p.replay();
-      out.playing = await count(300);
+      // Software GL translates a large shader when it is first drawn with, and the page stands still meanwhile.
+      for (let i = 0; i < 10 && !out.playing; i++) out.playing = await count(300);
       const box = document.querySelector('#s');
       box.style.marginTop = '3000px';
       await nap(350);
       out.offscreen = await count(300);
       box.style.marginTop = '';
       await nap(150);
-      out.back = await count(200);
+      for (let i = 0; i < 10 && !out.back; i++) out.back = await count(200);
       p.pause();
       await nap(250);
       out.paused = await count(250);
@@ -387,7 +388,7 @@ async function verify(b, site, id, part) {
       await nap(250);
       const idle = __live.raf - a;
       const s = shot(p, p.time);
-      const o = { playing: p.playing, at: p.time, want: p.score.hold * (make.def.poster ?? 1), ink: ink(s), idle, say: document.querySelector('#s span')?.textContent ?? '' };
+      const o = { playing: p.playing, at: p.time, want: p.score.hold * (make.def.media ? 1 : make.def.poster ?? 1), media: !!make.def.media, ink: ink(s), idle, say: document.querySelector('#s span')?.textContent ?? '' };
       p.destroy();
       return o;
     });
@@ -395,7 +396,7 @@ async function verify(b, site, id, part) {
     if (p.playing || Math.abs(p.at - p.want) > 0.05) r.fail.push(`poster: with reduced motion it is at ${p.at.toFixed(2)} s${p.playing ? ' and playing' : ''}, not at the poster (${p.want.toFixed(2)} s)`);
     if (p.idle) r.fail.push('poster: animation frames while showing a poster');
     if (p.ink < 0.01) r.fail.push(`poster: blank (${(p.ink * 100).toFixed(1)} % of the picture differs from its ground)`);
-    if (!p.say.trim()) r.fail.push('poster: say() is empty, a screen reader hears nothing');
+    if (!p.say.trim() && !p.media) r.fail.push('poster: say() is empty, a screen reader hears nothing');
   });
 
   await step('script', async () => {

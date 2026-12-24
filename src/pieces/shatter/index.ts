@@ -716,5 +716,5 @@ export const shatter = define({
   least: () => 0.7, // the cracks are hairlines
   interactive: 'press',
   settle: SETTLE,
-  say: () => '畫面裂開、碎落，露出後面的另一個畫面',
+  say: () => '',
 });

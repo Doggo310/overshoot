@@ -36,5 +36,5 @@ export const entry: Entry = {
   ],
   hand: '按住畫面撐著，放開就碎；落下時還能撥',
   kind: 'video',
-  gpu: { film: [800, 500], load: 7 },
+  gpu: { film: [880, 476], phone: [560, 504], load: 7 },
 };

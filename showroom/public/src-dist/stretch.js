@@ -602,8 +602,9 @@ function define(def) {
     function stumble(err) {
       const said = String(err?.message ?? err);
       if (canvases.some((c) => backends.get(c)?.lost())) return lose();
-      if (!/^shader/.test(said) || !onCard()) throw err;
-      fail(said, 'compile', false);
+      const mute = /^the driver would not link/.test(said); // on its way down: worth another try
+      if (!(mute || /^shader/.test(said)) || !onCard()) throw err;
+      fail(said, mute ? 'draw' : 'compile', mute);
     }
     function paint(t, must = false) {
       relayout(must || !!fixed);

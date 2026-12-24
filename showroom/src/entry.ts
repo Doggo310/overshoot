@@ -25,8 +25,8 @@ export interface Entry {
   notes: string[];
   /** 'video' = frames can be exported; 'dom' = it is live DOM and cannot. */
   kind: 'video' | 'dom';
-  /** Draws on the graphics card. `film` is the shape its stand-in film is shot in, `load` how heavy it is to play (1 light, 9 heavy). */
-  gpu?: { film: [width: number, height: number]; load: number };
+  /** Draws on the graphics card. `film` is the shape its stand-in film is shot in, `phone` that of a second one for a wall of one column, `load` how heavy it is to play (1 light, 9 heavy). */
+  gpu?: { film: [width: number, height: number]; phone?: [width: number, height: number]; load: number };
   /** What a hand can do on the stage, in a few words. Without it a general line is shown. */
   hand?: string;
 }
