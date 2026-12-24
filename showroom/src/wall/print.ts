@@ -56,6 +56,8 @@ export class Print {
   private strip = 0;
   private poster: HTMLElement | null = null;
   private saved: { options: Record<string, unknown>; edit?: ScoreEdit } = { options: {} };
+  /** Seconds it starts after the wall's clock. Pictures that change all at once would drown each other out. */
+  delay = 0;
   private cycle = { length: 1, rest: 0.6, speed: 1 };
   private lastSeek = 0;
   private lastT = NaN;
@@ -241,7 +243,7 @@ export class Print {
   private phase(t: number) {
     const { length, rest, speed } = this.cycle;
     const p = length + rest;
-    return (((t * speed) % p) + p) % p;
+    return ((((t - this.delay) * speed) % p) + p) % p;
   }
   /** Where the wall's clock would have to be for this piece to be where it is now. */
   clockFor(t: number) {

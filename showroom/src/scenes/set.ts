@@ -15,7 +15,7 @@ export const EXPANDED: Face = { ...NARROW, weight: 900, track: -0.03, stretch: '
 export const TEXT: Face = { ...GROTESK, weight: 500, track: -0.008 };
 
 const FACES = [TALL, WIDE, GROTESK, HEAVY, DIDONE, DIDONE_ON, NARROW, EXPANDED, TEXT];
-export const fonts = () => Promise.all(FACES.map((f) => document.fonts.load(`${f.weight} 100px ${f.family.split(',')[0]}`, 'AaBbGg0123')));
+export const fonts = () => Promise.allSettled(FACES.map((f) => document.fonts.load(`${f.weight} 100px ${f.family.split(',')[0]}`, 'AaBbGg0123')));
 
 export interface Ink { size: number; l: number; r: number; t: number; b: number; w: number; h: number }
 function use(ctx: Ctx, f: Face, size: number) {

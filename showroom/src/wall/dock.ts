@@ -81,9 +81,9 @@ export function createDock(clock: Clock, prints: Print[]) {
       const y = base + k * pitch - (mine ? 1 : 0);
       ctx.fillStyle = mine ? colors.now : colors.ink;
       ctx.globalAlpha = lit && !mine ? 0.28 : 0.85;
-      for (let c = Math.floor(from / period); c * period < to; c++) {
-        const a = Math.max(-4, at(c * period));
-        const b = Math.min(W + 4, at(c * period + length));
+      for (let c = Math.floor((from - p.delay) / period); c * period + p.delay < to; c++) {
+        const a = Math.max(-4, at(c * period + p.delay));
+        const b = Math.min(W + 4, at(c * period + p.delay + length));
         if (b > a) ctx.fillRect(a, y, Math.max(1, b - a - 2), tall);
       }
     });

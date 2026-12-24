@@ -12,6 +12,8 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 export function createWall(category: Category) {
   const clock = new Clock();
   const prints = category.entries.map((e) => new Print(e));
+  // Transitions go off one after the other, down the wall.
+  prints.forEach((p, i) => { if (p.entry.create.def.media) p.delay = i * 0.7; });
   const dock = createDock(clock, prints);
   const hall = h('main.wall', { 'aria-label': category.name }, prints.map((p) => p.el));
   let plan: Wall = { height: 0, solve: () => new Map() };
