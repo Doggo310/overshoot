@@ -357,4 +357,36 @@ void surface(vec3 p, inout vec3 n, inout Mat m, float t) {
 }
 float sky(vec3 d, bool seen) { return 1.5 * smoothstep(0.0, 0.4, d.y); }`,
   },
+  bore: {
+    spp: 28, size: '2560x1347', q: 0.72,
+    // One hole through a thick wall, square on: the camera stands up and to the left so that the far side takes the sun, and the lens is shifted to keep the hole round.
+    cam: { at: [-1.8, 1.2, 9], to: [-1.8, 1.2, 0], mm: 32.83, shift: [0.865, -0.264] },
+    sun: { dir: [-0.8, 0.52, 0.40], power: 7, soft: 0.35 },
+    far: 60, bounces: 5, eps: 0.0004, steps: 200,
+    film: { exposure: 0.88, contrast: 2.1, white: 0.97, grain: 0.024, falloff: 0.15 },
+    glsl: `
+float map(vec3 p) {
+  float r = length(p.xy);
+  vec2 q = vec2(1.0 - r, p.z) + 0.012;
+  float d = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - 0.012;
+  return min(d, p.z + 7.0);
+}
+float pores(vec2 p) { vec2 i = floor(p), f = fract(p) - 0.5, h = hash2(i) - 0.5; f += 0.09 * (vec2(noise(p * 9.0), noise(p * 9.0 + 31.0)) - 0.5); float k = hash1(i + 5.0), r = 0.03 + 0.07 * k * k * k; return hash1(i + 11.0) < 0.2 * smoothstep(0.4, 0.75, noise(p * 0.09 + 2.0)) ? smoothstep(r, r * 0.6, length(f - h * 0.55)) : 0.0; }
+void surface(vec3 p, inout vec3 n, inout Mat m, float t) {
+  if (p.z < -6.9) { m.albedo = 0.02; m.rough = 0.9; return; }
+  m.rough = 0.8; m.f0 = 0.03;
+  if (p.z > -0.005) {
+    // The shadow of the next wall falls across this one, and in it there is no sun to draw the grain.
+    float lit = smoothstep(0.05, -0.05, dot(p.xy - vec2(2.25, 0.0), normalize(vec2(0.9, 0.42))));
+    m.albedo = 0.55 + 0.16 * (fbm(p.xy * 0.55 + 3.0) - 0.5) + 0.12 * (fbm(p.xy * vec2(3.0, 1.2) + 8.0) - 0.5) + 0.12 * (fbm(p.xy * 40.0) - 0.5) - 0.2 * pores(p.xy * 11.0);
+    m.albedo *= mix(0.2, 1.0, lit);
+    float k = 0.25 + 0.65 * lit;
+    ${bump('0.035 * noise(q.xy * 0.9) + 0.008 * noise(q.xy * 3.1 + 4.0) + 0.0009 * fbm(q.xy * 80.0) - 0.004 * pores(q.xy * 11.0)', '0.002', 'k')}
+  } else {
+    m.albedo = (0.62 + 0.1 * (fbm(p * 7.0) - 0.5)) * mix(0.3, 1.0, smoothstep(-2.6, -0.7, p.z));
+    ${bump('noise(vec2(q.z * 40.0, 1.0)) + noise(q * 30.0)', '0.003', '0.0016')}
+  }
+}
+float sky(vec3 d, bool seen) { return 0.05 + 0.10 * max(0.0, d.y) + 0.10 * max(0.0, -d.x); }`,
+  },
 };

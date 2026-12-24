@@ -3,7 +3,7 @@
  * publication. Each is composed for the size it is asked in. The photographs are rendered by tools/scenes/.
  */
 import { provide, type Scene } from '../../../src/core/media';
-import { BLACK, DIDONE, DIDONE_ON, EXPANDED, GROTESK, HEAVY, NARROW, TALL, WHITE, WIDE, fill, fonts, ink, page, small, word, type Ctx } from './set';
+import { BLACK, DIDONE, DIDONE_ON, EXPANDED, GROTESK, HEAVY, NARROW, TALL, WHITE, WIDE, fill, fonts, ink, page, small, word, type Ctx, type Face } from './set';
 import { photo, shot } from './photo';
 import { contours } from './survey';
 
@@ -109,6 +109,17 @@ add('shatter-a', (c, w, h) => {
   word(c, 'NO', HEAVY, { x, y: y + b, base: true, size, fill: WHITE });
   word(c, 'GIVE', HEAVY, { x, y: y + b * 2.1, base: true, size, fill: WHITE });
 }, 'slab');
+/** Where the middle of a letter falls, from the point the word is drawn at. */
+function stem(c: Ctx, before: string, letter: string, f: Face, size: number) {
+  const i = ink(c, letter, f, size);
+  return (c.measureText(before).width * size) / 400 + (i.l + i.r) / 2;
+}
+/** The wall, laid so that its hole is this circle, or a larger one where the wall would not reach the edge. */
+function hole(c: Ctx, w: number, h: number, x: number, y: number, r: number) {
+  const u = 0.25, v = 0.48, ratio = 1.9;
+  const tall = Math.max((2 * r) / 0.385, y / v, (h - y) / (1 - v), x / u / ratio, (w - x) / (1 - u) / ratio);
+  photo(c, 'bore', 0, 0, w, h, { ground: '#c4c4c2', zoom: tall / Math.max(h, w / ratio), fx: u, fy: v, x: x / w, y: y / h });
+}
 /** Letters that have come down: each is turned, dropped until its ink touches the ground and pushed against the last one. Rows go from the bottom up. */
 function fallen(c: Ctx, rows: [string, number][][], x: number, ground: number, width: number) {
   const n = 240, em = n * 0.6;
@@ -161,15 +172,16 @@ add('halftone-a', (c, w, h) => {
   word(c, 'Picture', GROTESK, { x: m, y: h - m, ay: 1, w: w - 2 * m, h: h * 0.3, fill: WHITE });
 }, 'fold');
 add('halftone-b', (c, w, h) => {
-  const { tall } = page(w, h);
-  fill(c, w, h, WHITE);
-  const [x, y, r] = tall ? [w * 0.56, h * 0.58, w * 0.8] : [w * 0.62, h * 0.56, Math.min(h * 0.72, w * 0.5)];
-  c.fillStyle = BLACK;
-  c.beginPath();
-  c.arc(x, y, r, 0, 7);
-  c.fill();
-  word(c, 'Point', GROTESK, { x, y, ax: 0.5, ay: 0.5, w: r * 0.36, fill: WHITE });
-});
+  const { m, tall } = page(w, h);
+  // The word is set without its dot: the hole in the wall is the dot of the i.
+  const text = 'Po\u0131nt', one = ink(c, text, GROTESK, 100);
+  const size = 100 * Math.min((w - 2 * m) / one.w, (h * (tall ? 0.3 : 0.36)) / one.h);
+  const x = m - one.l * size / 100 + stem(c, 'Po', '\u0131', GROTESK, size);
+  const low = h - m - (one.h * size) / 100 - m * 0.8;
+  const r = Math.min(x - m, w - m - x, (low - m) / 2);
+  hole(c, w, h, x, low - r, r);
+  word(c, text, GROTESK, { x: m, y: h - m, ay: 1, size });
+}, 'bore');
 
 // Leaf: a thick magazine, early and late.
 add('leaf-a', (c, w, h) => {
