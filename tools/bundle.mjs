@@ -403,12 +403,12 @@ function header(id, about, def, { common, webgl, seeded, js }) {
     'React　用同一批檔案裡的 react.tsx：<Overshoot of={' + id + '} style={{ height: 480 }} />，選項寫成屬性。',
     `高度　作品填滿容器，請給容器 height。沒有高度，或只寫 min-height 時，舞台維持 ${+(1 / (def.ratio ?? 0.5625)).toFixed(2)}:1。`,
     fontKeys && `字體　${fontKeys} 只寫字重與字體名稱，不寫字級。字體要由頁面載入，沒載入就用系統字體。`,
-    webgl ? '環境　需要 WebGL2。沒有時改為直接顯示文字，piece.failed 是 true，不會丟出錯誤。一頁最好不超過八件。' : '環境　只用 Canvas 2D 與 DOM，不需要 WebGL。',
+    webgl ? '環境　需要 WebGL2。沒有、或顯示卡中途斷線時，同樣的字改用 Canvas 2D 繼續動，piece.failed 是 true，piece.why 寫原因；接得回來就自動接回。一頁最好不超過八件。' : '環境　只用 Canvas 2D 與 DOM，不需要 WebGL。',
     def.interactive && `手勢　${def.interactive === 'hover' ? '滑過、' : ''}拖曳與輕點會錄進時間軸，循環時回到示範動作；${def.touch === 'none' || about.notes.some((n) => n.includes('捲動頁面')) ? '' : '手指直向滑動仍是捲動頁面。'}不要互動就設 interactive: false。`,
     '無障礙　系統開了「減少動態效果」時不自動播放，停在代表畫面；程式呼叫 play() 仍然會播。', '',
     '方法　play() pause() replay() seek(秒) set({ 選項 }) destroy()　seek(秒, true) 會立刻畫完才返回',
-    '讀取　time duration playing score failed　rate 可寫　await piece.ready 等到字體與第一格就緒',
-    "事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change",
+    '讀取　time duration playing score failed why　rate 可寫　await piece.ready 等到字體與第一格就緒',
+    "事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover",
     '輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出',
     "時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'",
     tracks.length && `軌道　${tracks.join('、')}`,
@@ -418,6 +418,14 @@ function header(id, about, def, { common, webgl, seeded, js }) {
   const text = `/**\n${lines.map((l) => ` * ${l}`.trimEnd()).join('\n')}\n *\n * 選項\n${table(def.params).join('\n')}\n *\n * 每件作品都有的選項\n${table(shared).join('\n')}\n */\n`;
   if (text.slice(0, -3).includes('*/')) throw new BundleError(`${id}: a text in the header closes the comment`);
   return text;
+}
+
+/** Two things that are correct GLSL and still fail on Windows, where shaders are translated for Direct3D. */
+function sound(code, where) {
+  code.split('\n').forEach((line, i) => {
+    if (/\bflat (in|out)\b/.test(line)) throw new BundleError(`${where}:${i + 1}  no "flat" varyings: Direct3D emulates them with a geometry shader, which is slow and fails on some drivers`);
+    if (/vec[34]\(/.test(line) && /\bsign\(/.test(line) && !/Math\.sign/.test(line) && /[(,] ?-?\d+(?![\d.])/.test(line.replace(/vec2\([^()]*\)/g, ''))) throw new BundleError(`${where}:${i + 1}  write 0.0, not 0, next to sign(): in HLSL sign() is an integer and the constructor becomes ambiguous`);
+  });
 }
 
 /* ------------------------------------------------------------------ run */
@@ -457,6 +465,7 @@ export async function bundle(ids, { check = true, examples = true, out = OUT, lo
 
   for (const id of want) {
     try {
+      for (const f of (await readdir(join(ROOT, `src/pieces/${id}`))).filter((n) => n.endsWith('.ts'))) sound(await readFile(join(ROOT, `src/pieces/${id}/${f}`), 'utf8'), `src/pieces/${id}/${f}`);
       const file = program.getSourceFile(join(ROOT, `src/pieces/${id}/index.ts`));
       if (!file) throw new BundleError(`src/pieces/${id}/index.ts does not exist`);
       const exported = file.statements.filter((s) => s.modifiers?.some((m) => m.kind === K.ExportKeyword)).map((s) => g.units.get(s));

@@ -11,3 +11,4 @@ export * from './sdf';
 export * from './contour';
 export * from './color';
 export * from './gl';
+export * from './gpu';

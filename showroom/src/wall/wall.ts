@@ -81,7 +81,7 @@ export function createWall(category: Category) {
       if (hidden) break;
       const mid = innerHeight / 2;
       const gap = (p: Print) => { const r = p.el.getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - mid); };
-      const queue = [...near].filter((p) => !p.piece && !failed.has(p)).sort((a, b) => gap(a) - gap(b));
+      const queue = [...near].filter((p) => !p.piece && !p.resting && !failed.has(p)).sort((a, b) => gap(a) - gap(b));
       if (!queue.length) break;
       const alive = prints.filter((p) => p.piece);
       if (alive.length >= (column() ? 5 : 11)) { // graphics contexts are few on a phone, but what is in view must live
@@ -93,7 +93,8 @@ export function createWall(category: Category) {
       p.mount();
       if (!p.piece) { failed.add(p); continue; }
       void p.piece.ready.then(() => clock.wake()); // a wall that stands still still has to tell it the time
-      await Promise.race([p.piece.ready, new Promise((r) => setTimeout(r, 200))]);
+      // Its shaders are compiled and its first frame is measured before the next one may ask the card for anything.
+      await Promise.race([p.piece.ready, new Promise((r) => setTimeout(r, 5000))]);
       if (!begun && performance.now() - born > 2600) begin();
       await new Promise((r) => requestAnimationFrame(r));
     }
@@ -108,6 +109,12 @@ export function createWall(category: Category) {
     }
   }
   const failed = new Set<Print>();
+  /** Nobody looks at an empty tile for long: what is not ready after a moment starts on film. */
+  const patience = setInterval(() => {
+    if (hidden) return;
+    if (performance.now() - born > 2800) for (const p of prints) if (p.seen) p.cover();
+    if (performance.now() - born > 30000) clearInterval(patience);
+  }, 700);
   const born = performance.now();
   function begin() {
     if (begun) return;
@@ -139,7 +146,29 @@ export function createWall(category: Category) {
   for (const p of prints) { close.observe(p.el); view.observe(p.el); }
 
   /* ---- the clock drives everything ---- */
+  /**
+   * Six scenes at once are a lot for a small graphics chip. The pieces lower their own resolution first;
+   * if the page still stutters after that, one after the other goes on film until it runs.
+   */
+  let last = 0;
+  let slow = 0;
+  let calmFor = 0;
+  let easing = false;
+  function relieve(now: number) {
+    const gap = now - last;
+    last = now;
+    if (gap > 4000 || !begun || easing) return;
+    slow += (Math.min(gap, 500) - slow) * Math.min(1, gap / 800);
+    if (slow < 42) { calmFor = now; return; }
+    if (now - calmFor < 3500) return;
+    const next = ['ambiform', 'carry', 'stitch', 'mochi', 'slitscan', 'bokeh'].map((id) => prints.find((p) => p.entry.id === id)).find((p) => p && p !== lit && p.seen && p.piece && !p.piece.failed && !p.away && !p.touched);
+    if (!next) return;
+    easing = true;
+    void next.rest4good().finally(() => { easing = false; slow = 0; calmFor = performance.now(); });
+  }
+
   clock.onstep = (mode) => {
+    if (mode === 'run') relieve(performance.now());
     dock.draw();
     if (calm.matches && !clock.touched) return;
     prints.forEach((p, i) => p.drive(clock.t, mode, i));

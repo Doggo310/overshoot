@@ -120,7 +120,7 @@ function helpers() {
       return r;
     };
   };
-  window.start = async (o = {}) => { const p = make(stage(), { trigger: 'manual', exit: true, ...o }); await p.ready; return p; };
+  window.start = async (o = {}) => { const p = make(stage(), { trigger: 'manual', exit: true, quality: 1, ...o }); await p.ready; return p; };
   /** The frame at t as pixels, layers flattened, plus the markup when a piece draws with DOM. */
   window.shot = (p, t) => {
     const g = p.ghost(t);

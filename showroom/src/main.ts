@@ -3,6 +3,7 @@ import './shell.css';
 import { categories } from './registry';
 import { h } from './lib/dom';
 import { read } from './panel/link';
+import { createHealth } from './panel/health';
 import { createPage, type Page } from './panel/page';
 import { fly, hold, rectOf, settled, type Flight } from './wall/flight';
 import { freeze, type Print } from './wall/print';
@@ -33,9 +34,11 @@ const names = categories.map((c) => {
   }
   return el;
 });
-const header = h('header.top', null, wordmark.el, h('nav', { 'aria-label': '分類' }, names), h('p.pitch', null, '點開任何一件：逐格看、改曲線、帶走原始碼'), news);
+const health = createHealth(wall.prints);
+addEventListener('os-health', () => health.show());
+const header = h('header.top', null, wordmark.el, h('nav', { 'aria-label': '分類' }, names), h('p.pitch', null, '點開任何一件：逐格看、改曲線、帶走原始碼'), health.button, news);
 const lobby = h('div.lobby', null, header, wall.el, wall.dock);
-document.body.append(lobby);
+document.body.append(lobby, health.dialog);
 wall.hang();
 
 /* ---- one piece on the bench ---- */

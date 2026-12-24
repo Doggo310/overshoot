@@ -1,6 +1,7 @@
-import { rgba, type Params, type Piece, type ScoreEdit } from '../../../src/core';
+import type { Params, Piece, ScoreEdit } from '../../../src/core';
 import type { Entry } from '../entry';
 import { h, spring } from '../lib/dom';
+import { backed, Reel, reelOf } from '../lib/reel';
 import type { Work } from '../panel/link';
 import { icons } from '../panel/icons';
 import { Session } from '../session';
@@ -9,6 +10,8 @@ import type { Rect } from './compose';
 /** Copy what the piece has on screen right now. Free: it reads the canvas in the frame that drew it. */
 export function freeze(piece: Piece<any>, limit = 1600): Promise<HTMLElement> {
   const copy = () => {
+    const reel = reelOf(piece);
+    if (reel?.showing) return reel.still(limit);
     const art = piece.root.lastElementChild as HTMLElement;
     const out = art.cloneNode(true) as HTMLElement;
     const from = art.querySelectorAll('canvas');
@@ -131,15 +134,54 @@ export class Print {
     // The wall decides when it starts. Under reduced motion it hangs as its poster frame.
     const { def } = entry.create;
     piece.seek(matchMedia('(prefers-reduced-motion: reduce)').matches ? piece.score.hold * (def.poster ?? 1) : 0);
-    if (piece.failed) {
-      // Its text stands in for the picture, on the piece's own ground.
-      const [r, g, b] = rgba(entry.ground);
-      piece.root.style.background = entry.ground;
-      piece.root.style.color = r * 0.3 + g * 0.6 + b * 0.1 > 0.5 ? '#151514' : '#eeede8';
-    }
-    void piece.ready.then(() => { read(); this.poster?.remove(); this.poster = null; });
+    backed(piece, entry);
+    this.rested?.destroy();
+    this.rested = null;
+    this.shown = false;
+    void piece.ready.then(() => { read(); this.poster?.remove(); this.poster = null; if (piece === this.piece) { this.shown = true; this.curtain?.destroy(); this.curtain = null; } });
   }
   onchange = () => {};
+
+  /** Shown from film because the machine has enough to do, not because anything is broken. */
+  private rested: Reel | null = null;
+  get resting() { return !!this.rested; }
+  /** Let go of the graphics card and keep moving on film. */
+  async rest4good() {
+    if (this.away || this.touched || !Reel.has(this.entry) || !this.piece) return false;
+    const reel = new Reel(this.entry);
+    this.art.append(reel.el);
+    await new Promise<void>((f) => { reel.video.addEventListener('loadeddata', () => f(), { once: true }); setTimeout(f, 6000); });
+    if (this.away || !this.piece || !reel.showing) { reel.destroy(); return false; }
+    await this.unmount();
+    this.rested = reel;
+    this.art.append(reel.el);
+    reel.fit();
+    return true;
+  }
+  /** The film stands in until the piece has drawn its first frame. */
+  private curtain: Reel | null = null;
+  private shown = false;
+  cover() {
+    if (this.shown || this.curtain || this.rested || this.poster || this.away || this.touched || !Reel.has(this.entry) || this.piece?.failed) return;
+    this.curtain = new Reel(this.entry);
+    this.art.append(this.curtain.el);
+  }
+  /** Ask a stranded piece, or one on film, to go live again. */
+  retry() {
+    if (this.piece?.failed) this.piece.retry();
+    else if (this.rested) this.mount();
+  }
+  get state(): '即時' | '錄影' | '簡化版' | '還沒載入' {
+    if (this.rested) return '錄影';
+    if (!this.piece) return '還沒載入';
+    return this.piece.failed ? (reelOf(this.piece)?.showing ? '錄影' : '簡化版') : '即時';
+  }
+  get report() {
+    const { piece } = this;
+    if (!piece) return this.rested ? 'film, to spare the machine' : 'not loaded';
+    const sizes = [...piece.root.querySelectorAll('canvas')].map((c) => `${c.width}x${c.height}`).join(' ');
+    return `${piece.failed ? `FAILED ${piece.why}` : 'live'} t=${piece.time.toFixed(2)} ${sizes}`;
+  }
 
   /** Take the piece down but leave its last frame hanging. */
   async unmount() {
@@ -171,6 +213,8 @@ export class Print {
 
   /** The session is kept with the print: edits and undo survive a trip back to the wall. */
   open(): Session | null {
+    this.curtain?.destroy();
+    this.curtain = null;
     this.mount();
     if (!this.piece) return null;
     this.piece.rate = 1;
@@ -213,6 +257,8 @@ export class Print {
     const { length, rest } = this.cycle;
     this.tick.style.transform = `translateX(${(Math.min(u, length) / length) * (this.width - 2)}px)`;
     const { piece } = this;
+    this.curtain?.follow(Math.min(u, length), length, mode === 'run', this.cycle.speed);
+    if (this.rested && this.seen) this.rested.follow(Math.min(u, length), length, mode === 'run', this.cycle.speed);
     if (!piece || this.away || !this.seen) return;
     const resting = u >= length;
     if (mode === 'run') {

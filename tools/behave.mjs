@@ -98,9 +98,27 @@ test('carry: a finger can turn the wheel up and down', async (p, c) => {
   return p.evaluate(async () => { await wait(100); return q.taken || 'neither turned nor scrolled'; });
 }, { context: { hasTouch: true, isMobile: true } });
 const gl = await bundlePiece('slitscan');
-test('without WebGL2 the text is shown instead', async (p) => {
+test('without WebGL2 a stand-in moves on the same clock', async (p) => {
   await p.addScriptTag({ content: gl });
-  return p.evaluate(async () => { console.warn = () => {}; HTMLCanvasElement.prototype.getContext = ((o) => function (k, ...a) { return k === 'webgl2' ? null : o.call(this, k, ...a); })(HTMLCanvasElement.prototype.getContext); const q = make(box('height:200px')); await q.ready; q.play(); q.set({ size: 1 }); q.destroy(); const r = make(box('height:200px')); await r.ready; return (r.failed && r.root.firstElementChild.offsetHeight > 100) || [r.failed]; });
+  return p.evaluate(async () => { console.warn = () => {}; HTMLCanvasElement.prototype.getContext = ((o) => function (k, ...a) { return k === 'webgl2' ? null : o.call(this, k, ...a); })(HTMLCanvasElement.prototype.getContext); const q = make(box('height:200px')); await q.ready; q.play(); q.set({ size: 1 }); q.destroy(); const r = make(box('height:200px'), { trigger: 'manual' }); await r.ready; const c = r.root.querySelector('canvas'); const g = (t) => { r.seek(t, true); return c.toDataURL(); }; const a = g(0.3), b = g(1.5), d = g(0.3); return (r.failed && !!r.why && a !== b && a === d) || [r.failed, r.why, a !== b, a === d]; });
+});
+
+test('a lost context comes back by itself', async (p) => {
+  await p.addScriptTag({ content: gl });
+  return p.evaluate(async () => {
+    console.warn = () => {}; const q = make(box('height:200px'), { loop: true, exit: true }); await q.ready; const first = q.root.querySelector('canvas');
+    let fell = 0, rose = 0; q.on('fail', () => fell++); q.on('recover', () => rose++);
+    first.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); await wait(150);
+    const between = q.failed && !!q.root.querySelector('canvas') && q.root.querySelector('canvas') !== first; for (let i = 0; i < 60 && q.failed; i++) await wait(100); const t = q.time; await wait(500);
+    return (between && fell === 1 && rose === 1 && !q.failed && q.time !== t) || [between, fell, rose, q.why, q.time - t];
+  });
+});
+test('a driver that refuses to draw is noticed and left alone', async (p) => {
+  await p.addScriptTag({ content: gl });
+  return p.evaluate(async () => {
+    console.warn = () => {}; let draws = 0; const G = WebGL2RenderingContext.prototype; const d = G.drawArrays; G.drawArrays = function (...a) { draws++; return d.apply(this, a); }; let e = 0; G.getError = () => (e++ % 2 ? 0 : 1282);
+    const q = make(box('height:200px'), { loop: true, exit: true }); await q.ready; await wait(300); const n = draws; await wait(600); return (q.failed && /INVALID_OPERATION/.test(q.why) && draws === n) || [q.failed, q.why, n, draws];
+  });
 });
 
 /* ---- the React wrapper, in StrictMode, with React's development build ---- */

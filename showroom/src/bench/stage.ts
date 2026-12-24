@@ -62,7 +62,11 @@ export function createStage(session: Session) {
     ticks.append(hand);
     b.add(piece.on('take', () => { tried.add(entry.id); hand.classList.add('out'); setTimeout(() => hand.remove(), 400); }));
   }
-  if (piece.failed) ticks.append(h('div.bn-plate-note.bn-hand', { role: 'status' }, '這台裝置沒有 WebGL2，先用文字代替'));
+  const trouble = h('button.bn-plate-note.bn-hand.bn-trouble', { type: 'button', hidden: true, onclick: () => dispatchEvent(new Event('os-health')) }, '顯示卡沒接上，先用替代畫面。看原因');
+  ticks.append(trouble);
+  const tell = () => { trouble.hidden = !piece.failed; };
+  tell();
+  b.add(piece.on('fail', tell), piece.on('recover', tell));
   b.add(session.comparing.watch((on) => { versus.hidden = !on; }));
   const rail = h('div.bn-rail', null, pick.el, railGuide);
   const el = h('div.bn-stage', null, rail, field);

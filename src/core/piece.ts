@@ -2,6 +2,9 @@ import { commonParams, type CommonOptions, type Params, type Values } from './pa
 import { mergeScore, type Score, type ScoreEdit } from './score';
 import { InputTrack, type Touch } from './input';
 import { fontAt } from './font';
+import { graphemes } from './glyph';
+import { backends, gpuNote } from './gpu';
+import { understudy } from './understudy';
 
 /** What a renderer is told about the frame it has to draw. */
 export interface Frame {
@@ -70,7 +73,7 @@ export interface Definition<P extends Params> {
 }
 
 export type OptionsOf<P extends Params> = Partial<Values<P>> & Partial<CommonOptions> & { score?: ScoreEdit };
-export type PieceEvent = 'play' | 'pause' | 'end' | 'loop' | 'tick' | 'change' | 'take' | 'ready';
+export type PieceEvent = 'play' | 'pause' | 'end' | 'loop' | 'tick' | 'change' | 'take' | 'ready' | 'fail' | 'recover';
 
 export interface Piece<P extends Params = Params> {
   readonly el: HTMLElement;
@@ -78,8 +81,12 @@ export interface Piece<P extends Params = Params> {
   readonly duration: number;
   readonly time: number;
   readonly playing: boolean;
-  /** The piece could not start here, e.g. no WebGL2. Its text is shown plainly instead. */
+  /** The graphics card is out of reach right now. The same words keep moving, drawn without it; see `why`. */
   readonly failed: boolean;
+  /** What went wrong, in the browser's own words. Empty while all is well. */
+  readonly why: string;
+  /** Try the graphics card again, now. A lost one is retried without asking. */
+  retry(): void;
   /** A recorded gesture is in charge instead of the demo pass. */
   readonly taken: boolean;
   readonly score: Score;
@@ -106,7 +113,7 @@ export interface Piece<P extends Params = Params> {
   ghost(t: number): HTMLElement;
   /** Draw a run of frames at an exact size, one by one, for export. */
   capture(
-    o: { width: number; height: number; fps: number; from?: number; to?: number; scale?: number },
+    o: { width: number; height: number; fps: number; from?: number; to?: number; scale?: number; /** As it looks while playing: fewer samples, several times faster. */ draft?: boolean },
     each: (root: HTMLElement, index: number, t: number) => void | Promise<void>,
   ): Promise<void>;
   destroy(): void;
@@ -194,6 +201,12 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
     let held = false; // paused or seeked on purpose: autoplay keeps its hands off
     let posing = false; // `time` is the poster frame, not a place to continue from
     let failed = false;
+    let why = '';
+    let tries = 0; // how often the graphics card was asked again
+    let again = 0;
+    let fallen = 0; // when it was last lost
+    let falls = 0;
+    let extra: ReturnType<typeof understudy> | null = null;
     let loaded = false; // the take came from loadTake()
     let dirty = true;
     let dead = false;
@@ -205,7 +218,15 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
     let pending = new Set<string>(['*']);
 
     const input = new InputTrack();
-    const quality = () => opts.quality || (still ? 1 : steps[tier]);
+    /**
+     * How much this graphics card may be asked for in one go, 0..1. Nobody knows the card in advance, and
+     * one frame that takes seconds makes Windows reset it, so the first frame is a modest one with a stopwatch on it.
+     */
+    let allow = 0.3;
+    let proven = false;
+    let watch: { done: () => boolean; from: number; asked: number } | null = null;
+    let checks = 3; // frames that are still examined for errors after a change
+    const quality = () => opts.quality || (fixed ? 1 : Math.min(still ? 1 : steps[tier], renderer && !failed && onCard() ? allow : 1));
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
     const length = () => (score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
@@ -221,8 +242,10 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
         const c = document.createElement('canvas');
         c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
         art.append(c);
-        c.addEventListener('webglcontextlost', (e) => e.preventDefault());
-        c.addEventListener('webglcontextrestored', () => { if (!dead) remount(); });
+        c.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault();
+          if (canvases.includes(c)) lose();
+        });
         canvases.push(c);
         return c;
       },
@@ -248,54 +271,158 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
 
     /* The renderer is made when the piece first gets near the screen, or when someone asks for it. */
     let renderer: Renderer | null = null;
+    const onCard = () => canvases.some((c) => backends.has(c));
+    const strip = () => {
+      const old = renderer;
+      renderer = null;
+      canvases.length = 0; // first: letting go of a context reports it as lost
+      try { old?.dispose?.(); } catch { /* it is gone already */ }
+      art.replaceChildren();
+      watch = null;
+      proven = false;
+      extra = null;
+    };
     const mount = () => {
       try {
         renderer = def.mount(host);
+        checks = 3;
+        const was = failed;
+        failed = false;
+        why = '';
+        if (was) { gpuNote(def.id, 'back'); emit('recover'); }
       } catch (err) {
-        failed = true;
-        console.warn(`overshoot: ${def.id} cannot run here, showing its text instead.`, err);
-        art.replaceChildren();
-        canvases.length = 0;
-        voice.style.cssText = 'position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:1em;font-size:clamp(20px,6vmin,56px);white-space:pre-wrap;';
-        voice.textContent = def.say(opts);
+        const said = String((err as Error)?.message ?? err);
+        fail(said, /^shader/.test(said) ? 'compile' : 'refused', !/^shader/.test(said));
       }
     };
-    const remount = () => {
-      renderer?.dispose?.();
-      canvases.length = 0;
-      art.replaceChildren();
+    /** Without the graphics card the show goes on with a stand-in, on the same clock. */
+    const fail = (reason: string, what: 'compile' | 'draw' | 'lost' | 'refused', hope: boolean) => {
+      strip();
+      const first = !failed;
+      failed = true;
+      why = reason;
+      gpuNote(def.id, what, reason);
+      if (first) console.warn(`overshoot: ${def.id} runs without the graphics card for now. ${reason}`);
+      extra = understudy(art);
+      pending.add('*');
+      dirty = true;
+      wake();
+      clearTimeout(again);
+      // A context may come back: the driver restarts, another page lets go of one. A broken shader stays broken.
+      const wait = [900, 2500, 6000, 15000, 40000][tries];
+      if (hope && wait) { tries++; again = setTimeout(retry, wait) as unknown as number; }
+      else gpuNote(def.id, 'gave up', reason);
+      emit('fail');
+    };
+    const lose = () => {
+      if (dead) return;
+      const now = performance.now();
+      if (now - fallen > 60000) { falls = 0; tries = 0; }
+      fallen = now;
+      falls++;
+      // Whatever this piece was drawing, it now draws less of it.
+      tier = Math.min(steps.length - 1, Math.max(tier + 1, 2));
+      fail('the graphics card was reset', 'lost', falls < 4);
+      allow = 0.18;
+    };
+    const retry = () => {
+      if (dead || !failed) return;
+      if (fixed || document.hidden) { again = setTimeout(retry, 1500) as unknown as number; return; }
+      strip();
       mount();
       mark('*');
     };
+    /** Compiling goes on beside the page. Nothing that needs the shaders may be asked before it is over. */
+    const busy = () => canvases.some((c) => backends.get(c)?.busy());
 
     /* ---- drawing ---- */
     function mark(what: string) {
+      touchUps = 2;
       pending.add(what);
       wake();
     }
-    function relayout() {
+    function relayout(must = false) {
       if (!renderer && !failed) mount();
       if (!pending.size) return;
+      if (!must && !failed && busy()) { score ??= mergeScore(def.score(opts, 1), edit); return; }
       const what = pending;
       pending = new Set();
       score ??= def.score(opts, 1);
-      units = Math.max(1, renderer ? renderer.layout(what) : 1);
+      units = 1;
+      if (renderer) {
+        try { units = Math.max(1, renderer.layout(what)); }
+        catch (err) { stumble(err); }
+        checks = Math.max(checks, 2);
+      }
+      if (failed) units = Math.max(1, graphemes(def.say(opts).replace(/\s/g, '')).length);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) input.touches = def.demo ? def.demo(opts, score) : [];
       voice.textContent = def.say(opts);
       emit('change');
     }
-    function paint(t: number) {
-      relayout();
-      if (!renderer) return;
+    /** An error out of a renderer: the card's fault is survived, anything else is a mistake that must be seen. */
+    function stumble(err: unknown) {
+      const said = String((err as Error)?.message ?? err);
+      if (canvases.some((c) => backends.get(c)?.lost())) return lose();
+      if (!/^shader/.test(said) || !onCard()) throw err;
+      fail(said, 'compile', false);
+    }
+    function paint(t: number, must = false) {
+      relayout(must || !!fixed);
+      if (failed) {
+        extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
+        return;
+      }
+      if (!renderer || (pending.size && busy())) return;
       const w = Math.max(1, Math.round(width * host.dpr));
       const h = Math.max(1, Math.round(height * host.dpr));
       for (const c of canvases) {
         if (c.width !== w) c.width = w;
         if (c.height !== h) c.height = h;
       }
-      renderer.draw({ t: opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: quality() });
+      const asked = quality();
+      const from = performance.now();
+      try { renderer.draw({ t: opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
+      catch (err) { stumble(err); return paint(t, must); }
+      examine(asked, from);
     }
+    /** The driver may accept a program and still refuse to draw with it: look at the first frames, then trust it. */
+    function examine(asked: number, from: number) {
+      const cards = canvases.map((c) => backends.get(c)).filter((b) => !!b);
+      if (!cards.length) return;
+      if (checks > 0) {
+        checks--;
+        const bad = cards.map((b) => b.fault()).find(Boolean);
+        if (bad && !cards.some((b) => b.lost())) return fail(`the driver refuses to draw: ${bad}`, 'draw', false);
+      }
+      if (watch || opts.quality || fixed || (proven && !still && ++since < 40)) return;
+      since = 0;
+      const done = cards.map((b) => b.mark());
+      watch = { done: () => done.every((fn) => fn()), from, asked };
+      const look = () => {
+        if (dead || !watch) return;
+        const took = performance.now() - watch.from;
+        if (!watch.done() && took < 6000) { setTimeout(look, took < 60 ? 4 : 30); return; }
+        // Pixels and samples both follow quality, so the cost climbs faster than quality itself.
+        const full = took / watch.asked ** 1.5;
+        watch = null;
+        const before = allow;
+        allow = Math.max(0.08, Math.min(1, (450 / Math.max(full, 1)) ** (1 / 1.5)));
+        if (proven) allow = Math.min(allow, before * 1.6);
+        if (took > Math.max(700, worst * 1.5)) gpuNote(def.id, 'slow', `one frame took ${Math.round(took)} ms at quality ${asked.toFixed(2)}`);
+        worst = Math.max(worst, took);
+        const first = !proven;
+        proven = true;
+        // Draw a standing picture again, properly; twice at most, or a card on the edge would never rest.
+        if ((first || (allow > before * 1.2 && touchUps > 0)) && !playing) { touchUps--; wake(); }
+        if (first) proofs.splice(0).forEach((fn) => fn());
+      };
+      setTimeout(look, 0);
+    }
+    const proofs: (() => void)[] = [];
+    let worst = 0;
+    let touchUps = 2;
+    let since = 0; // frames since the stopwatch last ran
 
     /** Below a few pixels there is nothing to lay out. */
     const roomy = () => width >= 24 && height >= 24;
@@ -307,6 +434,7 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
       before = now;
       if (fixed) return; // a capture owns the stage
       if (!visible || !roomy()) return sleep();
+      if (!failed && pending.size && busy()) { relayout(); return; } // the clock waits for the shaders too
       const moving = playing && !fixed;
       if (moving) {
         govern(gap);
@@ -410,13 +538,14 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
       const now = performance.now();
       draft = !at && now - lastSeek < 90;
       lastSeek = now;
+      touchUps = 2;
       clearTimeout(refine);
-      if (at && roomy() && !fixed) { still = true; paint(time); }
+      if (at && roomy() && !fixed) { still = true; paint(time, true); }
       if (draft) refine = setTimeout(() => { draft = false; wake(); }, 130) as unknown as number;
       wake();
       if (was) emit('pause');
     };
-    const relayoutIfSized = () => { if (roomy()) relayout(); };
+    const relayoutIfSized = (must = false) => { if (roomy()) relayout(must); };
     const replay = () => {
       if (takeEnd && !opts.keepTake && !loaded) dropTake();
       time = 0;
@@ -569,13 +698,19 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
     const boot = () => (booting ??= (async () => {
       if (!roomy()) await new Promise<void>((r) => sized.push(r));
       if (dead) return;
-      relayout();
+      if (!renderer && !failed) mount();
+      for (let i = 0; i < 1200 && !dead && !failed && busy(); i++) await new Promise((f) => setTimeout(f, 12));
+      if (dead) return;
+      relayout(true);
       // The list may grow while waiting: new text can need another slice of the font.
       const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
       await within(patience, all());
       if (dead) return;
       if (!begun && (opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
       if (!fixed) paint(time);
+      if (!proven && watch) await within(3000, new Promise<void>((f) => proofs.push(f)));
+      if (dead) return;
+      if (!fixed && !playing) { still = true; paint(time); }
       emit('ready');
     })());
     let queue: Promise<unknown> = Promise.resolve();
@@ -583,11 +718,11 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
     const piece: Piece<P> = {
       el,
       root,
-      get duration() { relayoutIfSized(); return length(); },
+      get duration() { relayoutIfSized(true); return length(); },
       get time() { return time; },
       get playing() { return playing; },
       get taken() { return takeEnd > 0; },
-      get score() { relayoutIfSized(); return score ?? def.score(opts, 1); },
+      get score() { relayoutIfSized(true); return score ?? def.score(opts, 1); },
       get units() { return units; },
       get options() { return { ...opts, score: edit } as Piece<P>['options']; },
       input,
@@ -599,6 +734,8 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
       seek,
       get ready() { return boot(); },
       get failed() { return failed; },
+      get why() { return why; },
+      retry() { clearTimeout(again); tries = 0; falls = 0; retry(); },
       set(next) {
         const { score: s, ...rest } = next;
         if ('score' in next) { edit = s; pending.add('score'); }
@@ -638,7 +775,7 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
       ghost(t) {
         const was = still;
         still = true;
-        paint(t);
+        paint(t, true);
         const copy = art.cloneNode(true) as HTMLElement;
         const from = art.querySelectorAll('canvas');
         copy.querySelectorAll('canvas').forEach((c, i) => {
@@ -664,7 +801,7 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
         height = o.height;
         root.style.cssText = `position:absolute;left:0;top:0;width:${width}px;height:${height}px;overflow:hidden;visibility:hidden;`;
         const was = still;
-        still = true;
+        still = !o.draft;
         pending.add('size');
         try {
           relayout();
@@ -696,7 +833,9 @@ export function define<P extends Params>(def: Definition<P>): Create<P> {
         if (dead) return;
         dead = true;
         clearTimeout(refine);
+        clearTimeout(again);
         sleep();
+        canvases.length = 0;
         off.forEach((fn) => fn());
         sizes.disconnect();
         seen.disconnect();

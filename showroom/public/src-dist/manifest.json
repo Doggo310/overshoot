@@ -8,20 +8,23 @@
    "webgl2": true,
    "ts": {
     "file": "ambiform.ts",
-    "bytes": 102409,
-    "gzip": 35968,
-    "lines": 2304
+    "bytes": 116083,
+    "gzip": 40661,
+    "lines": 2583
    },
    "js": {
     "file": "ambiform.js",
-    "bytes": 88895,
-    "gzip": 31745,
-    "lines": 2036
+    "bytes": 100940,
+    "gzip": 35950,
+    "lines": 2293
    },
    "core": [
     "params",
     "input",
     "font",
+    "gpu",
+    "glyph",
+    "understudy",
     "ease",
     "score",
     "piece",
@@ -29,7 +32,6 @@
     "rand",
     "sim",
     "color",
-    "glyph",
     "sdf"
    ]
   },
@@ -41,27 +43,29 @@
    "webgl2": true,
    "ts": {
     "file": "bokeh.ts",
-    "bytes": 144978,
-    "gzip": 49567,
-    "lines": 3218
+    "bytes": 158595,
+    "gzip": 54103,
+    "lines": 3497
    },
    "js": {
     "file": "bokeh.js",
-    "bytes": 126289,
-    "gzip": 43777,
-    "lines": 2843
+    "bytes": 138277,
+    "gzip": 47756,
+    "lines": 3100
    },
    "core": [
     "params",
     "input",
     "font",
+    "gpu",
+    "glyph",
+    "understudy",
     "ease",
     "score",
     "piece",
     "gl",
     "rand",
     "sim",
-    "glyph",
     "sdf",
     "color"
    ]
@@ -74,28 +78,30 @@
    "webgl2": true,
    "ts": {
     "file": "carry.ts",
-    "bytes": 122698,
-    "gzip": 43264,
-    "lines": 2678
+    "bytes": 136374,
+    "gzip": 47899,
+    "lines": 2957
    },
    "js": {
     "file": "carry.js",
-    "bytes": 107496,
-    "gzip": 38576,
-    "lines": 2376
+    "bytes": 119543,
+    "gzip": 42657,
+    "lines": 2633
    },
    "core": [
     "params",
     "input",
     "font",
+    "gpu",
+    "glyph",
+    "understudy",
     "ease",
     "score",
     "piece",
     "rand",
     "gl",
     "sim",
-    "color",
-    "glyph"
+    "color"
    ]
   },
   "mochi": {
@@ -106,26 +112,28 @@
    "webgl2": true,
    "ts": {
     "file": "mochi.ts",
-    "bytes": 175373,
-    "gzip": 58987,
-    "lines": 3957
+    "bytes": 189015,
+    "gzip": 63394,
+    "lines": 4236
    },
    "js": {
     "file": "mochi.js",
-    "bytes": 154329,
-    "gzip": 52485,
-    "lines": 3513
+    "bytes": 166342,
+    "gzip": 56422,
+    "lines": 3770
    },
    "core": [
     "params",
     "input",
     "font",
+    "gpu",
+    "glyph",
+    "understudy",
     "ease",
     "score",
     "piece",
     "gl",
     "rand",
-    "glyph",
     "sdf",
     "sim",
     "color"
@@ -139,24 +147,26 @@
    "webgl2": false,
    "ts": {
     "file": "redline.ts",
-    "bytes": 172171,
-    "gzip": 58076,
-    "lines": 3758
+    "bytes": 183857,
+    "gzip": 61988,
+    "lines": 3995
    },
    "js": {
     "file": "redline.js",
-    "bytes": 149878,
-    "gzip": 51453,
-    "lines": 3347
+    "bytes": 160085,
+    "gzip": 54873,
+    "lines": 3563
    },
    "core": [
     "params",
     "input",
     "font",
+    "gpu",
+    "glyph",
+    "understudy",
     "ease",
     "score",
     "piece",
-    "glyph",
     "color",
     "rand",
     "sdf",
@@ -171,28 +181,30 @@
    "webgl2": true,
    "ts": {
     "file": "slitscan.ts",
-    "bytes": 90536,
-    "gzip": 32378,
-    "lines": 2071
+    "bytes": 104198,
+    "gzip": 37082,
+    "lines": 2350
    },
    "js": {
     "file": "slitscan.js",
-    "bytes": 75822,
-    "gzip": 27567,
-    "lines": 1757
+    "bytes": 87855,
+    "gzip": 31861,
+    "lines": 2014
    },
    "core": [
     "params",
     "input",
     "font",
+    "gpu",
+    "glyph",
+    "understudy",
     "ease",
     "score",
     "piece",
     "gl",
     "sim",
     "color",
-    "sdf",
-    "glyph"
+    "sdf"
    ]
   },
   "stitch": {
@@ -203,20 +215,23 @@
    "webgl2": true,
    "ts": {
     "file": "stitch.ts",
-    "bytes": 203311,
-    "gzip": 67979,
-    "lines": 4214
+    "bytes": 216973,
+    "gzip": 72528,
+    "lines": 4493
    },
    "js": {
     "file": "stitch.js",
-    "bytes": 181513,
-    "gzip": 61447,
-    "lines": 3843
+    "bytes": 193546,
+    "gzip": 65525,
+    "lines": 4100
    },
    "core": [
     "params",
     "input",
     "font",
+    "gpu",
+    "glyph",
+    "understudy",
     "ease",
     "score",
     "piece",
@@ -225,7 +240,6 @@
     "sim",
     "sdf",
     "contour",
-    "glyph",
     "color"
    ]
   },
@@ -237,25 +251,27 @@
    "webgl2": false,
    "ts": {
     "file": "stretch.ts",
-    "bytes": 144623,
-    "gzip": 48430,
-    "lines": 2955
+    "bytes": 156475,
+    "gzip": 52390,
+    "lines": 3194
    },
    "js": {
     "file": "stretch.js",
-    "bytes": 124843,
-    "gzip": 42226,
-    "lines": 2579
+    "bytes": 135208,
+    "gzip": 45699,
+    "lines": 2797
    },
    "core": [
     "params",
     "input",
     "font",
+    "gpu",
+    "glyph",
+    "understudy",
     "ease",
     "score",
     "piece",
     "rand",
-    "glyph",
     "contour",
     "sim"
    ]

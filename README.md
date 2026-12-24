@@ -180,6 +180,9 @@ node examples/video/render.mjs slitscan --out title.mov --opts '{"ground":"trans
 npm run check     # 型別檢查，並以新 Vite React 專案的嚴格設定檢查產生的單檔
 npm run verify    # 在真的 Chromium 裡檢查每件作品與共用行為，結果寫入 docs/verify.json
 node tools/verify.mjs carry --verbose
+node tools/behave.mjs                  # 啟動、暫停、手勢、斷線恢復等共用行為
+node tools/gpu.mjs                     # 沒有 WebGL2、斷線、編譯失敗時，建置好的展示間八格都還要會動
+node tools/film.mjs carry              # 重錄展示間的備用影片
 ```
 
 `verify` 檢查：任意順序跳時間得到相同像素、反覆建立與銷毀不留下東西、暫停或離開畫面時不耗用影格、每個選項的兩端、空白與超長文字、減少動態效果、React StrictMode 與快速換屬性。它用小尺寸、低取樣畫面，只證明行為正確，不判斷好不好看。工具需要 Chromium，用環境變數 `CHROME` 指定執行檔。
@@ -202,9 +205,10 @@ npx vite preview showroom      # 在本機看建置結果
 
 ## 瀏覽器支援與限制
 
-- 自動測試只跑過 Chromium 的無頭模式，WebGL 由 CPU 模擬。**Safari、Firefox 與實體手機都還沒測過**，實際影格率也還沒在真的顯示卡上量過。
-- 六件作品需要 WebGL2。沒有時會直接顯示文字，`piece.failed` 為 `true`，頁面其他部分照常。
-- 瀏覽器限制同時存在的 WebGL 畫布數量，超過時最舊的會變空白。一頁最好不超過八件；看不到的可以先 `destroy()`。
+- 自動測試跑在 Linux 的無頭 Chromium，WebGL 由 CPU 模擬。Windows 的繪圖路徑（Direct3D 11 與微軟的著色器編譯器）用 Wine 裡的 Windows 版 Chromium 130 逐格比對過六件。**Safari、Firefox 與實體手機都還沒測過**，實際影格率也還沒在真的顯示卡上量過。
+- 六件作品需要 WebGL2。沒有、編譯失敗或顯示卡中途斷線時，同樣的字會改用 Canvas 2D 在同一個時鐘上繼續動，`piece.failed` 為 `true`，`piece.why` 寫原因；斷線的會自己接回來，也可以呼叫 `piece.retry()`。
+- `gpuReport()` 會列出瀏覽器、顯示卡型號和每件作品遇過的問題，回報錯誤時貼這一份。
+- 瀏覽器限制同時存在的 WebGL 畫布數量，超過時最舊的會先斷線，再改用 2D 版本。一頁最好不超過八件；看不到的可以先 `destroy()`。
 - 裝置跟不上時會自動降低解析度與取樣數，不改變節奏。`quality: 1` 可以固定最高畫質。
 - 系統開了「減少動態效果」時，自動播放改為顯示代表畫面。直接呼叫 `piece.play()` 仍然會播。
 - React 元件的 `exact` 是為 Remotion 之類的逐格算圖工具準備的，但還沒有實際接上測試。

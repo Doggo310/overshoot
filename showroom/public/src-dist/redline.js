@@ -20,8 +20,8 @@
  * 無障礙　系統開了「減少動態效果」時不自動播放，停在代表畫面；程式呼叫 play() 仍然會播。
  *
  * 方法　play() pause() replay() seek(秒) set({ 選項 }) destroy()　seek(秒, true) 會立刻畫完才返回
- * 讀取　time duration playing score failed　rate 可寫　await piece.ready 等到字體與第一格就緒
- * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change
+ * 讀取　time duration playing score failed why　rate 可寫　await piece.ready 等到字體與第一格就緒
+ * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
  * 軌道　pen 校對、hand 鉛筆進出、clear 收去筆跡、reflow 重排、drop 補字落位、ink 上墨、light 窗光、pull 抽換校樣
@@ -134,6 +134,227 @@ const fontAt = (spec, px) => {
   const head = /^((?:(?:normal|italic|oblique|bold|[1-9]\d\d)\s+)*)/.exec(spec)[1];
   return `${head}${px}px ${spec.slice(head.length)}`;
 };
+
+/* ==================================================================================== core/gpu */
+
+/**
+ * What the graphics card has been through, for every piece on the page. A copy you can read or hand
+ * to someone is `gpuReport()`; the pieces themselves use the rest to notice trouble and get over it.
+ */
+
+const gpuNotes = [];
+const watchers = new Set();
+function gpuNote(id, what, detail = '') {
+  const last = gpuNotes[gpuNotes.length - 1];
+  if (last && last.id === id && last.what === what && last.detail === detail) return;
+  gpuNotes.push({ at: Math.round(performance.now()), id, what, detail });
+  if (gpuNotes.length > 200) gpuNotes.splice(20, 1); // the first troubles say the most
+  watchers.forEach((fn) => fn());
+}
+const backends = new WeakMap();
+
+/* ================================================================================== core/glyph */
+
+let seg;
+function graphemes(s) {
+  seg ??= typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' }) : null;
+  return seg ? Array.from(seg.segment(s), (p) => p.segment) : Array.from(s);
+}
+
+const isCjk = (ch) => /[\u2e80-\u303f\u3040-\u30ff\u3100-\u312f\u31a0-\u31ef\u3400-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[\ud840-\ud888]/.test(ch);
+
+/* Kinsoku: what may not begin a line, and what may not end one. */
+const noStart = new Set('、。，．・：；？！）〕］｝〉》」』】〗〙〞’”…‥—～ー々!),.:;?]}%‰℃');
+const noEnd = new Set('（〔［｛〈《「『【〖〘〝‘“([{$£¥#');
+
+let pen;
+/** A shared 2D context for measuring. */
+function measurer(spec, px) {
+  pen ??= document.createElement('canvas').getContext('2d');
+  pen.font = fontAt(spec, px);
+  return pen;
+}
+
+/** Break, measure and place text. Newlines are honoured; Latin words stay whole. */
+function layoutText(source, spec) {
+  const { font, size, tracking = 0, leading = 1.2, width = Infinity, align = 'left' } = spec;
+  const ctx = measurer(font, size);
+  const gap = tracking * size;
+  const box = ctx.measureText('國Ågj');
+  const ascent = box.actualBoundingBoxAscent;
+  const descent = box.actualBoundingBoxDescent;
+
+  const rows = [];
+  for (const para of source.split('\n')) {
+    // 1. atoms: a CJK glyph, a Latin word, or a run of spaces
+    const atoms = [];
+    let word = [];
+    const push = (chars, space = false) => {
+      if (!chars.length) return;
+      const ws = chars.map((c, k) => {
+        if (space || k === chars.length - 1) return ctx.measureText(c).width;
+        return ctx.measureText(c + chars[k + 1]).width - ctx.measureText(chars[k + 1]).width; // keeps kerning
+      });
+      atoms.push({ chars, ws, w: ws.reduce((a, b) => a + b + gap, 0), space });
+    };
+    for (const ch of graphemes(para)) {
+      if (/^\s$/.test(ch)) { push(word); word = []; push([ch], true); }
+      else if (isCjk(ch)) { push(word); word = []; push([ch]); }
+      else word.push(ch);
+    }
+    push(word);
+    // 2. lines
+    let row = [];
+    let used = 0;
+    const flush = () => {
+      while (row.length && row[row.length - 1].space) row.pop();
+      rows.push(row);
+      row = [];
+      used = 0;
+    };
+    for (const a of atoms) {
+      if (used + a.w - gap > width + 0.01 && row.some((r) => !r.space) && !a.space) {
+        const carry = [];
+        const solid = () => row.filter((r) => !r.space).length;
+        // Move atoms down until the break is legal on both sides.
+        let head = a;
+        while (solid() > 1) {
+          const tail = row[row.length - 1];
+          if (tail.space) break;
+          if (!noStart.has(head.chars[0]) && !noEnd.has(tail.chars[tail.chars.length - 1])) break;
+          carry.unshift(row.pop());
+          head = tail;
+        }
+        flush();
+        for (const c of carry) { row.push(c); used += c.w; }
+      }
+      if (!row.length && a.space) continue;
+      row.push(a);
+      used += a.w;
+    }
+    flush();
+  }
+
+  // 3. place
+  const lineH = leading * size;
+  const lines = [];
+  const glyphs = [];
+  const widths = rows.map((r) => r.reduce((w, a) => w + a.w, 0) - (r.length ? gap : 0));
+  const full = Math.max(0, ...widths);
+  const outer = width === Infinity ? full : Math.max(width, full);
+  rows.forEach((r, k) => {
+    let x = align === 'left' ? 0 : align === 'center' ? (outer - widths[k]) / 2 : outer - widths[k];
+    const y = ascent + k * lineH;
+    const from = glyphs.length;
+    lines.push({ x, y, w: widths[k], from, to: from });
+    for (const a of r) {
+      a.chars.forEach((ch, q) => {
+        if (!a.space) glyphs.push({ ch, x, y, w: a.ws[q], line: k, i: glyphs.length, cjk: isCjk(ch) });
+        x += a.ws[q] + gap;
+      });
+    }
+    lines[k].to = glyphs.length;
+  });
+  return { glyphs, lines, width: outer, height: ascent + descent + (rows.length - 1) * lineH, size, ascent, descent };
+}
+
+/** The largest size at which the text fits a box, wrapping allowed. */
+function fitText(source, spec, box) {
+  let lo = 4;
+  let hi = box.max ?? Math.max(box.width, box.height) * 1.5;
+  const tryAt = (size) => layoutText(source, { ...spec, size, width: box.wrap === false ? undefined : box.width });
+  const words = (b) => b.lines.every((l) => l.w <= box.width + 0.5);
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    const b = tryAt(mid);
+    if (b.height <= box.height && words(b)) lo = mid;
+    else hi = mid;
+  }
+  return tryAt(lo);
+}
+function rasterize(ch, font, px, pad = 2) {
+  const m = measurer(font, px).measureText(ch);
+  const ox = Math.ceil(m.actualBoundingBoxLeft) + pad;
+  const oy = Math.ceil(m.actualBoundingBoxAscent) + pad;
+  const width = Math.max(1, ox + Math.ceil(m.actualBoundingBoxRight) + pad);
+  const height = Math.max(1, oy + Math.ceil(m.actualBoundingBoxDescent) + pad);
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.font = fontAt(font, px);
+  ctx.fillText(ch, ox, oy);
+  const rgba = ctx.getImageData(0, 0, width, height).data;
+  const data = new Uint8ClampedArray(width * height);
+  for (let i = 0; i < data.length; i++) data[i] = rgba[i * 4 + 3];
+  return { data, width, height, ox, oy };
+}
+
+/* ============================================================================= core/understudy */
+
+/**
+ * Goes on stage when a piece cannot use the graphics card: the same words in the same type and
+ * colours, moving on the same clock, drawn with nothing but a 2D canvas. Pure in t, like the piece.
+ */
+function understudy(root) {
+  const canvas = document.createElement('canvas');
+  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
+  root.append(canvas);
+  const ctx = canvas.getContext('2d');
+  const pick = (o, names) => names.map((n) => o[n]).find((v) => typeof v === 'string' && !!v) ?? '';
+  const swing = (x) => 1 - Math.exp(-6.5 * x) * Math.cos(9 * x); // over the mark, back, still
+  return {
+    canvas,
+    draw(o, say, w, h, dpr, t, hold, end) {
+      const [W, H] = [Math.max(1, Math.round(w * dpr)), Math.max(1, Math.round(h * dpr))];
+      if (canvas.width !== W) canvas.width = W;
+      if (canvas.height !== H) canvas.height = H;
+      const ground = pick(o, ['ground', 'paint', 'cloth', 'night', 'paper']);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#808080';
+      ctx.fillStyle = ground || 'transparent';
+      const [r, g, b] = /^#[\da-f]{6}$/.test(String(ctx.fillStyle)) ? [1, 3, 5].map((i) => parseInt(String(ctx.fillStyle).slice(i, i + 2), 16)) : [128, 128, 128];
+      if (ground) ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = pick(o, ['ink', 'stone', 'bulb', 'yarn', 'drum']) || (r * 0.3 + g * 0.6 + b * 0.1 > 140 ? '#151514' : '#f4f2ec');
+
+      // As large as fits: long Latin words stay whole, anything else may break anywhere.
+      const font = String(o.font ?? 'sans-serif');
+      const words = say.split('\n').flatMap((l) => (l.length > 8 && l.includes(' ') ? l.split(' ') : l.length > 8 && isCjk(l) ? l.match(/.{1,5}/gu) ?? [l] : [l])).filter(Boolean);
+      ctx.font = fontAt(font, 100);
+      const widest = Math.max(1, ...words.map((l) => ctx.measureText(l).width));
+      const size = Math.min((w * 78) / widest, (h * 0.72) / (words.length * 1.12));
+      ctx.font = fontAt(font, size);
+      ctx.textBaseline = 'alphabetic';
+      ctx.textAlign = 'left';
+      let i = 0;
+      const n = Math.max(1, words.reduce((s, l) => s + graphemes(l).length, 0));
+      words.forEach((line, row) => {
+        const base = h / 2 + (row - (words.length - 1) / 2) * size * 1.12 + size * 0.36;
+        let x = (w - ctx.measureText(line).width) / 2;
+        for (const ch of graphemes(line)) {
+          const wide = ctx.measureText(ch).width;
+          const u = (t - 0.1 - (i / n) * 0.55) / 0.9;
+          const inn = u <= 0 ? 0 : swing(u);
+          const out = Math.min(1, Math.max(0, (t - hold - (i / n) * 0.3) / Math.max(0.2, (end - hold) * 0.6)));
+          const idle = Math.sin(t * 2.2 - i * 0.7) * 0.02 * Math.min(1, Math.max(0, u));
+          const y = (1 - inn + out * out * 1.4 + idle) * size;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x - size, base - size * 1.02, wide + size * 2, size * 1.3); // rises out of its own line
+          ctx.clip();
+          const lean = 1 + (inn - 1) * 0.35;
+          ctx.translate(x + wide / 2, base + y);
+          ctx.scale(1 / Math.max(0.6, lean), Math.max(0.6, lean));
+          if (u > 0 && out < 1) ctx.fillText(ch, -wide / 2, 0);
+          ctx.restore();
+          x += wide;
+          i++;
+        }
+      });
+    },
+  };
+}
 
 /* =================================================================================== core/ease */
 
@@ -322,6 +543,12 @@ function define(def) {
     let held = false; // paused or seeked on purpose: autoplay keeps its hands off
     let posing = false; // `time` is the poster frame, not a place to continue from
     let failed = false;
+    let why = '';
+    let tries = 0; // how often the graphics card was asked again
+    let again = 0;
+    let fallen = 0; // when it was last lost
+    let falls = 0;
+    let extra = null;
     let loaded = false; // the take came from loadTake()
     let dirty = true;
     let dead = false;
@@ -333,7 +560,15 @@ function define(def) {
     let pending = new Set(['*']);
 
     const input = new InputTrack();
-    const quality = () => opts.quality || (still ? 1 : steps[tier]);
+    /**
+     * How much this graphics card may be asked for in one go, 0..1. Nobody knows the card in advance, and
+     * one frame that takes seconds makes Windows reset it, so the first frame is a modest one with a stopwatch on it.
+     */
+    let allow = 0.3;
+    let proven = false;
+    let watch = null;
+    let checks = 3; // frames that are still examined for errors after a change
+    const quality = () => opts.quality || (fixed ? 1 : Math.min(still ? 1 : steps[tier], renderer && !failed && onCard() ? allow : 1));
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
     const length = () => (score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
@@ -349,8 +584,10 @@ function define(def) {
         const c = document.createElement('canvas');
         c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
         art.append(c);
-        c.addEventListener('webglcontextlost', (e) => e.preventDefault());
-        c.addEventListener('webglcontextrestored', () => { if (!dead) remount(); });
+        c.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault();
+          if (canvases.includes(c)) lose();
+        });
         canvases.push(c);
         return c;
       },
@@ -376,54 +613,158 @@ function define(def) {
 
     /* The renderer is made when the piece first gets near the screen, or when someone asks for it. */
     let renderer = null;
+    const onCard = () => canvases.some((c) => backends.has(c));
+    const strip = () => {
+      const old = renderer;
+      renderer = null;
+      canvases.length = 0; // first: letting go of a context reports it as lost
+      try { old?.dispose?.(); } catch { /* it is gone already */ }
+      art.replaceChildren();
+      watch = null;
+      proven = false;
+      extra = null;
+    };
     const mount = () => {
       try {
         renderer = def.mount(host);
+        checks = 3;
+        const was = failed;
+        failed = false;
+        why = '';
+        if (was) { gpuNote(def.id, 'back'); emit('recover'); }
       } catch (err) {
-        failed = true;
-        console.warn(`overshoot: ${def.id} cannot run here, showing its text instead.`, err);
-        art.replaceChildren();
-        canvases.length = 0;
-        voice.style.cssText = 'position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:1em;font-size:clamp(20px,6vmin,56px);white-space:pre-wrap;';
-        voice.textContent = def.say(opts);
+        const said = String(err?.message ?? err);
+        fail(said, /^shader/.test(said) ? 'compile' : 'refused', !/^shader/.test(said));
       }
     };
-    const remount = () => {
-      renderer?.dispose?.();
-      canvases.length = 0;
-      art.replaceChildren();
+    /** Without the graphics card the show goes on with a stand-in, on the same clock. */
+    const fail = (reason, what, hope) => {
+      strip();
+      const first = !failed;
+      failed = true;
+      why = reason;
+      gpuNote(def.id, what, reason);
+      if (first) console.warn(`overshoot: ${def.id} runs without the graphics card for now. ${reason}`);
+      extra = understudy(art);
+      pending.add('*');
+      dirty = true;
+      wake();
+      clearTimeout(again);
+      // A context may come back: the driver restarts, another page lets go of one. A broken shader stays broken.
+      const wait = [900, 2500, 6000, 15000, 40000][tries];
+      if (hope && wait) { tries++; again = setTimeout(retry, wait); }
+      else gpuNote(def.id, 'gave up', reason);
+      emit('fail');
+    };
+    const lose = () => {
+      if (dead) return;
+      const now = performance.now();
+      if (now - fallen > 60000) { falls = 0; tries = 0; }
+      fallen = now;
+      falls++;
+      // Whatever this piece was drawing, it now draws less of it.
+      tier = Math.min(steps.length - 1, Math.max(tier + 1, 2));
+      fail('the graphics card was reset', 'lost', falls < 4);
+      allow = 0.18;
+    };
+    const retry = () => {
+      if (dead || !failed) return;
+      if (fixed || document.hidden) { again = setTimeout(retry, 1500); return; }
+      strip();
       mount();
       mark('*');
     };
+    /** Compiling goes on beside the page. Nothing that needs the shaders may be asked before it is over. */
+    const busy = () => canvases.some((c) => backends.get(c)?.busy());
 
     /* ---- drawing ---- */
     function mark(what) {
+      touchUps = 2;
       pending.add(what);
       wake();
     }
-    function relayout() {
+    function relayout(must = false) {
       if (!renderer && !failed) mount();
       if (!pending.size) return;
+      if (!must && !failed && busy()) { score ??= mergeScore(def.score(opts, 1), edit); return; }
       const what = pending;
       pending = new Set();
       score ??= def.score(opts, 1);
-      units = Math.max(1, renderer ? renderer.layout(what) : 1);
+      units = 1;
+      if (renderer) {
+        try { units = Math.max(1, renderer.layout(what)); }
+        catch (err) { stumble(err); }
+        checks = Math.max(checks, 2);
+      }
+      if (failed) units = Math.max(1, graphemes(def.say(opts).replace(/\s/g, '')).length);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) input.touches = def.demo ? def.demo(opts, score) : [];
       voice.textContent = def.say(opts);
       emit('change');
     }
-    function paint(t) {
-      relayout();
-      if (!renderer) return;
+    /** An error out of a renderer: the card's fault is survived, anything else is a mistake that must be seen. */
+    function stumble(err) {
+      const said = String(err?.message ?? err);
+      if (canvases.some((c) => backends.get(c)?.lost())) return lose();
+      if (!/^shader/.test(said) || !onCard()) throw err;
+      fail(said, 'compile', false);
+    }
+    function paint(t, must = false) {
+      relayout(must || !!fixed);
+      if (failed) {
+        extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
+        return;
+      }
+      if (!renderer || (pending.size && busy())) return;
       const w = Math.max(1, Math.round(width * host.dpr));
       const h = Math.max(1, Math.round(height * host.dpr));
       for (const c of canvases) {
         if (c.width !== w) c.width = w;
         if (c.height !== h) c.height = h;
       }
-      renderer.draw({ t: opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: quality() });
+      const asked = quality();
+      const from = performance.now();
+      try { renderer.draw({ t: opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
+      catch (err) { stumble(err); return paint(t, must); }
+      examine(asked, from);
     }
+    /** The driver may accept a program and still refuse to draw with it: look at the first frames, then trust it. */
+    function examine(asked, from) {
+      const cards = canvases.map((c) => backends.get(c)).filter((b) => !!b);
+      if (!cards.length) return;
+      if (checks > 0) {
+        checks--;
+        const bad = cards.map((b) => b.fault()).find(Boolean);
+        if (bad && !cards.some((b) => b.lost())) return fail(`the driver refuses to draw: ${bad}`, 'draw', false);
+      }
+      if (watch || opts.quality || fixed || (proven && !still && ++since < 40)) return;
+      since = 0;
+      const done = cards.map((b) => b.mark());
+      watch = { done: () => done.every((fn) => fn()), from, asked };
+      const look = () => {
+        if (dead || !watch) return;
+        const took = performance.now() - watch.from;
+        if (!watch.done() && took < 6000) { setTimeout(look, took < 60 ? 4 : 30); return; }
+        // Pixels and samples both follow quality, so the cost climbs faster than quality itself.
+        const full = took / watch.asked ** 1.5;
+        watch = null;
+        const before = allow;
+        allow = Math.max(0.08, Math.min(1, (450 / Math.max(full, 1)) ** (1 / 1.5)));
+        if (proven) allow = Math.min(allow, before * 1.6);
+        if (took > Math.max(700, worst * 1.5)) gpuNote(def.id, 'slow', `one frame took ${Math.round(took)} ms at quality ${asked.toFixed(2)}`);
+        worst = Math.max(worst, took);
+        const first = !proven;
+        proven = true;
+        // Draw a standing picture again, properly; twice at most, or a card on the edge would never rest.
+        if ((first || (allow > before * 1.2 && touchUps > 0)) && !playing) { touchUps--; wake(); }
+        if (first) proofs.splice(0).forEach((fn) => fn());
+      };
+      setTimeout(look, 0);
+    }
+    const proofs = [];
+    let worst = 0;
+    let touchUps = 2;
+    let since = 0; // frames since the stopwatch last ran
 
     /** Below a few pixels there is nothing to lay out. */
     const roomy = () => width >= 24 && height >= 24;
@@ -435,6 +776,7 @@ function define(def) {
       before = now;
       if (fixed) return; // a capture owns the stage
       if (!visible || !roomy()) return sleep();
+      if (!failed && pending.size && busy()) { relayout(); return; } // the clock waits for the shaders too
       const moving = playing && !fixed;
       if (moving) {
         govern(gap);
@@ -538,13 +880,14 @@ function define(def) {
       const now = performance.now();
       draft = !at && now - lastSeek < 90;
       lastSeek = now;
+      touchUps = 2;
       clearTimeout(refine);
-      if (at && roomy() && !fixed) { still = true; paint(time); }
+      if (at && roomy() && !fixed) { still = true; paint(time, true); }
       if (draft) refine = setTimeout(() => { draft = false; wake(); }, 130);
       wake();
       if (was) emit('pause');
     };
-    const relayoutIfSized = () => { if (roomy()) relayout(); };
+    const relayoutIfSized = (must = false) => { if (roomy()) relayout(must); };
     const replay = () => {
       if (takeEnd && !opts.keepTake && !loaded) dropTake();
       time = 0;
@@ -697,13 +1040,19 @@ function define(def) {
     const boot = () => (booting ??= (async () => {
       if (!roomy()) await new Promise((r) => sized.push(r));
       if (dead) return;
-      relayout();
+      if (!renderer && !failed) mount();
+      for (let i = 0; i < 1200 && !dead && !failed && busy(); i++) await new Promise((f) => setTimeout(f, 12));
+      if (dead) return;
+      relayout(true);
       // The list may grow while waiting: new text can need another slice of the font.
       const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
       await within(patience, all());
       if (dead) return;
       if (!begun && (opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
       if (!fixed) paint(time);
+      if (!proven && watch) await within(3000, new Promise((f) => proofs.push(f)));
+      if (dead) return;
+      if (!fixed && !playing) { still = true; paint(time); }
       emit('ready');
     })());
     let queue = Promise.resolve();
@@ -711,11 +1060,11 @@ function define(def) {
     const piece = {
       el,
       root,
-      get duration() { relayoutIfSized(); return length(); },
+      get duration() { relayoutIfSized(true); return length(); },
       get time() { return time; },
       get playing() { return playing; },
       get taken() { return takeEnd > 0; },
-      get score() { relayoutIfSized(); return score ?? def.score(opts, 1); },
+      get score() { relayoutIfSized(true); return score ?? def.score(opts, 1); },
       get units() { return units; },
       get options() { return { ...opts, score: edit }; },
       input,
@@ -727,6 +1076,8 @@ function define(def) {
       seek,
       get ready() { return boot(); },
       get failed() { return failed; },
+      get why() { return why; },
+      retry() { clearTimeout(again); tries = 0; falls = 0; retry(); },
       set(next) {
         const { score: s, ...rest } = next;
         if ('score' in next) { edit = s; pending.add('score'); }
@@ -766,7 +1117,7 @@ function define(def) {
       ghost(t) {
         const was = still;
         still = true;
-        paint(t);
+        paint(t, true);
         const copy = art.cloneNode(true);
         const from = art.querySelectorAll('canvas');
         copy.querySelectorAll('canvas').forEach((c, i) => {
@@ -792,7 +1143,7 @@ function define(def) {
         height = o.height;
         root.style.cssText = `position:absolute;left:0;top:0;width:${width}px;height:${height}px;overflow:hidden;visibility:hidden;`;
         const was = still;
-        still = true;
+        still = !o.draft;
         pending.add('size');
         try {
           relayout();
@@ -824,7 +1175,9 @@ function define(def) {
         if (dead) return;
         dead = true;
         clearTimeout(refine);
+        clearTimeout(again);
         sleep();
+        canvases.length = 0;
         off.forEach((fn) => fn());
         sizes.disconnect();
         seen.disconnect();
@@ -838,143 +1191,6 @@ function define(def) {
     return piece;
   };
   return Object.assign(create, { def });
-}
-
-/* ================================================================================== core/glyph */
-
-let seg;
-function graphemes(s) {
-  seg ??= typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' }) : null;
-  return seg ? Array.from(seg.segment(s), (p) => p.segment) : Array.from(s);
-}
-
-const isCjk = (ch) => /[\u2e80-\u303f\u3040-\u30ff\u3100-\u312f\u31a0-\u31ef\u3400-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[\ud840-\ud888]/.test(ch);
-
-/* Kinsoku: what may not begin a line, and what may not end one. */
-const noStart = new Set('、。，．・：；？！）〕］｝〉》」』】〗〙〞’”…‥—～ー々!),.:;?]}%‰℃');
-const noEnd = new Set('（〔［｛〈《「『【〖〘〝‘“([{$£¥#');
-
-let pen;
-/** A shared 2D context for measuring. */
-function measurer(spec, px) {
-  pen ??= document.createElement('canvas').getContext('2d');
-  pen.font = fontAt(spec, px);
-  return pen;
-}
-
-/** Break, measure and place text. Newlines are honoured; Latin words stay whole. */
-function layoutText(source, spec) {
-  const { font, size, tracking = 0, leading = 1.2, width = Infinity, align = 'left' } = spec;
-  const ctx = measurer(font, size);
-  const gap = tracking * size;
-  const box = ctx.measureText('國Ågj');
-  const ascent = box.actualBoundingBoxAscent;
-  const descent = box.actualBoundingBoxDescent;
-
-  const rows = [];
-  for (const para of source.split('\n')) {
-    // 1. atoms: a CJK glyph, a Latin word, or a run of spaces
-    const atoms = [];
-    let word = [];
-    const push = (chars, space = false) => {
-      if (!chars.length) return;
-      const ws = chars.map((c, k) => {
-        if (space || k === chars.length - 1) return ctx.measureText(c).width;
-        return ctx.measureText(c + chars[k + 1]).width - ctx.measureText(chars[k + 1]).width; // keeps kerning
-      });
-      atoms.push({ chars, ws, w: ws.reduce((a, b) => a + b + gap, 0), space });
-    };
-    for (const ch of graphemes(para)) {
-      if (/^\s$/.test(ch)) { push(word); word = []; push([ch], true); }
-      else if (isCjk(ch)) { push(word); word = []; push([ch]); }
-      else word.push(ch);
-    }
-    push(word);
-    // 2. lines
-    let row = [];
-    let used = 0;
-    const flush = () => {
-      while (row.length && row[row.length - 1].space) row.pop();
-      rows.push(row);
-      row = [];
-      used = 0;
-    };
-    for (const a of atoms) {
-      if (used + a.w - gap > width + 0.01 && row.some((r) => !r.space) && !a.space) {
-        const carry = [];
-        const solid = () => row.filter((r) => !r.space).length;
-        // Move atoms down until the break is legal on both sides.
-        let head = a;
-        while (solid() > 1) {
-          const tail = row[row.length - 1];
-          if (tail.space) break;
-          if (!noStart.has(head.chars[0]) && !noEnd.has(tail.chars[tail.chars.length - 1])) break;
-          carry.unshift(row.pop());
-          head = tail;
-        }
-        flush();
-        for (const c of carry) { row.push(c); used += c.w; }
-      }
-      if (!row.length && a.space) continue;
-      row.push(a);
-      used += a.w;
-    }
-    flush();
-  }
-
-  // 3. place
-  const lineH = leading * size;
-  const lines = [];
-  const glyphs = [];
-  const widths = rows.map((r) => r.reduce((w, a) => w + a.w, 0) - (r.length ? gap : 0));
-  const full = Math.max(0, ...widths);
-  const outer = width === Infinity ? full : Math.max(width, full);
-  rows.forEach((r, k) => {
-    let x = align === 'left' ? 0 : align === 'center' ? (outer - widths[k]) / 2 : outer - widths[k];
-    const y = ascent + k * lineH;
-    const from = glyphs.length;
-    lines.push({ x, y, w: widths[k], from, to: from });
-    for (const a of r) {
-      a.chars.forEach((ch, q) => {
-        if (!a.space) glyphs.push({ ch, x, y, w: a.ws[q], line: k, i: glyphs.length, cjk: isCjk(ch) });
-        x += a.ws[q] + gap;
-      });
-    }
-    lines[k].to = glyphs.length;
-  });
-  return { glyphs, lines, width: outer, height: ascent + descent + (rows.length - 1) * lineH, size, ascent, descent };
-}
-
-/** The largest size at which the text fits a box, wrapping allowed. */
-function fitText(source, spec, box) {
-  let lo = 4;
-  let hi = box.max ?? Math.max(box.width, box.height) * 1.5;
-  const tryAt = (size) => layoutText(source, { ...spec, size, width: box.wrap === false ? undefined : box.width });
-  const words = (b) => b.lines.every((l) => l.w <= box.width + 0.5);
-  for (let i = 0; i < 14; i++) {
-    const mid = (lo + hi) / 2;
-    const b = tryAt(mid);
-    if (b.height <= box.height && words(b)) lo = mid;
-    else hi = mid;
-  }
-  return tryAt(lo);
-}
-function rasterize(ch, font, px, pad = 2) {
-  const m = measurer(font, px).measureText(ch);
-  const ox = Math.ceil(m.actualBoundingBoxLeft) + pad;
-  const oy = Math.ceil(m.actualBoundingBoxAscent) + pad;
-  const width = Math.max(1, ox + Math.ceil(m.actualBoundingBoxRight) + pad);
-  const height = Math.max(1, oy + Math.ceil(m.actualBoundingBoxDescent) + pad);
-  const c = document.createElement('canvas');
-  c.width = width;
-  c.height = height;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-  ctx.font = fontAt(font, px);
-  ctx.fillText(ch, ox, oy);
-  const rgba = ctx.getImageData(0, 0, width, height).data;
-  const data = new Uint8ClampedArray(width * height);
-  for (let i = 0; i < data.length; i++) data[i] = rgba[i * 4 + 3];
-  return { data, width, height, ox, oy };
 }
 
 /* ========================================================================= pieces/redline/diff */

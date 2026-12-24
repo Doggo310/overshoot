@@ -1,3 +1,5 @@
+import { backends } from './gpu';
+
 /** Just enough WebGL2: programs with uniforms by name, textures, targets, meshes, one-call clean-up. */
 export type Uniform = number | readonly number[] | Float32Array | Tex;
 export interface Tex {
@@ -48,14 +50,42 @@ export class GL {
   /** Render targets may hold half floats (nearly everywhere). */
   readonly half: boolean;
   private trash: (() => void)[] = [];
+  /** Programs nobody has asked about yet: the browser may still be compiling them on other threads. */
+  private waiting = new Set<WebGLProgram>();
+  private parallel: { COMPLETION_STATUS_KHR: number } | null;
 
   readonly canvas: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement, opts: WebGLContextAttributes = {}) {
     this.canvas = canvas;
-    const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', ...opts });
-    if (!gl) throw new Error('overshoot: WebGL2 is not available');
+    let why = '';
+    const hear = (e: Event) => { why = (e as WebGLContextEvent).statusMessage; };
+    canvas.addEventListener('webglcontextcreationerror', hear);
+    const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, ...opts });
+    canvas.removeEventListener('webglcontextcreationerror', hear);
+    if (!gl) throw new Error(why || 'WebGL2 is not available');
     this.gl = gl;
+    this.parallel = gl.getExtension('KHR_parallel_shader_compile');
+    backends.set(canvas, {
+      busy: () => !gl.isContextLost() && [...this.waiting].some((p) => !gl.getProgramParameter(p, this.parallel!.COMPLETION_STATUS_KHR)),
+      lost: () => gl.isContextLost(),
+      fault: () => {
+        const e = gl.getError();
+        if (!e || e === gl.CONTEXT_LOST_WEBGL) return '';
+        while (gl.getError() && !gl.isContextLost());
+        return { 1280: 'INVALID_ENUM', 1281: 'INVALID_VALUE', 1282: 'INVALID_OPERATION', 1285: 'OUT_OF_MEMORY', 1286: 'INVALID_FRAMEBUFFER' }[e] ?? `error ${e}`;
+      },
+      mark: () => {
+        const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        return () => {
+          if (!f || gl.isContextLost()) return true;
+          if (gl.getSyncParameter(f, gl.SYNC_STATUS) !== gl.SIGNALED) return false;
+          gl.deleteSync(f);
+          return true;
+        };
+      },
+    });
     this.half = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
     gl.getExtension('OES_texture_float_linear');
   }
@@ -63,32 +93,46 @@ export class GL {
   program(vert: string, frag: string): Program {
     const { gl } = this;
     const p = gl.createProgram()!;
-    for (const [type, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]] as const) {
+    const shaders = ([[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]] as const).map(([type, src]) => {
       const s = gl.createShader(type)!;
       gl.shaderSource(s, src.trim());
       gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(`overshoot shader: ${gl.getShaderInfoLog(s)}`);
       gl.attachShader(p, s);
-      gl.deleteShader(s);
-    }
+      return s;
+    });
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(`overshoot link: ${gl.getProgramInfoLog(p)}`);
+    if (this.parallel) this.waiting.add(p);
     this.trash.push(() => gl.deleteProgram(p));
-    const slots = new Map<string, { loc: WebGLUniformLocation; type: number; size: number; unit: number }>();
-    let unit = 0;
-    const n = (gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) as number) || 0;
-    for (let i = 0; i < n; i++) {
-      const u = gl.getActiveUniform(p, i)!;
-      const loc = gl.getUniformLocation(p, u.name);
-      if (!loc) continue;
-      const isTex = u.type === gl.SAMPLER_2D || u.type === gl.SAMPLER_2D_ARRAY;
-      slots.set(u.name.replace(/\[0\]$/, ''), { loc, type: u.type, size: u.size, unit: isTex ? unit++ : -1 });
-    }
+    type Slot = { loc: WebGLUniformLocation; type: number; size: number; unit: number };
+    let slots: Map<string, Slot> | null = null;
+    /** Asking how it went makes the browser wait for the compiler, so nobody asks before the first use. */
+    const settle = () => {
+      const out = new Map<string, Slot>();
+      this.waiting.delete(p);
+      if (gl.isContextLost()) return out;
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
+        const said = shaders.map((s) => (gl.getShaderParameter(s, gl.COMPILE_STATUS) ? '' : gl.getShaderInfoLog(s))).join('') || gl.getProgramInfoLog(p) || '';
+        if (!gl.isContextLost()) throw new Error(`shader: ${said.trim().slice(0, 600)}`);
+        return out;
+      }
+      shaders.forEach((s) => gl.deleteShader(s));
+      let unit = 0;
+      const n = (gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) as number) || 0;
+      for (let i = 0; i < n; i++) {
+        const u = gl.getActiveUniform(p, i);
+        const loc = u && gl.getUniformLocation(p, u.name);
+        if (!loc) continue;
+        const isTex = u.type === gl.SAMPLER_2D || u.type === gl.SAMPLER_2D_ARRAY;
+        out.set(u.name.replace(/\[0\]$/, ''), { loc, type: u.type, size: u.size, unit: isTex ? unit++ : -1 });
+      }
+      return (slots = out);
+    };
     return {
       use: (uniforms = {}) => {
+        const known = slots ?? settle();
         gl.useProgram(p);
         for (const name in uniforms) {
-          const s = slots.get(name);
+          const s = known.get(name);
           if (!s) continue; // optimised away
           const v = uniforms[name];
           if (typeof v === 'object' && 'tex' in v) {
