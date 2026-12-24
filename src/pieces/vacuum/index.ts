@@ -1,5 +1,5 @@
 import {
-  GL, Sim, at, color, curves, define, font, linear, num, pick, quadVert, text,
+  GL, Sim, at, clamp, color, curves, define, font, linear, mix, num, pick, quadVert, text,
   type Host, type Mesh, type Renderer, type Score, type Tex, type Values,
 } from '../../core';
 import { VACUUM_DT, VACUUM_FRAME, vacuumBed, vacuumWorld, type VacuumBed, type VacuumState, type VacuumWorld } from './skin';
@@ -19,7 +19,7 @@ const vacuumParams = {
   bounce: num(0.55, '彈性', { min: 0, max: 1, hint: '膜抖多久才停' }),
   depth: num(1, '字的厚度', { min: 0.3, max: 1.3, unit: '×' }),
   round: num(0.4, '字的圓角', { min: 0, max: 1 }),
-  folds: num(0.5, '拉扯皺褶', { min: 0, max: 1 }),
+  folds: num(0.5, '拉扯皺褶', { min: 0, max: 1, hint: '低：只留最長的幾道；高：短的字縫也拉起來' }),
   gloss: num(0.92, '光澤', { min: 0, max: 1, hint: '低：燈影化開；高：看得見燈箱的邊' }),
   light: num(-24, '燈箱方向', { min: -90, max: 90, step: 1, unit: '°' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0 = 關閉' }),
@@ -31,10 +31,10 @@ function vacuumScore(): Score {
   return {
     tracks: {
       air: { label: '氣壓', count: 1, keys: [
-        { t: 0, v: 0.1, e: curves.swing }, { t: 0.46, v: 0.02, e: curves.swing }, { t: gulp - 0.06, v: 0.3, e: [0.5, 0, 0.9, 0.5] },
+        { t: 0, v: -0.02, e: curves.swing }, { t: 0.4, v: -0.03, e: curves.swing }, { t: gulp - 0.06, v: 0.3, e: [0.5, 0, 0.9, 0.5] },
         { t: gulp + 0.15, v: -0.2, e: 'linear' }, { t: two, v: -0.17, e: [0.4, 0, 0.6, 1] }, { t: two + 0.12, v: -0.46, e: 'linear' },
         { t: three, v: -0.4, e: [0.4, 0, 0.6, 1] }, { t: three + 0.14, v: -1, e: 'linear' }, { t: three + 1.2, v: -0.72, e: [0.4, 0, 0.6, 1] }, { t: three + 1.32, v: -1, e: 'linear' }, { t: hold, v: -0.8, e: [0.3, 0, 0.5, 1] },
-        { t: hold + 0.3, v: 1, e: 'linear' }, { t: hold + 0.8, v: 0.9, e: curves.swing }, { t: hold + 1.55, v: 0.1 },
+        { t: hold + 0.3, v: 1, e: 'linear' }, { t: hold + 0.8, v: 0.9, e: curves.swing }, { t: hold + 1.55, v: -0.02 },
       ] },
       sweep: { label: '進氣', count: 1, keys: [{ t: hold, v: 0, e: [0.35, 0.1, 0.7, 0.9] }, { t: hold + 0.42, v: 1 }] },
       calm: { label: '歸位', count: 1, keys: [{ t: end - 0.6, v: 0, e: 'linear' }, { t: end - 0.02, v: 1 }] },
@@ -52,7 +52,9 @@ function vacuumScore(): Score {
 }
 
 /** Relaxation on the fine map: how far apart the neighbours are, round by round. */
-const VACUUM_ROUNDS = [4, 3, 2, 3, 1, 2, 1, 1, 1, 1];
+const VACUUM_ROUNDS = [4, 3, 2, 3, 2, 1, 2, 1, 1, 1];
+/** The last two rounds let the skin leave the letters by a hair: rubber cannot follow a contour from texel to texel. */
+const VACUUM_LOOSE = 2;
 const VACUUM_FAR = 3.1;                // distance of the camera
 
 function vacuumMount(host: Host<VacuumOptions>): Renderer {
@@ -192,9 +194,9 @@ function vacuumMount(host: Host<VacuumOptions>): Renderer {
       g.draw();
       const cell = ((b.sx / b.fx) * (b.sy / b.fy)) / 4;
       let now = 0;
-      for (const reach of VACUUM_ROUNDS) {
+      for (let r = 0; r < VACUUM_ROUNDS.length; r++) {
         g.begin(pair[1 - now], null);
-        relax.use({ skin: pair[now], bed: bedTex, cell, reach });
+        relax.use({ skin: pair[now], bed: bedTex, cell, reach: VACUUM_ROUNDS[r], loose: r < VACUUM_ROUNDS.length - VACUUM_LOOSE ? 0 : 1 });
         g.draw();
         now = 1 - now;
       }
@@ -207,6 +209,7 @@ function vacuumMount(host: Host<VacuumOptions>): Renderer {
       let L = [box[0] * c - box[1] * n, box[1] * c + box[0] * n, 1.25];
       const l = Math.hypot(...L);
       L = L.map((v) => v / l);
+      const tint = linear(o.skin).slice(0, 3);
       g.begin(shade, null);
       look.use({ slopes, nodes, size, grid: [b.nx, b.ny], toLight: L, open: o.shutter / 360 / 24 });
       g.draw();
@@ -222,7 +225,7 @@ function vacuumMount(host: Host<VacuumOptions>): Renderer {
       gl.depthFunc(gl.LEQUAL);
       paint.use({
         slopes, shade, size, eye: cam.eye, camR: cam.r, camU: cam.u, camF: cam.f, lens: cam.lens,
-        toLight: L, tint: linear(o.skin).slice(0, 3), box, strip: [1.25 - drift * 0.5, -0.3, 0.035, 1.5], lamp: [c, n, 2.0, 1],
+        toLight: L, tint, box, fill: [0.95 - drift * 0.25, -0.1, 1.7, mix(7.5, 0.5, clamp(tint[0] + tint[1] + tint[2]))], strip: [1.25 - drift * 0.5, -0.3, 0.035, 1.5], lamp: [c, n, 2.0, 1],
         stuff: [(1 - o.gloss) ** 2 * 0.5 + (dull ? 0.08 : 0), foil ? 1 : 0, dull ? 1 : 0.45],
       });
       g.draw(mesh!);

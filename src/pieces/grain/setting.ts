@@ -4,8 +4,10 @@ import { distanceField, fontAt, graphemes, isCjk, layoutText, measurer, type Tex
 export interface GrainSetting {
   /** Half extents of the plate. */
   half: [number, number];
-  /** The turned disc: centre and radius. All turning on this plate is about this point. */
+  /** The turned disc: centre and radius. The cutter faces the plate from here. */
   hub: [number, number, number];
+  /** Centre of the arcs in the letters: the same place, or further off when the disc stands in line with them. */
+  turn: [number, number];
   /** Direction of the straight brushing, radians. */
   grain: number;
   /** Distance to the letters: x, y of the lower left corner, width, height in plate units. */
@@ -42,10 +44,11 @@ function ways(said: string, font: string, tall: boolean): TextBlock[] {
 
 interface Ink { x: number; y: number; w: number; h: number }
 /** What the letters really cover, which is not what the font reserves for them. */
-function inkOf(b: TextBlock, font: string): Ink | null {
+function inkOf(b: TextBlock, font: string, line = -1): Ink | null {
   const ctx = measurer(font, b.size);
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   for (const g of b.glyphs) {
+    if (line >= 0 && g.line !== line) continue;
     const m = ctx.measureText(g.ch);
     if (m.actualBoundingBoxRight + m.actualBoundingBoxLeft <= 0) continue;
     x0 = Math.min(x0, g.x - m.actualBoundingBoxLeft); x1 = Math.max(x1, g.x + m.actualBoundingBoxRight);
@@ -80,8 +83,35 @@ export function grainSetting(said: string, font: string, half: [number, number],
       if (!best || size > best.size * 1.02) best = { size, block, ink, below, k: lo, dist: need(lo) };
     }
   }
+  /* Several lines: the disc is one more letter, as tall as they are, at the end of the line that has room for it. */
+  const rim = 0.15 * least;
+  let row: { block: TextBlock; ink: Ink; k: number; x: number; y: number; r: number } | null = null;
+  for (const block of ways(said, font, b > a)) {
+    const ink = inkOf(block, font);
+    if (!ink || block.lines.length < 2) continue;
+    block.lines.forEach((_, i) => {
+      const l = inkOf(block, font, i);
+      if (!l) return;
+      const wide = Math.max(ink.w, l.x - ink.x + l.w + l.h * 1.16);
+      const k = Math.min((2 * a - rim * 2) / wide, (2 * b - rim * 2) / ink.h), last = i === block.lines.length - 1;
+      if (row && k * (last ? 1.08 : 1) <= row.k) return;
+      // Room to spare goes between the word and the disc, which stays in line with the margin.
+      const spare = Math.min((2 * a - rim * 2) / k - wide, l.h * 0.9) + wide;
+      row = { block, ink, k, x: spare - l.h / 2, y: l.y - ink.y + l.h / 2, r: l.h / 2 };
+    });
+  }
+  const line = row as { block: TextBlock; ink: Ink; k: number; x: number; y: number; r: number } | null;
+  if (line && (!best || line.k > best.k * 0.92)) {
+    const { k, ink } = line, w = ink.w * k, h = ink.h * k;
+    const wide = Math.max(w, (line.x + line.r) * k), left = -wide / 2, top = h / 2;
+    return {
+      half, hub: [left + line.x * k, top - line.y * k, line.r * k], turn: [left + w + h * 0.9, 0], grain: 0,
+      ...grainPlate(line.block, ink, font, k, left, top), count: line.block.glyphs.length,
+    };
+  }
+
   const below = best ? best.below : b > a;
-  if (!best) return { half, hub: [0, 0, R], grain: below ? Math.PI / 2 : 0, field: [9, 9, 1, 1], data: new Float32Array(4).fill(1), cols: 2, rows: 2, count: 0 };
+  if (!best) return { half, hub: [0, 0, R], turn: [0, 0], grain: below ? Math.PI / 2 : 0, field: [9, 9, 1, 1], data: new Float32Array(4).fill(1), cols: 2, rows: 2, count: 0 };
 
   const { block, ink, k } = best;
   const w = ink.w * k, h = ink.h * k;
@@ -96,6 +126,11 @@ export function grainSetting(said: string, font: string, half: [number, number],
   const top = below ? b - lead : h / 2;
   const hub: [number, number, number] = below ? [0, top - h - dist, R] : [left + w + dist, 0, R];
 
+  return { half, hub, turn: [hub[0], hub[1]], grain: below ? Math.PI / 2 : 0, ...grainPlate(block, ink, font, k, left, top), count: block.glyphs.length };
+}
+
+/** The distance to the letters, for a block whose ink starts at left, top. */
+function grainPlate(block: TextBlock, ink: Ink, font: string, k: number, left: number, top: number): Pick<GrainSetting, 'field' | 'data' | 'cols' | 'rows'> {
   const px = Math.min(1400 / ink.w, 860 / ink.h);     // pixels per unit of the measured block
   const cols = Math.ceil(ink.w * px) + PAD * 2, rows = Math.ceil(ink.h * px) + PAD * 2;
   const c = document.createElement('canvas');
@@ -119,8 +154,5 @@ export function grainSetting(said: string, font: string, half: [number, number],
     }
   }
   for (let i = 0; i < data.length; i++) data[i] *= unit;
-  return {
-    half, hub, grain: below ? Math.PI / 2 : 0, data, cols, rows, count: block.glyphs.length,
-    field: [left - PAD * unit, top - h - PAD * unit, cols * unit, rows * unit],
-  };
+  return { data, cols, rows, field: [left - PAD * unit, top - ink.h * k - PAD * unit, cols * unit, rows * unit] };
 }

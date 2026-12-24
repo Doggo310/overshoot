@@ -22,7 +22,7 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　up 第一撫、down 第二撫、gust 下方來風、lamp 主燈移動、strip 條燈掃過、camera 鏡頭距離、orbit 鏡頭側移
+ * 軌道　up 第一撫、down 第二撫、gust 下方來風、home 歸位、lamp 主燈移動、strip 條燈掃過、camera 鏡頭距離、orbit 鏡頭側移
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
  * · 二到五個粗體字最清楚。字多或筆畫細時亮片會自動變小，整面最多約六千片。
@@ -2094,8 +2094,8 @@ function sequinField(text: string, font: string, W: number, H: number, size: num
 /* ---- motion ---- */
 
 interface SequinFeel { weight: number; bounce: number; disorder: number; seed: number }
-/** What the score says at one moment: how far each stroke of the hand has come (0..1 crosses the stage), and the draught from below. */
-interface SequinCue { up: number; down: number; gust: number }
+/** What the score says at one moment: how far each stroke of the hand has come (0..1 crosses the stage), the draught from below, and how firmly every disc is led back to where the film began. */
+interface SequinCue { up: number; down: number; gust: number; home: number }
 interface SequinState {
   /** Angle: 0 = hanging, dark side out; π = turned over. And its speed. */
   a: Float32Array;
@@ -2113,6 +2113,8 @@ interface SequinState {
 const UP = 14, DOWN = 194;
 /** Discs answer a stroke or a draught a little late, each by its own number of steps. */
 const LAGS = 24;
+/** Half the width of the ridge of discs under a resting hand; 1 crosses the stage. */
+const GRIP = 0.042;
 
 function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) => SequinCue, pick: (x: number, y: number, t: number) => [number, number]) {
   const { count: N } = f;
@@ -2124,7 +2126,7 @@ function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) => Sequi
   const front = (x: number, y: number, deg: number, seed: number) => {
     const a = (deg * Math.PI) / 180, u = (x * Math.cos(a) + y * Math.sin(a)) / reach, w = (y * Math.cos(a) - x * Math.sin(a)) / reach;
     // An arm swings, so the front is an arc; and fingers are not all the same length.
-    return 0.5 + 0.5 * (u + 0.28 * w * w) - 0.022 * Math.cos(w * 15 + seed) - 0.016 * noise1(w * 9 + 4, seed);
+    return 0.5 + 0.5 * (u + 0.28 * w * w) - 0.012 * Math.cos(w * 11 + seed) - 0.009 * noise1(w * 9 + 4, seed);
   };
   for (let i = 0; i < N; i++) {
     const h = (k: number) => hash(i, feel.seed, k);
@@ -2142,6 +2144,10 @@ function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) => Sequi
     // Two in a hundred stick, and come loose a moment after everybody else.
     late[i] = !f.ink[i] && h(12) < 0.02 ? 1 + Math.floor(h(13) * 3) : 0;
   }
+  /** Where a disc stands while the hand of the first stroke rests at `e` past it: behind the hand turned over, ahead of it not yet, under it half way. */
+  const under = (i: number, e: number) => low[i] + (high[i] - low[i]) * smooth(-GRIP, GRIP, e);
+  const first = new Float32Array(N), start = cue(0).up;
+  for (let i = 0; i < N; i++) first[i] = under(i, start - c1[i]);
   const inch = 2 * reach;
   const ups = new Float64Array(4), upV = new Float64Array(4), downs = new Float64Array(4), downV = new Float64Array(4), gusts = new Float64Array(LAGS);
   const swift = 27 / Math.sqrt(feel.weight);
@@ -2153,7 +2159,7 @@ function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) => Sequi
 
   return {
     low, high,
-    init: (): SequinState => ({ a: low.slice(), v: new Float32Array(N), hx: 0, hy: 0, hu: 0, hv: 0, press: 0, down: false }),
+    init: (): SequinState => ({ a: first.slice(), v: new Float32Array(N), hx: 0, hy: 0, hu: 0, hv: 0, press: 0, down: false }),
     clone: (s: SequinState): SequinState => ({ ...s, a: s.a.slice(), v: s.v.slice() }),
     advance(s: SequinState, t: number, input: InputTrack) {
       for (let k = 0; k < 4; k++) {
@@ -2163,6 +2169,8 @@ function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) => Sequi
       }
       let blowing = false;
       for (let k = 0; k < LAGS; k++) { gusts[k] = cue(t - (k / LAGS) * 0.3).gust; blowing ||= gusts[k] > 0; }
+      // The hand rests on the wall before it strokes.
+      const rest = 1 - smooth(0.35, 0.9, Math.abs(upV[0])), home = cue(t).home;
       /* the visitor's hand */
       const touch = input.at(t);
       const from: [number, number] = [s.hx, s.hy];
@@ -2197,7 +2205,7 @@ function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) => Sequi
       for (let i = 0; i < N; i++) {
         let q = a[i], w = v[i];
         const g = gusts[lag[i]];
-        if (w === 0 && g <= 0 && !active) {
+        if (w === 0 && g <= 0 && !active && home === 0) {
           // Asleep, unless a stroke is passing.
           const k = late[i];
           if (Math.abs(ups[k] - c1[i]) > 0.05 && Math.abs(downs[k] - c2[i]) > 0.05) continue;
@@ -2221,15 +2229,26 @@ function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) => Sequi
             w += (push * (limit < 1.9 ? Math.min(1, room * 2.5) : 1) - w) * hold * Math.min(1, (1 - d / palm) * 3 + 0.25);
           }
         }
+        const e0 = ups[0] - c1[i];
+        if (rest > 0 && home === 0 && e0 > -GRIP && e0 < GRIP) {
+          const want = under(i, e0);
+          w += dt * rest * (2600 * (want - q) - 95 * w);
+        }
         const sn = Math.sin(q), cs = Math.cos(q);
         // The thread holds a disc at either end, its weight pulls it down.
-        w += dt * spring[i] * (-84 * cs - 30 * sn);
+        w += dt * spring[i] * (1 - home) * (-84 * cs - 30 * sn);
         if (blowing && g > 0) {
           const flutter = 0.13 * Math.sin(t * (23 + 17 * spring[i]) + i * 2.4) + 0.1 * Math.sin(t * 9 + f.x[i] * 0.35 + f.y[i] * 0.22);
           w += dt * g * (900 * (1.42 + flutter - q) - 34 * w);
         }
+        if (home > 0) {
+          // Whatever a disc weighs and wherever the draught has left it, it is back before the film starts over.
+          const pull = home * home * home;
+          w += dt * pull * (2600 * (first[i] - q) - 95 * w);
+        }
         w *= drag;
         q += w * dt;
+        if (home >= 1) { q = first[i]; w = 0; }
         if (q < low[i]) { q = low[i]; w = w < -1.1 ? Math.min(-w * keep[i], jump[i]) : 0; }
         else if (q > high[i]) { q = high[i]; w = w > 1.1 ? Math.max(-w * keep[i], -jump[i]) : 0; }
         a[i] = q;
@@ -2296,24 +2315,24 @@ vec2 stops(vec3 o, vec3 d, vec2 h, vec2 cs, float soft, float wide) {
   return vec2((1.0 - smoothstep(-w, w, r)) * smoothstep(0.0, 0.05, t), dn);
 }`;
 
-/** One disc is a single rectangle: its round outline and the thickness of its edge are worked out per pixel. */
+/** One disc is a single triangle: its round outline and the thickness of its edge are worked out per pixel. */
 const sequinVert = `#version 300 es
 precision highp float;
-layout(location = 0) in vec4 ring;     // corner of the rectangle, -1..1; its place in the grid
+layout(location = 0) in vec4 ring;     // corner of the triangle, in radii; its place in the grid
 layout(location = 1) in vec4 seat;     // hinge, roll, own number 0..1
 uniform highp sampler2D grid;          // per disc: cosine and sine of its angle, blur, speed
 ${shared}
 uniform vec3 camR, camU, camF, lens;   // lens: focal / aspect, focal, thickness of a disc
 uniform vec2 depth;
 uniform float lag;
-centroid out vec3 at;                  // on the wall
-centroid out vec3 local;               // seen from the hinge along axis, nap and z
-centroid out vec4 spot;                // on the outline, in radii; z = share of it that is face, signed towards the edge that shows; w = 1 bright side
-centroid out vec3 normal;
-centroid out vec3 side;
-centroid out vec4 nc;
-centroid out vec4 ns;
-centroid out float own;
+out vec3 at;                  // on the wall
+out vec3 local;               // seen from the hinge along axis, nap and z
+out vec4 spot;                // on the outline, in radii; z = share of it that is face, signed towards the edge that shows; w = 1 bright side
+out vec3 normal;
+out vec3 side;
+out vec4 nc;
+out vec4 ns;
+out float own;
 void main() {
   ivec2 cell = ivec2(ring.zw + 0.5);
   int left = (cell.y & 1) - 1;
@@ -2350,16 +2369,17 @@ void main() {
 
 const sequinFrag = `#version 300 es
 precision highp float;
-centroid in vec3 at; centroid in vec3 local; centroid in vec4 spot; centroid in vec3 normal; centroid in vec3 side;
-centroid in vec4 nc; centroid in vec4 ns; centroid in float own;
+in vec3 at; in vec3 local; in vec4 spot; in vec3 normal; in vec3 side;
+in vec4 nc; in vec4 ns; in float own;
 out vec4 o;
 ${shared}
 ${lamps}
 uniform vec3 toLight;                  // along axis, nap, z
+uniform float hard;                    // coverage below which there is no disc: 0 when the edges are multisampled
 uniform vec4 finish;                   // cup, roughness of the bright side, size of a pixel, red that comes back from the panel
 void main() {
   float edge = length(spot.xy), alpha = clamp((1.0 - edge) / fwidth(edge) + 0.5, 0.0, 1.0);
-  if (alpha <= 0.0) discard;
+  if (alpha <= max(hard, 0.0)) discard;
   vec3 n = normalize(normal), X = normalize(side), Y = cross(n, X), v = normalize(eye - at);
   Y *= spot.w > 0.5 ? 1.0 : -1.0;
   float bright = spot.w, share = abs(spot.z);
@@ -2403,8 +2423,7 @@ void main() {
     c = dark * (nl * open * 0.9 + 0.06) + vec3(fres * see) * mix(0.25, 1.0, open) + (dark + 0.02) * red * behind;
   }
   // The cut edge is bare steel on both sides.
-  float see = studio(at, r, 0.35);
-  c = mix(c, metal * mix(vec3(see * 0.6 + 0.03), red * 0.6, behind), wall);
+  if (wall > 0.0) c = mix(c, metal * mix(vec3(studio(at, r, 0.35) * 0.6 + 0.03), red * 0.6, behind), wall);
   o = vec4(sqrt(shoulder(c)), alpha);
 }`;
 
@@ -2489,11 +2508,25 @@ uniform highp sampler2D src, grid;
 uniform vec4 where;      // from the screen to the grid: columns, rows, middle column, middle row
 uniform vec2 nap, axis, half_, texel;
 uniform float smear;     // pixels per unit of blur, 0 = none
+uniform float ease;      // 1 = edges still to be softened
 uniform float coded;     // 1 = the picture holds square roots, which is what fits eight bits
 vec3 light(vec2 at) { vec3 c = textureLod(src, at, 0.0).rgb; return mix(c, c * c, coded); }
+/* Without multisampling the edges are found in the finished picture and softened along their own direction. */
+vec3 eased(vec2 at) {
+  const vec3 y = vec3(0.3, 0.6, 0.1);
+  vec3 m = textureLod(src, at, 0.0).rgb;
+  float a = dot(textureLod(src, at + texel * vec2(-1.0, 1.0), 0.0).rgb, y), b = dot(textureLod(src, at + texel, 0.0).rgb, y);
+  float c = dot(textureLod(src, at - texel, 0.0).rgb, y), d = dot(textureLod(src, at + texel * vec2(1.0, -1.0), 0.0).rgb, y), e = dot(m, y);
+  float low = min(e, min(min(a, b), min(c, d))), high = max(e, max(max(a, b), max(c, d)));
+  vec2 go = vec2(c + d - a - b, a + c - b - d);
+  go = clamp(go / (min(abs(go.x), abs(go.y)) + 0.02 + 0.03 * (a + b + c + d)), -3.0, 3.0) * texel;
+  vec3 soft = 0.25 * (textureLod(src, at - go * 0.5, 0.0).rgb + textureLod(src, at + go * 0.5, 0.0).rgb + textureLod(src, at - go / 6.0, 0.0).rgb + textureLod(src, at + go / 6.0, 0.0).rgb);
+  m = mix(m, soft, smoothstep(0.04, 0.12, high - low));
+  return m * m;
+}
 vec3 toSrgb(vec3 c) { c = max(c, 0.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 void main() {
-  vec3 c = light(uv);
+  vec3 c = ease > 0.5 ? eased(uv) : light(uv);
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (smear > 0.0) {
     vec2 p = (uv * 2.0 - 1.0) * half_;
@@ -2623,14 +2656,15 @@ function score(): Score {
   return {
     tracks: {
       up: { label: '第一撫', count: 1, keys: [
-        { t: 0.12, v: -0.12, e: [0.4, 0, 0.6, 1] }, { t: 0.5, v: 0.13, e: [0.4, 0, 0.6, 1] }, { t: go, v: 0.02, e: [0.5, 0.05, 0.6, 0.9] }, { t: up, v: 1.16 },
+        { t: 0, v: 0.34, e: [0.4, 0, 0.6, 1] }, { t: 0.48, v: 0.385, e: [0.4, 0, 0.6, 1] }, { t: go, v: 0.30, e: [0.5, 0.05, 0.6, 0.9] }, { t: up, v: 1.16 },
       ] },
       down: { label: '第二撫', count: 1, keys: [{ t: back, v: -0.12, e: [0.45, 0.1, 0.55, 0.9] }, { t: word, v: 1.16 }] },
       gust: { label: '下方來風', count: 1, keys: [
         { t: rise, v: 0, e: [0.2, 0.6, 0.4, 1] }, { t: rise + 0.16, v: 1, e: 'linear' }, { t: fall - 0.12, v: 0.8, e: curves.swing }, { t: fall, v: 0 },
       ] },
+      home: { label: '歸位', count: 1, keys: [{ t: fall - 0.1, v: 0, e: 'linear' }, { t: end - 0.12, v: 0.9, e: 'linear' }, { t: end - 0.03, v: 1 }] },
       lamp: { label: '主燈移動', count: 1, keys: [
-        { t: 0, v: 0.2, e: curves.swing }, { t: go + 0.3, v: -0.4, e: curves.swing }, { t: word + 0.1, v: 1, e: [0.3, 0.1, 0.6, 1] }, { t: hold, v: -1, e: curves.swing }, { t: end, v: 0.2 },
+        { t: 0, v: 0.2, e: curves.swing }, { t: go + 0.3, v: -0.4, e: curves.swing }, { t: word + 0.1, v: 1, e: [0.3, 0.1, 0.6, 1] }, { t: hold, v: -0.75, e: curves.swing }, { t: end, v: 0.2 },
       ] },
       strip: { label: '條燈掃過', count: 1, keys: [
         { t: 0, v: -0.8, e: [0.3, 0.3, 0.6, 1] }, { t: up + 0.1, v: 1.7, e: curves.swing }, { t: back + 0.2, v: 3.2, e: 'hold' }, { t: rise + 0.36, v: -3, e: [0.2, 0.5, 0.6, 0.75] }, { t: end, v: -0.8 },
@@ -2665,14 +2699,15 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   /* Multisampled stage. */
   const stage = gl.createFramebuffer()!, stageColor = gl.createRenderbuffer()!, stageDepth = gl.createRenderbuffer()!;
   const most = Math.min(4, (gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA8, gl.SAMPLES) as Int32Array | null)?.[0] ?? 0);
-  let stageW = 0, stageH = 0;
-  const sizeStage = (w: number, h: number) => {
-    if (w === stageW && h === stageH) return;
-    stageW = w; stageH = h;
+  let stageKey = '';
+  const sizeStage = (w: number, h: number, samples: number) => {
+    const key = `${w} ${h} ${samples}`;
+    if (key === stageKey) return;
+    stageKey = key;
     gl.bindRenderbuffer(gl.RENDERBUFFER, stageColor);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, most, gl.RGBA8, w, h);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
     gl.bindRenderbuffer(gl.RENDERBUFFER, stageDepth);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, most, gl.DEPTH_COMPONENT24, w, h);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, w, h);
     gl.bindFramebuffer(gl.FRAMEBUFFER, stage);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, stageColor);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, stageDepth);
@@ -2709,12 +2744,12 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     let q = o.seed * 7919;
     const next = () => { q = (Math.imul(q, 1103515245) + 12345) & 0x7fffffff; return q / 0x7fffffff; };
     tilt = Float32Array.from({ length: n * 2 }, (_, i) => (i & 1 ? next() : (next() + next() + next() - 1.5) / 1.5));
-    // Four corners of its own for every disc: instancing is slow when the instances are this small.
-    const ring = new Float32Array(n * 16), index = new Uint16Array(n * 6);
+    // Three corners of its own for every disc, around its circle: instancing is slow when the instances are this small.
+    const ring = new Float32Array(n * 12), index = new Uint16Array(n * 3);
     for (let i = 0; i < n; i++) {
       const c = field.cell[i] % field.cols, r = Math.floor(field.cell[i] / field.cols);
-      ring.set([-1, -1, c, r, 1, -1, c, r, 1, 1, c, r, -1, 1, c, r], i * 16);
-      index.set([0, 1, 2, 0, 2, 3].map((k) => k + i * 4), i * 6);
+      ring.set([-1.7321, -1, c, r, 1.7321, -1, c, r, 0, 2, c, r], i * 12);
+      index.set([0, 1, 2].map((k) => k + i * 3), i * 3);
     }
     mesh?.dispose();
     mesh = g.mesh({ ring: { size: 4, data: ring }, seat: { size: 4, data: seats() } }, sequinSlots, index);
@@ -2728,8 +2763,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let tilt = new Float32Array(0);
   /** Hinge of every disc, and how crooked it hangs there. */
   const seats = () => {
-    const out = new Float32Array(field.count * 16);
-    for (let i = 0; i < field.count; i++) for (let k = 0; k < 4; k++) out.set([field.x[i], field.y[i], tilt[i * 2] * 0.2 * host.opts.disorder, tilt[i * 2 + 1]], (i * 4 + k) * 4);
+    const out = new Float32Array(field.count * 12);
+    for (let i = 0; i < field.count; i++) for (let k = 0; k < 3; k++) out.set([field.x[i], field.y[i], tilt[i * 2] * 0.2 * host.opts.disorder, tilt[i * 2 + 1]], (i * 3 + k) * 4);
     return out;
   };
 
@@ -2738,7 +2773,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const key = JSON.stringify([built, o.weight, o.bounce, o.disorder, o.seed, s.hold, s.tracks]);
     if (key === simKey) return;
     simKey = key;
-    world = sequinWorld(field, o, (t) => ({ up: at(s, 'up', t), down: at(s, 'down', t), gust: leaving || t <= s.hold ? at(s, 'gust', t) : 0 }), (x, y, t) => pick(x, y, leaving ? t : Math.min(t, s.hold)));
+    world = sequinWorld(field, o, (t) => ({ up: at(s, 'up', t), down: at(s, 'down', t), gust: leaving || t <= s.hold ? at(s, 'gust', t) : 0, home: leaving ? at(s, 'home', t) : 0 }), (x, y, t) => pick(x, y, leaving ? t : Math.min(t, s.hold)));
     sim = new Sim<SequinState>({ dt: SEQUIN_DT, every: 60, ...world }, host.input);
   }
   let leaving = true; // the exit plays, not a visitor's take
@@ -2796,7 +2831,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         eye: cam.eye, camR: cam.r, camU: cam.u, camF: cam.f, lens, nap, axis, half_: [hx, hy],
         sway: [turnPhase + 0.6, 2.1 - turnPhase, 2 * turnPhase + 4, o.breath],
         dent: [state.hx, state.hy, 0.5 * state.press, Math.min(hx, hy) * 0.3],
-        lampA: [(-0.5 + 0.5 * side + 0.36 * slide) * wx, -1.45, 1.5 * wx, 1.7],
+        lampA: [(-0.82 + 0.5 * side + 0.45 * slide) * wx, -0.86, 1.95 * wx, 1.95],
         lampB: [(at(s, 'strip', t) + 0.4 * side + 0.35 * Math.max(0, hy / hx - 0.5)) * wx, 1.9, 0.2 * wx, 1.7],
         lampC: [(1.62 + 0.5 * side + 0.1 * slide) * wx, -1.0, 0.16 * wx, 3.0],
         bulb: [(-0.1 + 0.5 * side + 0.9 * slide) * wx, -0.35, 0.10, 45],
@@ -2804,15 +2839,17 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         panel: linear(o.panel).slice(0, 3), metal: linear(o.face).slice(0, 3), dark: linear(o.back).slice(0, 3),
         toLight: [K[0] * axis[0] + K[1] * axis[1], K[0] * nap[0] + K[1] * nap[1], K[2]],
         finish: [0.11, 0.012 + 0.30 * (1 - o.polish) * (1 - o.polish), px, 0.55],
-        grid, where: [field.cols, field.rows, field.col0, field.row0], texel: [1 / W, 1 / H], depth: [cam.far * 0.8, cam.far * 1.25], lag: 0,
+        grid, where: [field.cols, field.rows, field.col0, field.row0], texel: [1 / W, 1 / H], depth: [cam.far * 0.8, cam.far * 1.25], lag: 0, hard: 0,
       };
       const n = still && fast / px > 0.8 ? Math.round(clamp((fast / px) * 0.9, 3, quality > 0.8 ? 8 : 4)) : 1;
       g.resize(frame, W, H);
       if (n > 1) { g.resize(sum, W, H); g.begin(sum); }
-      if (most) sizeStage(W, H);
+      // A machine that has fallen behind gets softened edges in place of multisampled ones.
+      const samples = still || quality > 0.75 ? most : 0;
+      sizeStage(W, H, samples);
       for (let i = 0; i < n; i++) {
         g.blend('off');
-        gl.bindFramebuffer(gl.FRAMEBUFFER, most ? stage : frame.fbo);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, stage);
         gl.viewport(0, 0, W, H);
         gl.clearColor(0, 0, 0, 1);
         gl.clearDepth(1);
@@ -2821,22 +2858,21 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
         shared.lag = n > 1 ? ((i + 0.5) / n - 0.5) * open : 0;
-        gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+        shared.hard = samples ? 0 : 0.5;
+        if (samples) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         discs.use(shared);
         g.draw(mesh!);
         gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         panel.use(shared);
         g.draw(mesh!);
         gl.disable(gl.DEPTH_TEST);
-        if (most) {
-          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
-          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frame.fbo);
-          gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-        }
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frame.fbo);
+        gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
         if (n > 1) { g.begin(sum, null); g.blend('add'); add.use({ src: frame, weight: 1 / n }); g.draw(); g.blend('off'); }
       }
       g.begin(null);
-      out.use({ ...shared, src: n > 1 ? sum : frame, coded: n > 1 ? 0 : 1, smear: n > 1 || fast / px < 0.8 ? 0 : 1 / px });
+      out.use({ ...shared, src: n > 1 ? sum : frame, coded: n > 1 ? 0 : 1, ease: n > 1 || samples ? 0 : 1, smear: n > 1 || fast / px < 0.8 ? 0 : 1 / px });
       g.draw();
     },
     dispose() {

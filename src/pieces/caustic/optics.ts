@@ -42,11 +42,12 @@ export function causticLens(goal: Float32Array, nx: number, ny: number, body: V3
     out[i4] = -a / c;
     out[i4 + 1] = -b / c;
   }
-  // Nobody can polish the bottom of a crease: the sharper it is, the less clean light comes out of it.
+  // Nobody can polish the bottom of a crease: the thinner the light has to be drawn there, the less of it comes out clean.
   for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
-    const o = j * w4 + i * 4, l = i ? o - 4 : o, r = i < nx ? o + 4 : o, d = j ? o - w4 : o, u = j < ny ? o + w4 : o;
-    const bend = Math.max(Math.hypot(out[r] - out[l], out[r + 1] - out[l + 1]), Math.hypot(out[u] - out[d], out[u + 1] - out[d + 1]));
-    out[o + 2] = 1 - 0.7 * Math.min(1, Math.max(0, (bend - 0.05) / 0.12));
+    const c = j * (nx + 1) + i, l = (i ? c - 1 : c) * 2, r = (i < nx ? c + 1 : c) * 2, d = (j ? c - nx - 1 : c) * 2, u = (j < ny ? c + nx + 1 : c) * 2;
+    const wide = Math.abs((goal[r] - goal[l]) * (goal[u + 1] - goal[d + 1]) - (goal[r + 1] - goal[l + 1]) * (goal[u] - goal[d])) * nx * ny / ((i && i < nx ? 2 : 1) * (j && j < ny ? 2 : 1));
+    const thin = Math.min(1, Math.max(0, (wide - 0.9) / 2.4));
+    out[c * 4 + 2] = 1 - 0.93 * thin * thin * (3 - 2 * thin);
   }
   return { relief: out, strain: grazing / ((nx + 1) * (ny + 1)) };
 }

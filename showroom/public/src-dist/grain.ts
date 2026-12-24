@@ -22,7 +22,7 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　zoom 推近、travel 鏡頭位移、tilt 鏡頭俯角、around 主燈方位、reach 主燈距離、cutter 銑刀
+ * 軌道　zoom 推近、travel 鏡頭位移、tilt 鏡頭俯角、around 主燈方位、reach 主燈距離、bar 燈管掃過、cutter 銑刀
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
  * · 粗體、筆畫寬的字最清楚；細字裡放不下幾條刮痕，看起來會像灰色。
@@ -1928,6 +1928,7 @@ uniform vec4 focus;                // distance in focus, blur per unit of defocu
 uniform vec2 plate;                // half extents
 uniform float thick;
 uniform vec3 hub;
+uniform vec2 turn;                 // centre of the arcs in the letters
 uniform vec2 dir;                  // straight grain
 uniform sampler2D letters;
 uniform vec4 field;
@@ -1938,6 +1939,7 @@ uniform vec4 lamp;                 // centre, half size (across the way it came,
 uniform vec4 lampB;                // axis, distance travelled during the exposure (in its own axes)
 uniform vec4 strip;                // the dim end of the studio: centre, reach
 uniform vec4 power;                // lamp, strip, room, how evenly the lamp is lit (straight overhead: 1)
+uniform vec3 bar;                  // the tube in the overhead box: a place on its line, width
 uniform float high;                // how far up the lamps hang
 uniform vec3 metal, base, tint;
 uniform float solid;
@@ -1967,6 +1969,11 @@ float seen(vec2 q, vec2 d, vec2 w2, vec2 size) {
   return mix(P.x * P.y, line, one);
 }
 
+/** Straight overhead the box is a whole ceiling, and lights both grains alike. All there is to see is the tube inside it, passing. */
+float tube(vec2 q) {
+  float d = dot(q - bar.xy, vec2(0.94, 0.34)) / bar.z;
+  return 0.30 + 1.15 * exp(-d * d);
+}
 vec2 ripple(vec2 p) {
   vec3 c = cos(vec3(2.67, -1.97, 1.34) * p.x + vec3(1.58, 4.28, -7.74) * p.y + wave.yzw);
   return wave.x * vec2(dot(c, vec3(0.86, -0.34, 0.08)), dot(c, vec3(0.51, 0.73, -0.44)));
@@ -2005,10 +2012,10 @@ vec3 turnedLight(vec2 q0, vec2 T, vec2 t, float across, float run, float foot, f
   vec2 r = q - lamp.xy;
   float P = seen(vec2(dot(r, X), dot(r, Y)), vec2(dot(d, X), dot(d, Y)), w * w + lampB.zw * lampB.zw, lamp.zw);
   float off = (r.x * d.y - r.y * d.x) / max(length(d), 1e-4);         // how far from its middle the streak crosses the lamp
-  P *= mix(mix(1.0, 0.5, smoothstep(0.1, 1.6, abs(off))), mix(1.0, 0.5, smoothstep(0.2, 2.4, length(r))), power.w); // a soft box is brightest there
+  P *= mix(mix(1.0, 0.5, smoothstep(0.1, 1.6, abs(off))), tube(q0), power.w); // a soft box is brightest there
   vec2 r2 = (q0 - strip.xy) / strip.zw;
   float S = (0.35 + 0.3 * clamp(s * 3.0, -1.0, 1.0)) / (1.0 + dot(r2, r2));                              // the dim end of the studio
-  float shade = 1.0 - 0.1 * clamp(abs(s) / max(cut.x, 0.02), 0.0, 1.5);
+  float shade = 1.0 - 0.1 * (1.0 - 0.86 * power.w) * clamp(abs(s) / max(cut.x, 0.02), 0.0, 1.5);
   vec3 c = metal * (P * power.x + S * power.y + power.z) * shade;
   if (body.z > 0.0) {
     // The cutter stands on the metal and is mirrored in it, drawn out across the grain like everything else.
@@ -2118,12 +2125,14 @@ void main() {
   if (rim > 0.0) {
     q0 += -2.0 * high * ripple(p);
     vec2 pA = p - moved * 0.5, pB = p + moved * 0.5;
-    float dA = min(letterDistance(pA), hubDistance(pA)), dB = dA;
+    float mark = letterDistance(pA), disc = hubDistance(pA), dA = min(mark, disc), dB = dA;
+    vec2 centre = disc < mark ? hub.xy : turn;
     if (dot(moved, moved) > 0.04 * pix * pix) dB = min(letterDistance(pB), hubDistance(pB));
     float front = 1.0;
     float cover = clamp(0.5 - 0.5 * (dA + dB) / (abs(dA - dB) + pix + blur), 0.0, 1.0);
     if (pass.x > 0.0) {
       float f = fresh(p, front);
+      if (f < 0.0) centre = hub.xy;
       cover = max(cover, clamp(0.5 - f / (pix + blur), 0.0, 1.0));
     }
     float laid = 0.0;
@@ -2140,12 +2149,12 @@ void main() {
       c += (1.0 - cover) * turnedLight(q0, T, dir, dot(p, n) + 0.21, dot(p, dir) * 0.7, sqrt(near2 + mv * mv), -1.0);
     }
     if (cover > 0.0 && laid < 1.0) {
-      vec2 v = p - hub.xy + vec2(1e-7);
+      vec2 v = p - centre + vec2(1e-7);
       float r = length(v);
       vec2 n = v / max(r, 1e-5);
       float mv = dot(moved, n);
-      float turn = atan(v.y, v.x) / TAU;
-      c += cover * turnedLight(q0, T, vec2(n.y, -n.x), r, turn, sqrt(near2 + mv * mv), fract(turn + 1.0)) * smoothstep(0.0, 0.004, r);
+      float round_ = atan(v.y, v.x) / TAU;
+      c += cover * turnedLight(q0, T, vec2(n.y, -n.x), r, round_, sqrt(near2 + mv * mv), fract(round_ + 1.0)) * smoothstep(0.0, 0.004, r);
     }
     if (laid > 0.0) {
       vec2 t = normalize(stroke.xy + vec2(1e-6));
@@ -2310,8 +2319,10 @@ function transform(grid: Float64Array, w: number, h: number) {
 interface GrainSetting {
   /** Half extents of the plate. */
   half: [number, number];
-  /** The turned disc: centre and radius. All turning on this plate is about this point. */
+  /** The turned disc: centre and radius. The cutter faces the plate from here. */
   hub: [number, number, number];
+  /** Centre of the arcs in the letters: the same place, or further off when the disc stands in line with them. */
+  turn: [number, number];
   /** Direction of the straight brushing, radians. */
   grain: number;
   /** Distance to the letters: x, y of the lower left corner, width, height in plate units. */
@@ -2348,10 +2359,11 @@ function ways(said: string, font: string, tall: boolean): TextBlock[] {
 
 interface Ink { x: number; y: number; w: number; h: number }
 /** What the letters really cover, which is not what the font reserves for them. */
-function inkOf(b: TextBlock, font: string): Ink | null {
+function inkOf(b: TextBlock, font: string, line = -1): Ink | null {
   const ctx = measurer(font, b.size);
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   for (const g of b.glyphs) {
+    if (line >= 0 && g.line !== line) continue;
     const m = ctx.measureText(g.ch);
     if (m.actualBoundingBoxRight + m.actualBoundingBoxLeft <= 0) continue;
     x0 = Math.min(x0, g.x - m.actualBoundingBoxLeft); x1 = Math.max(x1, g.x + m.actualBoundingBoxRight);
@@ -2386,8 +2398,35 @@ function grainSetting(said: string, font: string, half: [number, number], disc: 
       if (!best || size > best.size * 1.02) best = { size, block, ink, below, k: lo, dist: need(lo) };
     }
   }
+  /* Several lines: the disc is one more letter, as tall as they are, at the end of the line that has room for it. */
+  const rim = 0.15 * least;
+  let row: { block: TextBlock; ink: Ink; k: number; x: number; y: number; r: number } | null = null;
+  for (const block of ways(said, font, b > a)) {
+    const ink = inkOf(block, font);
+    if (!ink || block.lines.length < 2) continue;
+    block.lines.forEach((_, i) => {
+      const l = inkOf(block, font, i);
+      if (!l) return;
+      const wide = Math.max(ink.w, l.x - ink.x + l.w + l.h * 1.16);
+      const k = Math.min((2 * a - rim * 2) / wide, (2 * b - rim * 2) / ink.h), last = i === block.lines.length - 1;
+      if (row && k * (last ? 1.08 : 1) <= row.k) return;
+      // Room to spare goes between the word and the disc, which stays in line with the margin.
+      const spare = Math.min((2 * a - rim * 2) / k - wide, l.h * 0.9) + wide;
+      row = { block, ink, k, x: spare - l.h / 2, y: l.y - ink.y + l.h / 2, r: l.h / 2 };
+    });
+  }
+  const line = row as { block: TextBlock; ink: Ink; k: number; x: number; y: number; r: number } | null;
+  if (line && (!best || line.k > best.k * 0.92)) {
+    const { k, ink } = line, w = ink.w * k, h = ink.h * k;
+    const wide = Math.max(w, (line.x + line.r) * k), left = -wide / 2, top = h / 2;
+    return {
+      half, hub: [left + line.x * k, top - line.y * k, line.r * k], turn: [left + w + h * 0.9, 0], grain: 0,
+      ...grainPlate(line.block, ink, font, k, left, top), count: line.block.glyphs.length,
+    };
+  }
+
   const below = best ? best.below : b > a;
-  if (!best) return { half, hub: [0, 0, R], grain: below ? Math.PI / 2 : 0, field: [9, 9, 1, 1], data: new Float32Array(4).fill(1), cols: 2, rows: 2, count: 0 };
+  if (!best) return { half, hub: [0, 0, R], turn: [0, 0], grain: below ? Math.PI / 2 : 0, field: [9, 9, 1, 1], data: new Float32Array(4).fill(1), cols: 2, rows: 2, count: 0 };
 
   const { block, ink, k } = best;
   const w = ink.w * k, h = ink.h * k;
@@ -2402,6 +2441,11 @@ function grainSetting(said: string, font: string, half: [number, number], disc: 
   const top = below ? b - lead : h / 2;
   const hub: [number, number, number] = below ? [0, top - h - dist, R] : [left + w + dist, 0, R];
 
+  return { half, hub, turn: [hub[0], hub[1]], grain: below ? Math.PI / 2 : 0, ...grainPlate(block, ink, font, k, left, top), count: block.glyphs.length };
+}
+
+/** The distance to the letters, for a block whose ink starts at left, top. */
+function grainPlate(block: TextBlock, ink: Ink, font: string, k: number, left: number, top: number): Pick<GrainSetting, 'field' | 'data' | 'cols' | 'rows'> {
   const px = Math.min(1400 / ink.w, 860 / ink.h);     // pixels per unit of the measured block
   const cols = Math.ceil(ink.w * px) + PAD * 2, rows = Math.ceil(ink.h * px) + PAD * 2;
   const c = document.createElement('canvas');
@@ -2425,10 +2469,7 @@ function grainSetting(said: string, font: string, half: [number, number], disc: 
     }
   }
   for (let i = 0; i < data.length; i++) data[i] *= unit;
-  return {
-    half, hub, grain: below ? Math.PI / 2 : 0, data, cols, rows, count: block.glyphs.length,
-    field: [left - PAD * unit, top - h - PAD * unit, cols * unit, rows * unit],
-  };
+  return { data, cols, rows, field: [left - PAD * unit, top - ink.h * k - PAD * unit, cols * unit, rows * unit] };
 }
 
 /* =========================================================================== pieces/grain/hand */
@@ -2626,7 +2667,7 @@ const params = {
 };
 
 function score(): Score {
-  const wide = 1.72, cutIn = 2.06, flip = 3.42, hold = 5.95;
+  const wide = 1.62, cutIn = 1.76, flip = 3.12, hold = 5.65;
   const touch = hold + 0.42, off = hold + 1.36, end = hold + 1.85;
   return {
     tracks: {
@@ -2648,8 +2689,9 @@ function score(): Score {
       reach: { label: '主燈距離', count: 1, keys: [
         { t: 0, v: 1.45, e: 'linear' }, { t: 1.02, v: 1.4, e: curves.swing }, { t: wide, v: 0.04, e: 'linear' }, { t: cutIn, v: 0, e: [0.4, 0, 0.6, 1] },
         { t: cutIn + 0.16, v: -0.2, e: [0.56, 0, 0.3, 1] }, { t: cutIn + 0.62, v: 2.24, e: curves.swing }, { t: cutIn + 1.0, v: 2, e: 'linear' },
-        { t: flip, v: 1.94, e: curves.swing }, { t: flip + 0.5, v: 1.9, e: curves.swing }, { t: flip + 0.9, v: 1.96, e: 'linear' }, { t: hold, v: 2.06, e: 'linear' }, { t: end, v: 1.45 },
+        { t: flip, v: 1.94, e: curves.swing }, { t: flip + 0.5, v: 2, e: curves.swing }, { t: flip + 0.9, v: 2.08, e: 'linear' }, { t: hold, v: 2.17, e: 'linear' }, { t: end, v: 1.45 },
       ] },
+      bar: { label: '燈管掃過', count: 1, keys: [{ t: 1.16, v: -1.3, e: [0.3, 0.1, 0.62, 0.86] }, { t: cutIn + 0.3, v: 1.15 }] },
       cutter: { label: '銑刀', count: 1, keys: [
         { t: hold - 0.02, v: -1, e: [0.2, 0.6, 0.3, 1] }, { t: touch - 0.08, v: 0, e: 'hold' }, { t: touch, v: 0, e: [0.42, 0.06, 0.72, 0.8] }, { t: off, v: 1 },
       ] },
@@ -2836,8 +2878,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const X = [Math.cos(axis), Math.sin(axis)];
       const size = o.box;
       // A long box: broadside when it lights the letters, end on when it lights the plate around them.
-      const facing = clamp(reach / 1.5);
-      const halfLamp = [mix(2, 0.6, facing) * size, mix(2, 1.32 + 0.6 * Math.cos(axis - home) ** 2, facing) * size];
+      const facing = clamp((reach - 0.24) / 1.12);
+      const halfLamp = [mix(10, 0.6, facing) * size, mix(10, 1.6 + 0.32 * Math.cos(axis - home) ** 2, facing) * size];
 
       /* cutter */
       const v = at(s, 'cutter', t), ahead = at(s, 'cutter', Math.min(t + open / 2, cap));
@@ -2869,13 +2911,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       metal.use({
         eye: cam.eye, eyeB: then.eye, axes: cam.axes, axesB: then.axes, lens,
         focus: [cam.dist, 0.016 * zoom * zoom, (2 * lens[0] * cam.dist) / W, o.exposure],
-        plate: set.half, thick: 0.045, hub: set.hub, dir: [Math.cos(set.grain), Math.sin(set.grain)],
+        plate: set.half, thick: 0.045, hub: set.hub, turn: set.turn, dir: [Math.cos(set.grain), Math.sin(set.grain)],
         letters: letters!, field: set.field, scratches: scratches!,
         cut: [0.46 * o.depth, o.scale, rest, 0.02],
         wave: [wave, o.seed * 1.7, o.seed * 2.9 + 1, o.seed * 4.1 + 2],
         lamp: [mirror[0] + L[0], mirror[1] + L[1], halfLamp[0], halfLamp[1]],
         lampB: [X[0], X[1], Math.abs(V[0] * X[0] + V[1] * X[1]) * 0.3, Math.abs(V[1] * X[0] - V[0] * X[1]) * 0.3],
         strip: [mirror[0] - 1.6, mirror[1] - 2.6, 2.2, 1.1], power: [9.6 * mix(0.18, 1, facing * facing), 0.07, 0.003, 1 - facing], high: HIGH,
+        bar: [mirror[0] + at(s, 'bar', t) * set.half[0], mirror[1], 0.42 * set.half[0]],
         metal: linear(o.metal).slice(0, 3), base: linear(o.ground).slice(0, 3), tint: linear(o.tool).slice(0, 3), solid: rgba(o.ground)[3] < 0.5 ? 0 : 1,
         tool, pass: [leaving && v > 0 ? turned + 1e-3 : 0, R0, o.feed, away], body,
         strokes: laid ?? scratches!, brushed: brushing ? 1 : 0,

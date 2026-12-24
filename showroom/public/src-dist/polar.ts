@@ -28,7 +28,7 @@
  * · 一到三個短的粗體字最有份量；換行會疊成幾排，每排撐到一樣寬，整個詞都留在兩張濾片重疊的地方。
  * · 明暗都是算出來的：光穿過每一張片，偏振方向怎麼變、剩下多少，一層一層往上乘。字片差半個波長，剛好把方向轉 90°。
  * · 退場那張第三片是真的現象：在全黑的兩片中間再塞一片，反而有光。
- * · 相位差調到 0.25 時，字不管怎麼轉都一樣灰，只有背景會變。
+ * · 相位差調到 0.25 時，字不管怎麼轉都一樣亮，只有背景會變；EITHER WAY 用的是 0.3。
  * · 循環時，推進來的那張就是下一輪轉動的那張，接點看不出來。
  *
  * 選項
@@ -37,12 +37,12 @@
  *                '900 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'
  *   tape         '#f0240a'             顏色                      膠帶顏色：貼在會動的那張濾片邊上
  *   lamp         '#ffffff'             顏色                      燈箱顏色
- *   size         1                     0.6–1.5                   濾片大小：小：整個圓都在畫面裡；大：黑到滿版
- *   apart        0.32                  0–0.8 半徑                兩張錯開：0 = 完全疊合，變黑的是一整個圓
+ *   size         1                     0.6–1.7                   濾片大小：小：整個圓都在畫面裡；大：黑到滿版
+ *   apart        0.24                  0–0.8 半徑                兩張錯開：0 = 完全疊合，變黑的是一整個圓
  *   cross        90                    60–90 °                   交叉角度：最後停在幾度；90 全黑，少幾度就開始漏光
  *   waves        0.5                   0.15–0.85 波長            字片相位差：0.5 時字最亮；0.25 時字怎麼轉都是灰的
  *   weight       0.5                   0–1                       轉動慣性：輕：停得快；重：衝過頭，也滑得遠
- *   thick        0.5                   0–1                       片厚：切邊的寬度，和片子之間的影子
+ *   thick        0.7                   0–1                       片厚：切邊的寬度，和片子之間的影子
  *   pane         1                     0–3                       窗戶反光：黑的地方最看得見
  *   exposure     1                     0.4–1.8                   曝光：低：燈箱是灰的，濾片分明；高：白到燒掉
  *   shutter      180                   0–360 °                   快門角度：拖影的長度，0 = 關閉
@@ -1833,14 +1833,16 @@ precision highp sampler2D;
 in vec2 uv;
 out vec4 o;
 uniform vec2 halfs;
-uniform float px, zoom, radius, thick, expose_, midZ, pane, half_;
+uniform float px, zoom, radius, thick, curl, expose_, midZ, pane, half_;
 uniform vec3 eye;            // where the lens stands over the table; z is one over its height
 uniform vec4 low, mid_, top_;   // a sheet: centre, and how far it moves while the shutter is open
 uniform vec4 lowT, midT, topT;  // its turn, where its tape sits, the angle the tape sweeps, how long the tape is
+uniform vec4 lowD, midD, topD;  // cosine and sine of its turn, and the direction in which it curls up
 uniform mat4 lowM, midM, topM, letterM;
 uniform sampler2D field;
 uniform vec4 box;
 uniform vec4 pin;            // home of the lower sheet, and the cosine and sine of its turn
+uniform float third;          // above 0.5 while the third sheet is anywhere near
 uniform float hasWord, bright; // bright: above 1 while the word is lighter than what surrounds it
 uniform vec3 lamp, tape;
 ${glslKit}
@@ -1853,7 +1855,7 @@ float glass(vec2 p, vec2 n) {
   vec2 q = p * 1.6 - eye.xy * 0.6 + n;
   q = mat2(0.946, -0.325, 0.325, 0.946) * (q - vec2(1.30, 2.05));
   q.x += q.y * 0.10;
-  float s = 0.075;
+  float s = 0.032;
   vec2 a = abs(q) - vec2(0.78, 1.36);
   float open = (1.0 - smoothstep(-s, s, a.x)) * (1.0 - smoothstep(-s, s, a.y));
   float bars = smoothstep(-0.02, 0.016 + s, min(abs(q.x), abs(abs(q.y) - 0.46)));
@@ -1861,24 +1863,48 @@ float glass(vec2 p, vec2 n) {
 }
 
 /* Slope of the sheet: a slow buckle that belongs to it and turns with it. */
-vec2 buckle(vec2 d, float turn, float seed) {
-  float c = cos(turn), s = sin(turn);
+vec2 buckle(vec2 d, vec2 turn, float seed) {
+  float c = turn.x, s = turn.y;
   vec2 q = vec2(c * d.x + s * d.y, c * d.y - s * d.x);
-  vec2 n = vec2(cos(q.x * 2.3 + seed + q.y * 1.1), cos(q.y * 2.9 + seed * 1.7 - q.x * 0.8)) * 0.16
-         + vec2(cos(q.x * 5.1 - q.y * 3.0 + seed * 2.3), cos(q.y * 4.7 + q.x * 2.2 + seed)) * 0.03;
-  n += q * 0.12;
+  vec2 n = vec2(cos(q.x * 2.3 + seed + q.y * 1.1), cos(q.y * 2.9 + seed * 1.7 - q.x * 0.8)) * 0.17;
+  // It lies a little higher on one side, so the window wanders over it as it turns.
+  n += q * 0.12 + vec2(0.30, 0.16);
   return vec2(c * n.x - s * n.y, c * n.y + s * n.x);
 }
 
+/* One side of the sheet has curled up from the table. */
+float raised(vec2 n, vec2 high) {
+  float k = max(0.5 + 0.5 * dot(n, high), 0.0);
+  return curl * k * k * k;
+}
+
 /* How much of the window a sheet takes away from the table under it. */
-float shade(vec2 p, vec4 at, float z) {
-  vec2 d = p + WINDOW * z * 0.95 - at.xy;
+float shade(vec2 p, vec4 at, vec2 high, float z) {
+  vec2 d = p - at.xy;
+  z += raised(d / max(length(d), 1e-4), high);
+  d += WINDOW * z * 0.95;
   float r = length(d);
   float w = z * 0.8 + px + abs(dot(at.zw, d / max(r, 1e-4)));
   return 1.0 - (1.0 - half_) * smoothstep(0.5, -0.5, (r - radius) / w);
 }
 
-void sheet(inout vec4 S, inout vec3 C, vec2 g, vec4 at, vec4 turn, mat4 M, float z, float seed) {
+/* Width of the cut edge as the lens sees it: wider where it looks at the wall, and where the sheet stands up. */
+float wall(vec2 n, vec2 p, vec2 high) {
+  return thick * (0.62 + 2.4 * max(0.0, dot(n, (eye.xy - p) * eye.z))) + 0.06 * raised(n, high);
+}
+
+/* What lies under the cut edge is seen through a prism: pushed outwards, most of all right at the rim. */
+vec2 bent(vec2 g, vec4 at, vec2 high, float z) {
+  vec2 p = lift(g, z), d = p - at.xy;
+  float r = length(d), sd = r - radius;
+  vec2 n = d / max(r, 1e-4);
+  float b = wall(n, p, high) * 1.5, k = sd < 0.0 ? max(1.0 + sd / b, 0.0) : 0.0;
+  // On its way the edge is smeared, and so is what it bends.
+  float slow = 1.0 - smoothstep(0.3, 1.0, length(at.zw) / b);
+  return g + n * 1.5 * b * k * k * slow;
+}
+
+void sheet(inout vec4 S, inout vec3 C, vec2 g, vec4 at, vec4 turn, vec4 dir, mat4 M, float z, float seed) {
   vec2 p = lift(g, z);
   vec2 d = p - at.xy;
   float r = length(d);
@@ -1888,20 +1914,23 @@ void sheet(inout vec4 S, inout vec3 C, vec2 g, vec4 at, vec4 turn, mat4 M, float
   if (sd > w + 0.05) return;
   // Exposure comes after coverage and would eat into every edge; a still edge gives way in advance.
   float keen = mix(0.5, 1.0, clamp(run / (px * 4.0), 0.0, 1.0));
-  float cov = pow(clamp(0.5 - sd / w, 0.0, 1.0), keen);
+  float cov = pow(clamp(0.5 - sd / w, 0.0, 1.0), keen), facing = dot(n, WINDOW);
   /* the cut edge: a narrow slope that throws the light sideways, wider where the lens sees its wall */
-  float b = thick * (0.45 + 1.6 * max(0.0, dot(n, (eye.xy - p) * eye.z)));
-  float in1 = pow(clamp(0.5 - (sd + b * 0.38) / w, 0.0, 1.0), keen), in2 = clamp(0.5 - (sd + b) / w, 0.0, 1.0);
-  float rim = cov - in1, lip = in1 - in2;
-  vec4 T = M * S;
+  float b = wall(n, p, dir.zw);
+  vec3 cut = clamp(0.5 - (sd + b * vec3(0.24, 0.56, 1.0)) / w, 0.0, 1.0);
+  float in1 = pow(cut.x, keen), rim = cov - in1, lip = in1 - cut.y, foot = cut.y - cut.z;
   C *= mix(1.0, half_, cov);
-  S = mix(S, T, cov);
-  float facing = dot(n, WINDOW);
-  S *= 1.0 - 0.70 * rim - 0.12 * lip;
-  S.x += 0.012 * rim + lip * (0.05 + 0.40 * pane * pow(max(facing, 0.0), 6.0));
+  S = mix(S, M * S, cov);
+  /* dark where the wall turns the light back inside, bright where it lets it out, dark again at the foot of the cut */
+  float out_ = max(facing, 0.0);
+  S *= 1.0 - 0.80 * rim - 0.42 * foot;
+  S.x += 0.010 * rim + lip * (0.16 + 0.10 * facing + 0.34 * pane * out_ * out_ * out_ * out_);
+  /* drawn film: faint lanes along the way it was stretched, a little denser here and there */
+  float across_ = dir.y * d.x - dir.x * d.y, along_ = dot(dir.xy, d);
+  S *= 1.0 + cut.z * 0.017 * sin(across_ * 13.0 + along_ * 0.9 + seed * 3.0);
   // The buckle moves the window by less than half a unit: far from it there is nothing to work out.
   vec2 far = abs(p * 1.6 - eye.xy * 0.6 - vec2(1.30, 2.05));
-  float win = far.x < 1.95 && far.y < 2.35 ? glass(p, buckle(d, turn.x, seed)) : 0.0;
+  float win = far.x < 1.95 && far.y < 2.10 ? glass(p, buckle(d, dir.xy, seed)) : 0.0;
   S.x += cov * 0.045 * pane * (0.30 * win + 0.002);
   /* the tape along the rim */
   if (sd < -0.052 - w) return;
@@ -1912,6 +1941,7 @@ void sheet(inout vec4 S, inout vec3 C, vec2 g, vec4 at, vec4 turn, mat4 M, float
   float wide = 0.052, past = 0.012;
   float across = clamp(0.5 - (sd - past) / w, 0.0, 1.0) - clamp(0.5 - (sd + wide) / w, 0.0, 1.0);
   float t = along * across;
+  if (t <= 0.0) return;
   /* folded over the rim: it rounds off outside, shows its thickness inside, and it is glossy */
   float fold = smoothstep(past - 0.016, past, sd), step_ = smoothstep(px * 2.5, 0.0, sd + wide);
   float sheen = 0.95 + 0.10 * facing + 0.08 * smoothstep(0.05, 0.6, S.x) - 0.30 * fold - 0.30 * step_;
@@ -1937,7 +1967,7 @@ void letters(inout vec4 S, vec2 g, float z) {
   if (sd > w + 0.02) return;
   float cov = pow(clamp(0.5 - sd / w, 0.0, 1.0), bright);
   S = mix(S, letterM * S, cov);
-  float b = max(thick * 0.26, px * 1.2);
+  float b = max(thick * 0.2, px * 1.2);
   float rim = cov - pow(clamp(0.5 - (sd + b) / w, 0.0, 1.0), bright);
   if (rim > 0.0) {
     float e = 0.004;
@@ -1950,16 +1980,18 @@ void letters(inout vec4 S, vec2 g, float z) {
 
 void main() {
   vec2 g = (uv * 2.0 - 1.0) * halfs * zoom;
+  vec2 g3 = g, g2 = bent(g3, top_, topD.zw, thick * 4.0), g1 = third > 0.5 ? bent(g2, mid_, midD.zw, midZ) : g2;
+  g = g1;
   /* opal glass, lit from below, and a little daylight from the window */
   float fall = dot(g, g) / dot(halfs, halfs);
-  float table = 0.84 - 0.10 * fall + 0.012 * sin(g.x * 1.3 + 0.7) * sin(g.y * 1.1);
-  float day = shade(g, low, thick * 0.6) * shade(g, mid_, midZ * 0.85) * shade(g, top_, thick * 3.4);
-  vec4 S = vec4(table + 0.26 * day * (1.0 + 0.12 * dot(g, WINDOW)), 0.0, 0.0, 0.0);
+  float table = 0.64 - 0.10 * fall;
+  float day = shade(g, low, lowD.zw, thick * 0.6) * (third > 0.5 ? shade(g, mid_, midD.zw, midZ * 0.85) : 1.0) * shade(g, top_, topD.zw, thick * 3.4);
+  vec4 S = vec4(table + 0.46 * day * (1.0 + 0.12 * dot(g, WINDOW)), 0.0, 0.0, 0.0);
   vec3 C = vec3(0.0);
-  sheet(S, C, g, low, lowT, lowM, thick, 0.4);
+  sheet(S, C, g, low, lowT, lowD, lowM, thick, 0.4);
   if (hasWord > 0.5) letters(S, g, thick * 1.5);
-  sheet(S, C, g, mid_, midT, midM, midZ, 2.1);
-  sheet(S, C, g, top_, topT, topM, thick * 4.0, 2.1);
+  if (third > 0.5) sheet(S, C, g2, mid_, midT, midD, midM, midZ, 2.1);
+  sheet(S, C, g3, top_, topT, topD, topM, thick * 4.0, 2.1);
   vec3 x = (S.x + 0.0005) * lamp * expose_ + C;
   o = vec4(toSrgb(1.0 - exp(-x)) + dither(gl_FragCoord.xy), 1.0);
 }`;
@@ -2025,6 +2057,15 @@ function transform(grid: Float64Array, w: number, h: number) {
   for (let y = 0; y < h; y++) pass(y * w, 1, w);
 }
 
+/* =================================================================================== core/rand */
+
+const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+const mix = (a: number, b: number, p: number) => a + (b - a) * p;
+const smooth = (a: number, b: number, x: number) => {
+  const p = clamp((x - a) / (b - a));
+  return p * p * (3 - 2 * p);
+};
+
 /* =========================================================================== pieces/polar/word */
 
 /** Two equal sheets lying on each other. Lengths are in half short sides of the stage, y up. */
@@ -2040,7 +2081,9 @@ function polarPlan(width: number, height: number, size: number, apart: number): 
   const short = Math.min(width, height) / 2;
   const half = [width / 2 / short, height / 2 / short] as const;
   const long = Math.min(2.6, Math.max(...half));
-  const radius = size * (0.9 + 0.38 * long);
+  // On a stage that is nearly square both discs lie in it whole, with a margin; on a long one they run off it.
+  const whole = Math.min((long - 0.1) / (1 + 0.478 * apart), 0.905 / (1 + 0.148 * apart));
+  const radius = size * mix(whole, 0.9 + 0.38 * long, smooth(1.16, 1.42, long));
   // Side by side on a wide stage, one above the other on a tall one, never quite level.
   const turn = width >= height ? -0.3 : Math.PI / 2 - 0.3;
   const d = radius * apart * 0.5;
@@ -2100,9 +2143,9 @@ const POLAR_EM = 200;
 /** Set the word as large as the overlap of the sheets allows, whole, rows of equal width where that is sane. */
 function polarWord(said: string, font: string, plan: PolarPlan, pixels: number): PolarWord | null {
   const { radius, home, half } = plan;
-  const edge = 0.09;
+  const edge = 0.06;
   const fits = (x: number, y: number) =>
-    Math.hypot(Math.abs(x) + Math.abs(home[0]), Math.abs(y) + Math.abs(home[1])) < radius - edge && Math.abs(x) < half[0] - edge && Math.abs(y) < half[1] - edge;
+    Math.hypot(Math.abs(x) + Math.abs(home[0]), Math.abs(y) + Math.abs(home[1])) < radius - edge && Math.abs(x) < half[0] - 0.12 && Math.abs(y) < half[1] - 0.12;
   let best: { rows: PolarRow[]; scale: number[]; y: number[]; w: number; h: number; k: number } | null = null;
   let most = 0;
   const whole = !/[\s]/.test(said.trim()) && !graphemes(said).some(isCjk);
@@ -2159,14 +2202,6 @@ function polarWord(said: string, font: string, plan: PolarPlan, pixels: number):
   for (let i = 0; i < field.length; i++) field[i] *= unit;
   return { field, width, height, box: [0, 0, (width / 2) * unit, (height / 2) * unit], letters };
 }
-
-/* =================================================================================== core/rand */
-
-const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
-const smooth = (a: number, b: number, x: number) => {
-  const p = clamp((x - a) / (b - a));
-  return p * p * (3 - 2 * p);
-};
 
 /* ==================================================================================== core/sim */
 
@@ -2399,18 +2434,18 @@ const params = {
   font: font('900 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'),
   tape: color('#f0240a', '膠帶顏色', { hint: '貼在會動的那張濾片邊上' }),
   lamp: color('#ffffff', '燈箱顏色'),
-  size: num(1, '濾片大小', { min: 0.6, max: 1.5, step: 0.01, hint: '小：整個圓都在畫面裡；大：黑到滿版' }),
-  apart: num(0.32, '兩張錯開', { min: 0, max: 0.8, step: 0.01, unit: '半徑', hint: '0 = 完全疊合，變黑的是一整個圓' }),
+  size: num(1, '濾片大小', { min: 0.6, max: 1.7, step: 0.01, hint: '小：整個圓都在畫面裡；大：黑到滿版' }),
+  apart: num(0.24, '兩張錯開', { min: 0, max: 0.8, step: 0.01, unit: '半徑', hint: '0 = 完全疊合，變黑的是一整個圓' }),
   cross: num(90, '交叉角度', { min: 60, max: 90, step: 1, unit: '°', hint: '最後停在幾度；90 全黑，少幾度就開始漏光' }),
   waves: num(0.5, '字片相位差', { min: 0.15, max: 0.85, step: 0.01, unit: '波長', hint: '0.5 時字最亮；0.25 時字怎麼轉都是灰的' }),
   weight: num(0.5, '轉動慣性', { min: 0, max: 1, hint: '輕：停得快；重：衝過頭，也滑得遠' }),
-  thick: num(0.5, '片厚', { min: 0, max: 1, hint: '切邊的寬度，和片子之間的影子' }),
+  thick: num(0.7, '片厚', { min: 0, max: 1, hint: '切邊的寬度，和片子之間的影子' }),
   pane: num(1, '窗戶反光', { min: 0, max: 3, step: 0.05, hint: '黑的地方最看得見' }),
   exposure: num(1, '曝光', { min: 0.4, max: 1.8, step: 0.05, hint: '低：燈箱是灰的，濾片分明；高：白到燒掉' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '拖影的長度，0 = 關閉' }),
 };
 
-const POLAR_START = 45; // halfway: background and word let the same half through, so there is no word
+const POLAR_START = 11; // the word turns the light away from the upper sheet and is dark, the rest passes
 
 function score(o: Values<typeof params>): Score {
   const w = o.weight;
@@ -2424,12 +2459,14 @@ function score(o: Values<typeof params>): Score {
   return {
     tracks: {
       turn: { label: '上片角度', unit: '°', count: 1, keys: [
-        { t: 0, v: POLAR_START, e: [0.35, 0, 0.3, 1] }, { t: wound, v: 9, e: 'linear' }, { t: go, v: 7.5, e: [0.55, 0, 0.35, 0.95] },
-        { t: black, v: o.cross + past, e: [0.4, 0, 0.4, 1] }, { t: back, v: o.cross - past * 0.3, e: [0.4, 0, 0.4, 1] }, { t: rest, v: o.cross },
+        { t: 0, v: POLAR_START, e: [0.3, 0, 0.5, 1] }, { t: 0.46, v: 37, e: [0.45, 0, 0.3, 1] }, { t: wound, v: 4, e: 'linear' }, { t: go, v: 2.5, e: [0.55, 0, 0.35, 0.95] },
+        { t: black, v: o.cross + past, e: [0.4, 0, 0.4, 1] }, { t: back, v: o.cross - past * 0.3, e: [0.4, 0, 0.4, 1] }, { t: rest, v: o.cross, e: [0.5, 0, 0.5, 1] },
+        // It lies loose: it gives a few degrees, and black with it, and is brought back.
+        { t: rest + 0.95, v: o.cross - 3.4, e: [0.5, 0, 0.35, 1] }, { t: rest + 1.75, v: o.cross + 0.6, e: curves.settle }, { t: hold, v: o.cross },
       ] },
       enter: { label: '第三片推入', count: 1, keys: [{ t: slide, v: 0, e: [0.16, 0.62, 0.28, 1] }, { t: lie, v: 1 }] },
-      spin: { label: '第三片轉動', unit: '°', count: 1, keys: [{ t: slide, v: -12, e: [0.2, 0.6, 0.3, 1] }, { t: lie, v: 0 }] },
-      leave: { label: '上片抽走', count: 1, keys: [{ t: pull, v: 0, e: [0.6, 0, 0.75, 0.6] }, { t: gone, v: 1 }] },
+      spin: { label: '第三片轉動', unit: '°', count: 1, keys: [{ t: slide, v: 6, e: [0.2, 0.6, 0.3, 1] }, { t: lie, v: 24, e: curves.swing }, { t: end - 0.02, v: 0 }] },
+      leave: { label: '上片抽走', count: 1, keys: [{ t: back, v: 0, e: curves.swing }, { t: hold, v: -0.012, e: curves.swing }, { t: pull, v: -0.018, e: [0.6, 0, 0.75, 0.6] }, { t: gone, v: 1 }] },
       iris: { label: '光圈', count: 1, keys: [
         { t: go + 0.16, v: 0, e: [0.4, 0, 0.3, 1] }, { t: black + 0.16, v: 1.3, e: curves.swing }, { t: rest + 0.5, v: 1, e: 'linear' }, { t: pull + 0.2, v: 1, e: curves.swing }, { t: end, v: 0 },
       ] },
@@ -2559,16 +2596,17 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const zoom = at(s, 'camera', t);
       const spot = (i: number) => [now[i].x, now[i].y, sweep[i][0], sweep[i][1]];
       const tape = (i: number) => [now[i].a, now[i].a + tapeAt, sweep[i][2], i ? POLAR_TAPE : -9];
-      const red = linear(o.tape), thick = 0.004 + 0.03 * o.thick;
+      const dir = (i: number) => [Math.cos(now[i].a), Math.sin(now[i].a), Math.cos(now[i].a - 0.75), Math.sin(now[i].a - 0.75)];
+      const red = linear(o.tape), thick = 0.004 + 0.03 * o.thick, curl = 0.05 + 0.18 * o.thick;
       g.blend('off');
       g.begin(null, null);
       light.use({
         halfs: plan.half, px: (2 * zoom) / Math.min(g.canvas.width, g.canvas.height), zoom, radius: plan.radius,
         // With nothing on top of it any more, the third sheet lies where the upper one lay.
-        thick, midZ: thick * (2.3 + 1.7 * clamp(at(s, 'leave', t) * 1.6)), expose_: 2.6 * o.exposure * (1 + 0.72 * iris), pane: o.pane, half_: POLAR_HALF, eye,
-        low: spot(0), mid_: spot(2), top_: spot(1), lowT: tape(0), midT: tape(2), topT: tape(1),
+        thick, curl, midZ: thick * (2.3 + 1.7 * clamp(at(s, 'leave', t) * 1.6)), expose_: 2.45 * o.exposure * (1 + 0.7 * iris), pane: o.pane, half_: POLAR_HALF, eye,
+        low: spot(0), mid_: spot(2), top_: spot(1), lowD: dir(0), midD: dir(2), topD: dir(1), lowT: tape(0), midT: tape(2), topT: tape(1),
         lowM: mats[0], midM: mats[2], topM: mats[1], letterM: mats[3],
-        field: field ?? blank, box, pin: [plan.home[0], plan.home[1], Math.cos(now[0].a), Math.sin(now[0].a)], hasWord: field ? 1 : 0, bright: 2.2 ** -Math.cos(2 * (now[1].a - now[0].a)),
+        field: field ?? blank, box, pin: [plan.home[0], plan.home[1], Math.cos(now[0].a), Math.sin(now[0].a)], hasWord: field ? 1 : 0, third: at(s, 'enter', t + open) > 0 ? 1 : 0, bright: 2.2 ** -Math.cos(2 * (now[1].a - now[0].a)),
         lamp: linear(o.lamp).slice(0, 3), tape: red.slice(0, 3).map((v) => -Math.log(1 - Math.min(0.985, v))),
       });
       g.draw();
@@ -2582,7 +2620,7 @@ const polar = define({
   params,
   score,
   mount,
-  poster: 0.72,
+  poster: 0.54,
   ratio: 0.625,
   interactive: 'press',
   touch: 'pan-y',

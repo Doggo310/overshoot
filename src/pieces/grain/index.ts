@@ -29,7 +29,7 @@ const params = {
 };
 
 function score(): Score {
-  const wide = 1.72, cutIn = 2.06, flip = 3.42, hold = 5.95;
+  const wide = 1.62, cutIn = 1.76, flip = 3.12, hold = 5.65;
   const touch = hold + 0.42, off = hold + 1.36, end = hold + 1.85;
   return {
     tracks: {
@@ -51,8 +51,9 @@ function score(): Score {
       reach: { label: '主燈距離', count: 1, keys: [
         { t: 0, v: 1.45, e: 'linear' }, { t: 1.02, v: 1.4, e: curves.swing }, { t: wide, v: 0.04, e: 'linear' }, { t: cutIn, v: 0, e: [0.4, 0, 0.6, 1] },
         { t: cutIn + 0.16, v: -0.2, e: [0.56, 0, 0.3, 1] }, { t: cutIn + 0.62, v: 2.24, e: curves.swing }, { t: cutIn + 1.0, v: 2, e: 'linear' },
-        { t: flip, v: 1.94, e: curves.swing }, { t: flip + 0.5, v: 1.9, e: curves.swing }, { t: flip + 0.9, v: 1.96, e: 'linear' }, { t: hold, v: 2.06, e: 'linear' }, { t: end, v: 1.45 },
+        { t: flip, v: 1.94, e: curves.swing }, { t: flip + 0.5, v: 2, e: curves.swing }, { t: flip + 0.9, v: 2.08, e: 'linear' }, { t: hold, v: 2.17, e: 'linear' }, { t: end, v: 1.45 },
       ] },
+      bar: { label: '燈管掃過', count: 1, keys: [{ t: 1.16, v: -1.3, e: [0.3, 0.1, 0.62, 0.86] }, { t: cutIn + 0.3, v: 1.15 }] },
       cutter: { label: '銑刀', count: 1, keys: [
         { t: hold - 0.02, v: -1, e: [0.2, 0.6, 0.3, 1] }, { t: touch - 0.08, v: 0, e: 'hold' }, { t: touch, v: 0, e: [0.42, 0.06, 0.72, 0.8] }, { t: off, v: 1 },
       ] },
@@ -239,8 +240,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const X = [Math.cos(axis), Math.sin(axis)];
       const size = o.box;
       // A long box: broadside when it lights the letters, end on when it lights the plate around them.
-      const facing = clamp(reach / 1.5);
-      const halfLamp = [mix(2, 0.6, facing) * size, mix(2, 1.32 + 0.6 * Math.cos(axis - home) ** 2, facing) * size];
+      const facing = clamp((reach - 0.24) / 1.12);
+      const halfLamp = [mix(10, 0.6, facing) * size, mix(10, 1.6 + 0.32 * Math.cos(axis - home) ** 2, facing) * size];
 
       /* cutter */
       const v = at(s, 'cutter', t), ahead = at(s, 'cutter', Math.min(t + open / 2, cap));
@@ -272,13 +273,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       metal.use({
         eye: cam.eye, eyeB: then.eye, axes: cam.axes, axesB: then.axes, lens,
         focus: [cam.dist, 0.016 * zoom * zoom, (2 * lens[0] * cam.dist) / W, o.exposure],
-        plate: set.half, thick: 0.045, hub: set.hub, dir: [Math.cos(set.grain), Math.sin(set.grain)],
+        plate: set.half, thick: 0.045, hub: set.hub, turn: set.turn, dir: [Math.cos(set.grain), Math.sin(set.grain)],
         letters: letters!, field: set.field, scratches: scratches!,
         cut: [0.46 * o.depth, o.scale, rest, 0.02],
         wave: [wave, o.seed * 1.7, o.seed * 2.9 + 1, o.seed * 4.1 + 2],
         lamp: [mirror[0] + L[0], mirror[1] + L[1], halfLamp[0], halfLamp[1]],
         lampB: [X[0], X[1], Math.abs(V[0] * X[0] + V[1] * X[1]) * 0.3, Math.abs(V[1] * X[0] - V[0] * X[1]) * 0.3],
         strip: [mirror[0] - 1.6, mirror[1] - 2.6, 2.2, 1.1], power: [9.6 * mix(0.18, 1, facing * facing), 0.07, 0.003, 1 - facing], high: HIGH,
+        bar: [mirror[0] + at(s, 'bar', t) * set.half[0], mirror[1], 0.42 * set.half[0]],
         metal: linear(o.metal).slice(0, 3), base: linear(o.ground).slice(0, 3), tint: linear(o.tool).slice(0, 3), solid: rgba(o.ground)[3] < 0.5 ? 0 : 1,
         tool, pass: [leaving && v > 0 ? turned + 1e-3 : 0, R0, o.feed, away], body,
         strokes: laid ?? scratches!, brushed: brushing ? 1 : 0,

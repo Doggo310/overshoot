@@ -1,6 +1,6 @@
 /**
  * 熾鐵  Temper
- * 鋼字由內燒到近白，一道水線劈過，黑色鐵皮崩落，露出亮鋼。
+ * 整塊鍛鐵只有字是燒紅的；一道水線劈過，黑色鐵皮崩落，露出亮鋼。
  *
  * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案，沒有相依套件。
  *
@@ -22,28 +22,28 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　heat 加熱、jet 水線、front 熱鋒、lamp 主燈、sweep 柔光箱、orbit 鏡頭側移、camera 鏡頭距離、bath 水面起伏
+ * 軌道　heat 加熱、jet 水線、front 熱鋒、lamp 主燈、sweep 柔光箱、orbit 鏡頭側移、camera 鏡頭距離
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
  * · 三到五個粗體大寫字最好：筆畫越厚，中心和邊緣的溫差越明顯。細字燒得均勻，但涼得快。
  * · 溫度是真的在鋼上擴散，顏色照黑體輻射換算；改最高溫度，整段的顏色和周圍受光都會跟著變。
  * · 關閉退場時停在亮鋼。之後用手加熱，燒過的地方會留下草黃到藍的回火色。
- * · 背景是鋼板和水面，不能去背；要換底色請改鐵皮顏色。
+ * · 背景就是同一塊鐵，不能去背；要換底色請改鐵皮顏色。
  *
  * 選項
  *   text         'HOT'                 文字，最多 40 字          文字：可換行；直幅會自動疊成幾行
  *   font         字重與字體名稱                                  字體
  *                '800 "Helvetica Neue", "Arial Black", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'
- *   ground       '#0a0a0a'             顏色                      鐵皮顏色：字與鋼板表面氧化皮的底色
- *   heat         1180                  780–1320 °C               最高溫度：780 暗紅，1000 橙，1200 以上接近白
+ *   ground       '#0a0a0a'             顏色                      鐵皮顏色：整塊鐵表面氧化皮的底色
+ *   heat         1130                  780–1320 °C               最高溫度：780 暗紅，1000 橙，1200 以上接近白
  *   conduct      0.55                  0–1                       導熱：低：熱留在原地；高：很快散到整個字
- *   relief       0.11                  0.02–0.24 em              字的高度
- *   flake        0.11                  0.05–0.4 em               鱗片大小
+ *   relief       0.07                  0.015–0.12 em             字的高度
+ *   forge        0.5                   0–1                       鎚痕：鐵板上每一鎚留下的凹面有多深
+ *   flake        0.075                 0.05–0.4 em               鱗片大小
  *   quench       -97                   -180–180 °                水線方向：水掃過去的方向：-90 由上往下，0 由左往右
  *   temper       0.65                  0–1                       回火色：裸鋼重新受熱時由草黃轉藍的彩度
- *   glow         1                     0–2                       輻射光：熱字照在鋼板上的光
- *   shimmer      0.6                   0–1.5                     熱浪：熱空氣讓後方晃動的程度
- *   light        152                   -180–180 °                主燈方向：貼著鋼板打過來的方向：90 = 上，180 = 左
+ *   glow         1                     0–2                       輻射光：熱字照在周圍鐵皮上的光
+ *   light        152                   -180–180 °                主燈方向：貼著鐵板打過來的方向：90 = 上，180 = 左
  *   shutter      180                   0–360 °                   快門角度：水線和鱗片的動態模糊，0 = 關閉
  *
  * 每件作品都有的選項
@@ -1400,50 +1400,139 @@ float n(vec2 p, float cells) { return n2(p, vec2(cells)); }
 float fbm(vec2 p, float cells) { return n(p, cells) * 0.5 + n(p + 0.37, cells * 2.0) * 0.27 + n(p + 0.71, cells * 4.0) * 0.15 + n(p + 0.13, cells * 8.0) * 0.08; }
 `;
 
-/** The skin of hot-rolled steel: slope (xy), tone (z), how loose the scale sits (w). */
+/** The skin of forged iron, close: slope (xy), tone (z), how loose the scale sits (w). No direction in it: a hammer has none. */
 const temperScaleFrag = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 o;${temperTileKit}
-float grit(vec2 p) { return n(p, 420.0) * 0.6 + n(p + 0.4, 210.0) * 0.4; }
-/* Old scale came off in places and grew back: thin steps with torn edges, drawn out along the rolling direction. */
-float layer(vec2 p) {
-  p += 0.010 * vec2(n(p, 47.0), n(p + 0.5, 47.0)) + 0.004 * vec2(n(p, 160.0), n(p + 0.5, 160.0));
-  float f = n2(p, vec2(9.0, 17.0)) * 0.5 + n2(p + 0.3, vec2(21.0, 39.0)) * 0.3 + n(p + 0.6, 71.0) * 0.2;
-  return smoothstep(0.60, 0.612, f) - 0.8 * smoothstep(0.34, 0.328, f);
-}
+float grit(vec2 p) { return n(p, 420.0) * 0.55 + n(p + 0.4, 190.0) * 0.45; }
 float high(vec2 p) {
-  float pits = smoothstep(0.80, 0.90, n(p, 97.0)) * smoothstep(0.45, 0.60, fbm(p + 0.2, 5.0));
-  float roll = n2(p, vec2(3.0, 90.0)) * 0.10 + n2(p + 0.2, vec2(5.0, 260.0)) * 0.07;
-  return fbm(p, 3.0) * 0.7 + fbm(p + 0.4, 21.0) * 0.07 + grit(p) * 0.055 + layer(p) * 0.030 - pits * 0.05 + roll;
+  // Blisters under the scale, and the pits where a flake was hammered in and fell out again.
+  float pits = smoothstep(0.76, 0.90, n(p, 83.0)) * smoothstep(0.42, 0.60, fbm(p + 0.2, 5.0));
+  float blister = smoothstep(0.70, 0.95, n(p + 0.6, 41.0));
+  return fbm(p + 0.4, 17.0) * 0.16 + grit(p) * 0.060 - pits * 0.075 + blister * 0.05;
 }
 void main() {
   vec2 e = vec2(0.0011, 0.0);
   float c = high(uv);
   vec2 s = vec2(high(uv + e.xy), high(uv + e.yx)) - c;
-  float streak = n2(uv, vec2(2.0, 46.0)) * 0.5 + n2(uv + 0.4, vec2(5.0, 190.0)) * 0.5;
-  float tone = 0.34 * fbm(uv + 0.83, 4.0) + 0.34 * streak + 0.07 * layer(uv) + 0.32 * grit(uv + 0.7);
-  // Scale that has lost its grip: islands with torn edges, each a little different, and a fine crazing.
-  vec2 q = uv + 0.012 * vec2(n(uv, 60.0), n(uv + 0.5, 60.0)) + 0.005 * vec2(n(uv, 190.0), n(uv + 0.5, 190.0));
-  float f1 = fbm(q + 0.19, 12.0), f2 = fbm(q + 0.67, 29.0);
-  float isle = 0.45 * smoothstep(0.50, 0.53, f1) + 0.30 * smoothstep(0.54, 0.57, f2) + 0.18 * smoothstep(0.62, 0.65, f1);
-  float craze = smoothstep(0.030, 0.0, abs(n(q, 37.0) - 0.5)) * 0.10;
-  float loose = clamp(isle + 0.22 * grit(uv) - craze + 0.10 * (fbm(uv, 90.0) - 0.5), 0.0, 1.0);
+  float tone = 0.50 * fbm(uv + 0.83, 7.0) + 0.22 * fbm(uv + 0.31, 40.0) + 0.28 * grit(uv + 0.7);
+  float loose = clamp(0.5 + 1.3 * (fbm(uv + 0.19, 12.0) - 0.5) + 0.5 * (fbm(uv, 60.0) - 0.5), 0.0, 1.0);
   o = vec4(0.5 + s * 3.2, tone, loose);
 }`;
 
-/** Steel under the scale: ground once, etched by the oxide. Slope (xy), tone (z), pits with scale rolled into them (w). */
+/** Steel under the scale, dressed with a stone in one direction: long scratches, each with its own depth. */
 const temperSteelFrag = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 o;${temperTileKit}
 float high(vec2 p) {
-  return n2(p, vec2(9.0, 420.0)) * 0.30 + n2(p + 0.3, vec2(17.0, 260.0)) * 0.20 + n2(p + 0.6, vec2(3.0, 95.0)) * 0.16 + fbm(p, 60.0) * 0.55 + fbm(p + 0.4, 6.0) * 2.4;
+  p.y += 0.006 * n(p, 3.0);
+  float a = n2(p, vec2(2.0, 512.0)), b = n2(p + 0.3, vec2(3.0, 300.0)), c = n2(p + 0.6, vec2(1.0, 170.0)), d = n2(p + 0.8, vec2(4.0, 700.0));
+  return a * 0.40 + b * 0.34 + c * 0.16 + d * 0.30;
 }
 void main() {
-  vec2 e = vec2(0.0011, 0.0);
-  float c = high(uv);
-  vec2 s = vec2(high(uv + e.xy), high(uv + e.yx)) - c;
-  float pit = smoothstep(0.80, 0.90, n(uv, 131.0)) + smoothstep(0.80, 0.90, n(uv + 0.23, 260.0)) * 0.8;
-  o = vec4(0.5 + s * 1.6, 0.5 * n2(uv, vec2(7.0, 300.0)) + 0.5 * fbm(uv, 14.0), clamp(pit, 0.0, 1.0) * smoothstep(0.42, 0.62, fbm(uv + 0.5, 6.0)));
+  float e = 0.00098;
+  float s = high(uv + vec2(0.0, e)) - high(uv);
+  float wide = fbm(uv, 9.0) - 0.5;
+  o = vec4(0.5 + wide * 0.35, 0.5 + s * 1.5, 0.12 * n2(uv + 0.6, vec2(1.0, 170.0)) + 0.30 * n2(uv + 0.3, vec2(3.0, 300.0)) + 0.38 * n2(uv, vec2(2.0, 512.0)) + 0.2 * fbm(uv, 14.0), 1.0);
+}`;
+
+/**
+ * The slab as the hammer left it, once per layout. Height of the letters (x), of the scale (y), tone of each
+ * flake (z), and the dents (w), kept apart from the letters because half floats would turn their slopes into steps.
+ */
+const temperForgeFrag = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D word;
+uniform vec4 box, land;                // left, bottom, 1 / width, 1 / height; land: left, bottom, width, height
+uniform vec4 make;                     // height of the letters, width of their edge, depth of the hammer, seed
+${temperTileKit}
+float free2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + 1.0), f.x), f.y); }
+float freeFbm(vec2 p) { return free2(p) * 0.5 + free2(p * 2.03 + 7.1) * 0.27 + free2(p * 4.1 + 3.7) * 0.15 + free2(p * 8.3 + 1.9) * 0.08; }
+/* Every blow leaves a shallow dish; where two meet there is a ridge. */
+float blows(vec2 p) {
+  vec2 c = floor(p); float sum = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 q = c + vec2(float(x), float(y)), d = q + 0.12 + 0.76 * vec2(h21(q + 3.3), h21(q + 9.1)) - p;
+    sum += exp(-6.0 * (dot(d, d) + 0.34 * h21(q + 5.7)));
+  }
+  return -log(sum + 1e-6) / 6.0;
+}
+/* Scale grows, lifts, is hammered flat and grows again: plates with torn edges, one over the other. */
+vec2 leaves(vec2 p, float some, float torn) {
+  vec2 c = floor(p), best = vec2(0.0, 0.5);
+  vec2 w = vec2(freeFbm(p * 2.3 + 11.0), freeFbm(p * 2.3 + 29.0)) - 0.5;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 q = c + vec2(float(x), float(y));
+    float a = h21(q + 17.0), b = h21(q + 41.0), k = h21(q + 73.0);
+    if (k > some) continue;
+    vec2 d = p + w * torn - q - 0.25 - 0.5 * vec2(a, b);
+    float s = sin(a * 6.283), t = cos(a * 6.283);
+    d = vec2(t * d.x + s * d.y, (t * d.y - s * d.x) * (1.1 + 0.9 * b));
+    float inside = 0.62 + 0.25 * a - length(d);
+    float on = smoothstep(0.0, 0.05, inside);
+    // A plate curls: its edge stands a little higher than its middle.
+    float z = (0.35 + 0.65 * k / some) * on * (1.0 + 0.15 * exp(-max(inside, 0.0) * 7.0));
+    if (z > best.x) best = vec2(z, b);
+  }
+  return best;
+}
+void main() {
+  vec2 p = land.xy + uv * land.zw, s = p + make.w * 3.17;
+  vec2 q = (p - box.xy) * box.zw, r = clamp(q, 0.0, 1.0);
+  // A forged edge is never a line: it wanders by a millimetre or two.
+  float out1 = length((q - r) / box.zw), sway = (freeFbm(s * 4.3) - 0.5) * make.y * 0.30 + (free2(s * 33.0) - 0.5) * make.y * 0.05;
+  // Nor does it keep a corner: the profile is averaged over a small disc, so every mitre is pressed round.
+  float up = 0.0, sd = textureLod(word, r, 0.0).x + out1 + sway;
+  for (int i = 0; i < 16; i++) {
+    float a = 2.39996 * float(i), w = make.y * 0.50 * sqrt((float(i) + 0.5) / 16.0);
+    vec2 g = (p + vec2(cos(a), sin(a)) * w - box.xy) * box.zw, h = clamp(g, 0.0, 1.0);
+    float e = clamp((-textureLod(word, h, 0.0).x - length((g - h) / box.zw) - sway) / make.y + 0.42, 0.0, 1.0);
+    up += e * e * (3.0 - 2.0 * e) / 16.0;
+  }
+  float bed = exp(-max(sd, 0.0) * max(sd, 0.0) / (make.y * make.y * 2.4)) * (1.0 - up);
+  float dents = blows(mat2(0.97, 0.26, -0.26, 0.97) * s * vec2(3.1, 3.9)) + 0.03 * blows(s * 8.7 + 4.0);
+  float dent = make.z * (0.015 * (dents - 0.2) + 0.022 * (free2(mat2(0.80, 0.60, -0.60, 0.80) * s * 1.9) - 0.5) + 0.010 * (free2(mat2(0.34, 0.94, -0.94, 0.34) * s * 3.7) - 0.5));
+  vec2 a = leaves(s * 2.7, 0.60, 0.42), b = leaves(s * 7.0 + 5.0, 0.26, 0.45), c = leaves(s * 19.0 + 9.0, 0.24, 0.55);
+  float scale = a.x * 0.0034 + b.x * 0.0018 + c.x * 0.0010;
+  o = vec4(make.x * (up - 0.16 * bed), scale, 0.45 * a.y + 0.35 * b.y + 0.2 * c.y, dent);
+}`;
+
+/** Slopes and shadows of that slab. side 0: height, slope of the metal, open sky. side 1: slope of the scale, tone, lamp. */
+const temperReliefFrag = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D forge;
+uniform vec4 lamp;
+uniform vec4 pace;                     // one texel; texture units per world unit
+uniform float side, reach;
+float metal(vec2 p) { vec4 f = textureLod(forge, p, 0.0); return f.x + f.y + f.w; }
+void main() {
+  vec4 f = textureLod(forge, uv, 0.0);
+  vec4 l = textureLod(forge, uv - vec2(pace.x, 0.0), 0.0), r = textureLod(forge, uv + vec2(pace.x, 0.0), 0.0);
+  vec4 d = textureLod(forge, uv - vec2(0.0, pace.y), 0.0), u = textureLod(forge, uv + vec2(0.0, pace.y), 0.0);
+  vec2 k = 0.5 * pace.zw / pace.xy;
+  float here = f.x + f.y + f.w;
+  if (side < 0.5) {
+    float shut = 0.0;
+    for (int i = 0; i < 8; i++) {
+      float a = 0.785398 * float(i) + 0.3, w = reach * (0.35 + 0.65 * fract(float(i) * 0.618));
+      shut += clamp((metal(uv + vec2(cos(a), sin(a)) * w * pace.zw) - here) / w, 0.0, 1.5);
+    }
+    o = vec4(f.x + f.w, (r.x - l.x + r.w - l.w) * k.x, (u.x - d.x + u.w - d.w) * k.y, 1.0 / (1.0 + shut * 0.45));
+    return;
+  }
+  /* The lamp stands low: walk towards it and see what gets in its way. */
+  float rise = lamp.z / length(lamp.xy), most = 0.0;
+  vec2 way = lamp.xy / length(lamp.xy);
+  for (int i = 1; i <= 18; i++) {
+    float t = float(i) / 18.0, w = reach * 3.0 * t * t + 0.0012;
+    // The lamp has a width, so a shadow is sharp at its foot and soft further out.
+    float over = (metal(uv + way * w * pace.zw) - here - 0.0018) / w - rise;
+    most = max(most, clamp(0.5 + over / (0.10 + 0.5 * rise), 0.0, 1.0));
+  }
+  float sun = 1.0 - most;
+  o = vec4((r.y - l.y) * k.x, (u.y - d.y) * k.y, f.z, sun * sun * (3.0 - 2.0 * sun));
 }`;
 
 /** The plan along which scale breaks: distance to the nearest crack, number of the flake, and where its neighbour lies. */
@@ -1456,8 +1545,10 @@ ${temperTileKit}
 vec2 seed(vec2 c) { return texelFetch(seeds, ivec2(clamp(c, vec2(0.0), cells.xy - 1.0)), 0).xy; }
 void main() {
   vec2 p = uv * box.zw / cells.z;
-  p += (vec2(n(uv * box.zw * 0.5, 11.0 * 2.0), n(uv * box.zw * 0.5 + 0.37, 11.0 * 2.0)) - 0.5) * 0.42;
-  p += (vec2(n(uv * box.zw * 0.5, 90.0), n(uv * box.zw * 0.5 + 0.37, 90.0)) - 0.5) * 0.12;
+  p += (vec2(n(uv * box.zw * 0.5, 11.0 * 2.0), n(uv * box.zw * 0.5 + 0.37, 11.0 * 2.0)) - 0.5) * 0.46;
+  p += (vec2(n(uv * box.zw * 0.5, 90.0), n(uv * box.zw * 0.5 + 0.37, 90.0)) - 0.5) * 0.15;
+  // Where the warp stretches the plan a crack would swell: undo that.
+  float pull = length(vec4(dFdx(p), dFdy(p))) * 0.7071 / length(vec2(dFdx(uv.x), 0.0)) / (box.z / cells.z);
   vec2 c = floor(p), best = c, toBest = vec2(0.0);
   float near = 1e6;
   for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
@@ -1473,7 +1564,7 @@ void main() {
     float l = dot(0.5 * (toBest + d), m / max(length(m), 1e-4));
     if (l < edge) { edge = l; other = g; }
   }
-  o = vec4(edge * cells.z, clamp(best, vec2(0.0), cells.xy - 1.0), (other.x + 2.0) * 5.0 + other.y + 2.0);
+  o = vec4(edge * cells.z / max(pull, 0.3), clamp(best, vec2(0.0), cells.xy - 1.0), (other.x + 2.0) * 5.0 + other.y + 2.0);
 }`;
 
 /** The coarse grid of temperatures, drawn through its points with a cubic spline: skin, core, oxide, plate. */
@@ -1510,7 +1601,7 @@ void main() {
   vec4 l = textureLod(letters, uv, 0.0);
   float s = textureLod(plate, uv, 0.0).x;
   vec3 c = l.w > 0.01 ? sent(l.x / l.w) * l.w : vec3(0.0);
-  o = vec4(c + sent(s) * (1.0 - l.w) * 0.8, l.w);
+  o = vec4(c + sent(s) * (1.0 - l.w), l.w);
 }`;
 
 /** Both softened copies together, and the side the light comes from: scale lies so flat that it is seen from there only. */
@@ -1526,7 +1617,7 @@ void main() {
   float ax = textureLod(glowNear, uv + vec2(pace.x, 0.0), 0.0).r, ay = textureLod(glowNear, uv + vec2(0.0, pace.y), 0.0).r;
   float bx = textureLod(glowFar, uv + vec2(pace.x * 2.0, 0.0), 0.0).r, by = textureLod(glowFar, uv + vec2(0.0, pace.y * 2.0), 0.0).r;
   vec2 g = vec2(ax - a.r, ay - a.r) + 1.5 * vec2(bx - b.r, by - b.r);
-  o = vec4(g / (length(g) + 0.10 * a.r + 0.05 * b.r + 1e-3), 0.0, 1.0);
+  o = vec4(g / (length(g) + 0.30 * a.r + 0.16 * b.r + 1e-3), 0.0, 1.0);
 }`;
 
 const temperBlurFrag = `#version 300 es
@@ -1540,48 +1631,37 @@ void main() {
   o = c / s;
 }`;
 
-/** One pixel of the picture: plate, letters, and the quench bath they stand in. */
+/** One pixel of the picture: one slab, seen close. */
 const temperFrag = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 o;
 uniform vec3 eye, camR, camU, camF;
-uniform vec4 lens;                     // half width, half height at distance 1; world size of a pixel; height of the bath
-uniform vec4 box, gridBox;             // left, bottom, 1 / width, 1 / height
-uniform sampler2D word, cell, field, plateMap, shed, shedFrom, glowFar, scaleTile, steelTile;
+uniform vec4 lens;                     // half width, half height at distance 1; size of a pixel there
+uniform vec4 box, gridBox, landBox;    // left, bottom, 1 / width, 1 / height
+uniform sampler2D word, cell, field, plateMap, shed, shedFrom, relief, skin, scaleTile, steelTile;
 uniform highp sampler2D state;
 uniform vec4 lamp;                     // direction, strength
-uniform vec4 card;                     // where the soft box hangs, as seen in the steel; strength; softness
+uniform vec4 stand;                    // where the lamp stands; how fast it falls off
+uniform vec4 card;                     // where the soft box hangs in the steel; strength over scale; over steel
 uniform vec4 jet;                      // direction, place along it, how far it goes while the shutter is open
-uniform vec4 bath;                     // drift of the two ripple layers
-uniform vec4 heatwave;                 // drift of the hot air, strength
 uniform vec3 tint;
-uniform float now, rise, bevel, swell, radiate, tempered, lens0, spray, stage;
+uniform float now, rise, wall, radiate, tempered, spray, stage, cold;
 ${temperHot}
 ${glslKit}
 vec3 shoulder(vec3 c) { return mix(c, 0.76 + 0.24 * (1.0 - exp(-(c - 0.76) / 0.24)), step(0.76, c)); }
 vec2 onBox(vec2 p) { return (p - box.xy) * box.zw; }
 vec2 onGrid(vec2 p) { return (p - gridBox.xy) * gridBox.zw; }
-vec4 wordAt(vec2 p) {
-  vec2 q = onBox(p), r = clamp(q, 0.0, 1.0);
-  vec4 f = textureLod(word, r, 0.0);
-  f.x += length((q - r) / box.zw);
-  return f;
-}
-/* The studio in the steel: one large soft box with a flagged edge, a low strip of light, and the dark of the shop. */
-float room(vec2 r, float rough) {
-  vec2 d = r - card.xy;
-  float edge = smoothstep(-rough, rough, 0.66 - d.x * 0.92 - d.y * 0.38);
-  float fall = exp(-dot(d * vec2(0.85, 1.15), d * vec2(0.85, 1.15)) * 1.5);
-  float strip = exp(-pow((r.y + 0.62 + r.x * 0.10) / (0.10 + rough), 2.0)) * 0.22;
-  return edge * fall * 1.05 + strip + 0.055;
-}
-/* The same studio as polished steel sees it: the big box cut off by a black flag, a gap, and a narrow strip light behind it. */
+vec2 onLand(vec2 p) { return (p - landBox.xy) * landBox.zw; }
+float wordAt(vec2 p) { vec2 q = onBox(p), r = clamp(q, 0.0, 1.0); return textureLod(word, r, 0.0).x + length((q - r) / box.zw); }
+/*
+ The studio as dressed steel sees it. The scratches run across, so a reflection is pulled apart along them
+ upwards and downwards only: what is left is a play of light and dark from side to side.
+*/
 float studio(vec2 r, float rough) {
-  vec2 d = r - card.xy;
-  float u = d.x * 0.90 + d.y * 0.44;
-  float box = (1.0 - smoothstep(-rough, rough, u - 0.40)) * (0.30 + 0.80 * exp(-(u + 0.06) * (u + 0.06) * 9.0));
-  float strip = smoothstep(-rough, rough, u - 0.52) * (1.0 - smoothstep(-rough, rough, u - 0.66)) * 0.85;
-  return (box + strip) * (0.86 + 0.5 * clamp(d.y + 0.2, -0.5, 0.6)) + 0.20;
+  float u = r.x * (lamp.x < 0.0 ? -1.0 : 1.0) + 0.75 * r.y;
+  float big = smoothstep(-0.05 - rough, 0.05 + rough, u) * (0.12 + 1.08 * exp(-max(u - 0.10, 0.0) * 6.5));
+  float strip = smoothstep(-0.03 - rough, 0.03, u + 0.52) * (1.0 - smoothstep(0.0, 0.05 + rough, u + 0.36));
+  return big * 1.0 + strip * 0.38 + 0.008;
 }
 vec3 film(float ox) {
   // Interference in the growing oxide: blue goes first (straw), then green (purple), then red (blue).
@@ -1589,211 +1669,161 @@ vec3 film(float ox) {
   vec3 c = 1.0 - 0.94 * pow(0.5 - 0.5 * cos(min(phase, vec3(6.283))), vec3(0.8)) * exp(-ox * 0.8);
   return mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, tempered);
 }
-/* Light that falls on a place from the lamp and from everything that glows nearby. */
-struct Lit { vec3 glow; vec3 from; };
-Lit around(vec2 q, float lift) {
-  Lit l;
-  l.glow = textureLod(shed, q, 0.0).rgb * radiate;
-  // Between two letters the light comes in from both sides, low: neither side wins, and none of it comes from the front.
-  l.from = vec3(textureLod(shedFrom, q, 0.0).xy, 0.34 + lift) / (1.06 + lift * 0.4);
-  return l;
-}
-/* Black scale. Little comes back from it, and nearly all of that is sheen. */
-vec3 scaly(vec2 p, vec4 s, vec2 lean, float sun, Lit l, float wet, vec3 v) {
-  vec3 n = normalize(vec3(-(s.xy - 0.5) * mix(1.5, 0.6, wet) - lean, 1.0));
-  vec3 h = normalize(lamp.xyz + v);
-  float nl = max(dot(n, lamp.xyz), 0.0), nh = max(dot(n, h), 0.0);
-  float tone = 0.55 + 0.9 * s.z;
-  vec3 r = reflect(-v, n);
-  float key = nl * 0.07 * tone + (pow(nh, mix(9.0, 40.0, wet)) * 0.24 + pow(nh, mix(40.0, 160.0, wet)) * mix(0.30, 0.9, wet)) * smoothstep(0.0, 0.25, nl) * (0.25 + 1.5 * s.z * s.z);
-  // The lamp stands close by the edge of the plate: the far side gets a fraction of it.
-  float fall = 1.0 / (1.0 + 1.5 * dot(p - lamp.xy * lens0, p - lamp.xy * lens0));
-  vec3 c = (tint * 3.0 + 0.030) * key * sun * fall * lamp.w * 13.0;
-  c += (tint * 2.0 + 0.022) * room(r.xy / max(r.z, 0.2), mix(0.40, 0.12, wet)) * card.z * mix(0.8, 2.2, wet) * (0.2 + 1.8 * s.z * s.z);
-  // The glow comes in low over the surface: every grain facing it lights up.
-  float g = max(dot(n, l.from), 0.0);
-  vec3 h2 = normalize(l.from + v);
-  float even = max(1.0 - 1.08 * length(l.from.xy), 0.0); // from all sides at once
-  c += l.glow * ((0.085 * g + 0.062 * even) * tone + 0.26 * pow(max(dot(n, h2), 0.0), mix(7.0, 30.0, wet)) * g * smoothstep(0.25, 0.9, length(l.from.xy)));
-  return c;
-}
 void main() {
   vec2 q = (uv * 2.0 - 1.0) * lens.xy;
-  vec3 d = camF + camR * q.x + camU * q.y, at = eye;
-  float px = lens.z;
-  vec2 pb = at.xy - d.xy * (at.z / d.z);
-  vec3 veil = vec3(0.0); float through = 1.0;
-  /* the bath: black water, a mirror at this angle */
-  float shore = (pb.y - lens.w) / px;
-  bool mirrored = shore < 0.0;
-  if (mirrored) {
-    float s = (lens.w - at.y) / d.y;
-    vec3 w = at + d * s;
-    vec2 a = textureLod(scaleTile, w.xz * vec2(0.55, 0.9) + bath.xy, 4.6).xy + textureLod(scaleTile, w.zx * vec2(1.3, 0.8) + bath.zw, 3.8).yx - 1.0;
-    vec3 n = normalize(vec3(a.x * swell, 1.0, a.y * swell * 0.7));
-    vec3 v = normalize(d);
-    float f = 0.03 + 0.97 * pow(1.0 - clamp(-dot(v, n), 0.0, 1.0), 5.0);
-    through = min(f * 1.6, 0.9) * smoothstep(0.0, 0.03, w.z) * exp(shore * px * 1.3);
-    veil = vec3(0.010) * card.z * room(vec2(n.x * 6.0 + v.x, 0.3), 0.3);
-    d = reflect(v, n); at = w;
-    d.z = min(d.z, -0.05);
-    px *= 1.6;
-    pb = at.xy - d.xy * (at.z / d.z);
-    pb.y = max(pb.y, lens.w);
-  } else if (heatwave.w > 0.0) {
-    // Hot air rises off the letters and bends what is behind it.
-    float hot = textureLod(glowFar, onGrid(pb - vec2(0.0, 0.07)), 0.0).r;
-    vec2 a = textureLod(scaleTile, pb * vec2(1.6, 0.9) + heatwave.xy, 3.5).xy - 0.5, b = textureLod(scaleTile, pb * vec2(3.1, 1.7) + heatwave.xz, 2.5).yx - 0.5;
-    pb += (a * 1.3 + b) * min(hot, 5.0) * heatwave.w * 0.0034;
+  vec3 d = camF + camR * q.x + camU * q.y;
+  float px = lens.z * eye.z / -d.z;
+  vec2 pb = eye.xy - d.xy * (eye.z / d.z);
+  vec2 lean = d.xy / -d.z;             // how far the view moves over the slab for every unit it goes down
+  vec3 v = normalize(vec3(-lean, 1.0));
+  /* down through the relief, then once more between the last two steps */
+  float top = rise * 1.2, drop = top / 5.0, high = top, was = top, under = 0.0, before = 0.0;
+  vec2 p = pb - lean * top;
+  // Out on the slab there is nothing to be hidden behind.
+  float clear = wordAt(pb);
+  if (clear > length(lean) * top + 0.03) { p = pb; high = 0.0; was = 0.0; }
+  else for (int i = 0; i < 6; i++) {
+    under = textureLod(relief, onLand(p), 0.0).x;
+    if (under >= high) break;
+    was = high; before = under;
+    high -= drop;
+    p = pb - lean * high;
   }
-  vec2 step1 = d.xy / -d.z;
-  vec2 pt = pb - step1 * rise;
-  vec3 v = normalize(vec3(-step1, 1.0));
-  vec4 ft = wordAt(pt), fb = wordAt(pb);
+  if (was > high) {
+    for (int i = 0; i < 2; i++) {
+      float a = was - before, b = under - high, mid = mix(was, high, clamp(a / max(a + b, 1e-5), 0.0, 1.0));
+      p = pb - lean * mid;
+      float there1 = textureLod(relief, onLand(p), 0.0).x;
+      if (there1 >= mid) { high = mid; under = there1; } else { was = mid; before = there1; }
+    }
+  }
+  vec2 land = onLand(p), gp = onGrid(p);
+  vec4 R = textureLod(relief, land, 0.0), K = textureLod(skin, land, 0.0);
   float lod = log2(max(px * 1024.0, 1.0));
-  float least = min(ft.x, fb.x);
-  float solid = clamp(0.5 - least / px, 0.0, 1.0), top = clamp(0.5 - ft.x / px, 0.0, 1.0);
-  vec2 gp = onGrid(pb);
-  vec4 fieldB = textureLod(field, gp, 0.0);
-  float wetB = textureLod(plateMap, gp, 0.0).y;
-  vec3 c = vec3(0.0);
+  vec4 s = textureLod(scaleTile, p * 0.9 + 0.31, lod);
+  vec2 wq = onBox(p), wr = clamp(wq, 0.0, 1.0);
+  float sd = wordAt(p) + (s.w - 0.5) * wall * 0.4;
+  vec4 k = textureLod(field, gp, 0.0);
+  float wet = textureLod(plateMap, gp, 0.0).y;
+  float inside = smoothstep(wall * 1.1, -wall * 0.5, sd);   // 0 slab, 1 letter: heat has no edge
+  float skinned = mix(k.w, k.x, inside);
 
-  if (solid < 1.0) {
-    /* the plate */
-    vec4 s = textureLod(scaleTile, pb, lod);
-    Lit l = around(gp, 0.0);
-    float sun = 1.0;
-    float reach = rise / lamp.z;
-    if (fb.x < reach) {
-      // Letters stand between the plate and the lamp.
-      float way = 0.002 + max(fb.x, 0.0) * 0.6;
-      for (int i = 0; i < 7; i++) {
-        if (way > reach) break;
-        float sd = wordAt(pb + lamp.xy / length(lamp.xy) * way).x;
-        sun = min(sun, clamp(0.5 + sd / (0.004 + 0.30 * way), 0.0, 1.0));
-        way += max(sd * 0.9, reach * 0.11);
-      }
-      sun = sun * sun * (3.0 - 2.0 * sun);
-    }
-    float foot = 1.0 - 0.55 * exp(-max(fb.x, 0.0) / (rise * 0.45));
-    c = scaly(pb, s, vec2(0.0), sun, l, wetB, v) * mix(1.0, foot, 0.8) * (1.0 - 0.65 * smoothstep(0.70, 0.95, fieldB.w));
-    c += seen(fieldB.w - (s.w - 0.4) * 0.06 * smoothstep(0.7, 1.1, fieldB.w)) * (0.7 + 0.3 * s.z);
-  }
-  if (solid > 0.0) {
-    vec2 gt = onGrid(pt);
-    vec3 body = vec3(0.0);
-    if (top < 1.0) {
-      /* side wall */
-      float f = clamp(ft.x / max(ft.x - fb.x, 1e-4), 0.0, 1.0);
-      vec2 pw = mix(pt, pb, f);
-      vec4 k = textureLod(field, onGrid(pw - ft.yz * 0.012), 0.0);
-      vec4 s = textureLod(scaleTile, vec2(dot(pw, vec2(-ft.z, ft.y)), f * rise * 1.4 + 0.37), lod + 0.3);
-      vec3 n = normalize(vec3(ft.yz + (s.xy - 0.5) * 0.9, 0.12));
-      float wall = max(dot(n, lamp.xyz), 0.0);
-      float loose = smoothstep(0.35, 0.75, s.w);
-      body = vec3(0.16) * mix(0.35, 1.0, 1.0 - loose) * wall * lamp.w * (1.0 - f * 0.6) * (1.0 - 0.8 * smoothstep(0.7, 0.95, k.x)) + vec3(0.012);
-      body += seen(k.x - (0.07 + 0.06 * f + 0.16 * s.w) * clamp((k.x - 0.6) * 2.0, 0.0, 1.0)) * (1.0 - 0.45 * f) * (0.6 + 0.6 * s.z);
-    }
-    if (top > 0.0) {
-      vec4 k = textureLod(field, gt, 0.0);
-      float wet = textureLod(plateMap, gt, 0.0).y;
-      vec4 s = textureLod(scaleTile, pt * 1.15 + 0.31, lod + 0.2), m = textureLod(steelTile, pt * 1.05, lod + 0.05);
-      /* rounded shoulder */
-      float b = clamp((ft.x + bevel) / bevel, 0.0, 1.0);
-      vec2 lean = ft.yz * b * b * 1.1;
-      Lit l = around(gt, 0.5);
-      l.glow *= 0.35;
-      // The rim radiates two ways and is always a step behind.
-      float rimmed = exp(ft.x / (bevel * 0.9)) * 0.55 + exp(ft.x / (bevel * 3.0)) * 0.35;
-
-      /* which flake, and is it still there? Before the first crack all of them are, in the end none. */
-      float kept = stage < 1.5 ? 1.0 : 0.0, gap = 1.0, lift = 0.0, open = 0.0, here = kept, there = kept, some = 0.0, age = 9.0;
-      vec2 toGap = vec2(0.0), curl = vec2(0.0);
+  /* which flake, and is it still there? Before the first crack all of them are, in the end none. */
+  float kept = stage < 1.5 ? 1.0 : 0.0, gap = 1.0, lift = 0.0, open = 0.0, here = kept, there = kept, some = 0.0, age = 9.0, self = 0.5;
+  vec2 toGap = vec2(0.0), curl = vec2(0.0);
+  if (sd < 0.03 && wq == wr) {
+    ivec2 cs = textureSize(cell, 0), most = textureSize(state, 0) - 1;
+    vec4 id = texelFetch(cell, clamp(ivec2(wq * vec2(cs)), ivec2(0), cs - 1), 0);
+    vec2 nb = vec2(floor(id.w / 5.0 + 0.01), mod(id.w + 0.01, 5.0)) - 2.0;
+    vec4 me = texelFetch(state, clamp(ivec2(id.yz + 0.5), ivec2(0), most), 0), you = texelFetch(state, clamp(ivec2(floor(id.yz + nb + 0.5)), ivec2(0), most), 0);
+    self = me.w;
+    some = fract(me.w + you.w);
+    toGap = nb / max(length(nb), 0.5);
+    // Distances to the crack, taken with a sign: between four neighbours the torn edge is then a straight line at any size.
+    vec2 cq = wq * vec2(cs) - 0.5, cf = fract(cq);
+    float votes = 0.0, sum = 0.0;
+    gap = 0.0;
+    for (int i = 0; i < 4; i++) {
+      ivec2 e = ivec2(i & 1, i >> 1);
+      vec4 w = texelFetch(cell, clamp(ivec2(floor(cq)) + e, ivec2(0), cs - 1), 0);
+      float dist = (e.x == 1 ? cf.x : 1.0 - cf.x) * (e.y == 1 ? cf.y : 1.0 - cf.y) * w.x;
+      gap += dist * (abs(w.y - id.y) + abs(w.z - id.z) < 0.5 ? 1.0 : -1.0);
       if (stage > 0.5 && stage < 1.5) {
-        vec2 cu = onBox(pt);
-        ivec2 cs = textureSize(cell, 0), most = textureSize(state, 0) - 1;
-        vec4 id = texelFetch(cell, clamp(ivec2(cu * vec2(cs)), ivec2(0), cs - 1), 0);
-        vec2 nb = vec2(floor(id.w / 5.0 + 0.01), mod(id.w + 0.01, 5.0)) - 2.0;
-        vec4 me = texelFetch(state, clamp(ivec2(id.yz + 0.5), ivec2(0), most), 0), you = texelFetch(state, clamp(ivec2(floor(id.yz + nb + 0.5)), ivec2(0), most), 0);
-        here = step(now, me.y); there = step(now, you.y);
-        // Distances to the crack, taken with a sign: between four neighbours the torn edge is then a straight line at any size.
-        vec2 cq = cu * vec2(cs) - 0.5, cf = fract(cq);
-        float votes = 0.0, sum = 0.0;
-        gap = 0.0;
-        for (int i = 0; i < 4; i++) {
-          ivec2 e = ivec2(i & 1, i >> 1);
-          vec4 w = texelFetch(cell, clamp(ivec2(floor(cq)) + e, ivec2(0), cs - 1), 0);
-          float d = (e.x == 1 ? cf.x : 1.0 - cf.x) * (e.y == 1 ? cf.y : 1.0 - cf.y) * w.x;
-          float vote = texelFetch(state, clamp(ivec2(w.yz + 0.5), ivec2(0), most), 0).y > now ? 1.0 : -1.0;
-          sum += d * vote;
-          votes += vote;
-          gap += d * (abs(w.y - id.y) + abs(w.z - id.z) < 0.5 ? 1.0 : -1.0);
-        }
-        kept = abs(votes) > 3.5 ? step(0.0, votes) : clamp(0.5 + sum / px, 0.0, 1.0);
-        gap = abs(gap);
-        open = smoothstep(0.0, 0.30, now - me.x) * here;
-        lift = open * smoothstep(me.y - 0.30, me.y, now);
-        toGap = nb / max(length(nb), 0.5);
-        curl = vec2(cos(me.z), sin(me.z)) * lift * 0.55 * me.w - toGap * exp(-gap / 0.011) * open * (0.15 + 0.5 * lift);
-        some = fract(me.w + you.w);
-        age = max(now - me.y, 0.0);
+        float vote = texelFetch(state, clamp(ivec2(w.yz + 0.5), ivec2(0), most), 0).y > now ? 1.0 : -1.0;
+        sum += dist * vote;
+        votes += vote;
       }
-      float ox = stage < 1.5 ? 0.0 : clamp(k.z + (s.w - 0.5) * 0.12 * step(0.02, k.z), 0.0, 1.0);
-      float black = smoothstep(0.30, 0.85, ox);
-      // Scale has poor contact with the steel under it, which makes it darker.
-      float poor = mix(0.17, 0.08, smoothstep(1.05, 1.4, k.x)) * (0.75 * s.w + 0.12 * open);
-      vec3 crust = vec3(0.0), steel = vec3(0.0);
-      if (kept + black > 0.0) {
-        crust = scaly(pt, s, -lean - curl * 0.8, 1.0, l, wet * 0.8, v);
-        crust *= 1.0 - 0.65 * smoothstep(0.72, 1.0, k.x);
-      }
-      if (kept < 1.0) {
-        vec3 n = normalize(vec3((m.xy - 0.5) * vec2(0.42, 0.34) * (1.0 - 0.7 * b) + lean, 1.0));
-        vec3 r = reflect(-v, n);
-        float spec = pow(max(dot(n, normalize(lamp.xyz + v)), 0.0), 26.0);
-        float side = max(dot(n, lamp.xyz) - 0.42, 0.0);
-        float shine = side * side * 2.6 * lamp.w + studio(r.xy / max(r.z, 0.15), mix(0.075, 0.04, wet) + b * 5.0 * px / bevel) * card.w + spec * lamp.w * 0.4;
-        steel = vec3(0.60, 0.605, 0.61) * (0.76 + 0.36 * m.z) * shine * (1.0 - 0.32 * m.w) * film(ox);
-        steel += vec3(0.60) * l.glow * 0.05;
-        steel = mix(steel, crust, black);
-        // Where a flake has only just come away, the steel is still as hot as its core.
-        float fresh = mix(k.x, k.y + 0.12, exp(-age * 4.2));
-        steel *= 1.0 - 0.97 * smoothstep(0.58, 0.80, fresh);
-        float grown = smoothstep(0.1, 0.8, ox);
-        steel += seen(fresh + 0.02 - 0.06 * rimmed - (0.03 + 0.8 * poor) * grown * clamp((fresh - 0.6) * 2.0, 0.0, 1.0)) * mix(0.5 + 0.8 * m.z, 0.62 + 0.62 * s.z, grown);
-        // What is left of the scale has a thickness: it throws a small shadow on the steel beside it.
-        steel *= 1.0 - 0.62 * (1.0 - here) * there * exp(-gap / 0.0032);
-      }
-      if (kept > 0.0) crust += seen(k.x - (0.02 + 0.13 * rimmed + poor + 0.22 * lift) * max(k.x - 0.6, 0.0) * 2.0) * (0.62 + 0.62 * s.z);
-      vec3 face = mix(steel, crust, kept);
-      if (open > 0.0) {
-        /* cracks: the core shows between two flakes */
-        float w = (0.0014 * smoothstep(0.25, 1.0, some) * open + 0.0016 * lift) * (0.35 + 1.3 * m.z);
-        float line = there * (1.0 - smoothstep(w - px * 0.6, w + px * 0.9, gap)) * min(1.0, w * 2.2 / px);
-        face = mix(face, seen(mix(k.x, k.y, 0.92) + 0.05 - 0.12 * s.w) + vec3(0.004), line);
-        // The broken edge of a flake catches the lamp.
-        face += vec3(0.30) * (1.0 - there) * exp(-gap / 0.0022) * max(dot(toGap, lamp.xy), 0.0) * lamp.w;
-      }
-      body = mix(body, face, top);
     }
-    c = mix(c, body, solid);
+    gap = abs(gap);
+    if (stage > 0.5 && stage < 1.5) {
+      here = step(now, me.y); there = step(now, you.y);
+      kept = abs(votes) > 3.5 ? step(0.0, votes) : clamp(0.5 + sum / px, 0.0, 1.0);
+      open = smoothstep(0.0, 0.30, now - me.x) * here;
+      lift = open * smoothstep(me.y - 0.30, me.y, now);
+      curl = vec2(cos(me.z), sin(me.z)) * lift * 0.55 * me.w - toGap * exp(-gap / 0.011) * open * (0.15 + 0.5 * lift);
+      age = max(now - me.y, 0.0);
+    }
   }
-  /* the water line */
+  // The water strikes the face: on the flanks of a letter the scale holds, and it tears along the worn edge.
+  float torn = clamp(0.5 - (sd + wall * 0.55 + (s.w - 0.5) * wall * 0.7) / px, 0.0, 1.0);
+  float whole = kept;
+  kept = mix(1.0, kept, torn);
+  float ox = stage < 1.5 ? 0.0 : clamp(k.z + (s.w - 0.5) * 0.10 * step(0.02, k.z), 0.0, 1.0);
+  float black = max(smoothstep(0.30, 0.85, ox), kept);
+  float bare = 1.0 - kept;
+
+  /* light from the lamp and from everything that glows */
+  float fall = 1.0 / (1.0 + stand.w * dot(p - stand.xy, p - stand.xy));
+  float key = lamp.w * fall * K.w;
+  vec2 off = max(abs(gp - 0.5) - 0.47, 0.0);
+  vec3 warm = textureLod(shed, gp, 0.0).rgb * exp(-dot(off, off) * 400.0) * radiate * (1.0 - 0.75 * inside) * R.w;
+  vec2 side2 = textureLod(shedFrom, gp, 0.0).xy;
+  vec3 from = normalize(vec3(side2, 0.30));
+  float hotness = max(skinned - 0.6, 0.0);
+
+  vec3 crust = vec3(0.0), steel = vec3(0.0);
+  if (black > 0.0) {
+    /* Black oxide: next to nothing comes back by scattering; what one sees is its sheen. */
+    vec3 n = normalize(vec3(-R.yz - K.xy * 0.85 - (s.xy - 0.5) * mix(0.95, 0.6, wet) - curl * 0.8, 1.0));
+    vec3 h = normalize(lamp.xyz + v);
+    float nl = max(dot(n, lamp.xyz), 0.0), nh = max(dot(n, h), 0.0);
+    float tone = 0.15 + 1.35 * K.z * K.z + 0.75 * s.z;
+    float sheen = pow(nh, mix(14.0, 50.0, wet)) * 0.55 + pow(nh, mix(70.0, 220.0, wet)) * mix(0.55, 1.5, wet);
+    crust = (tint * 3.0 + 0.030) * key * (nl * 1.5 + sheen * smoothstep(0.0, 0.2, nl) * 5.5 * (0.35 + 1.3 * s.z)) * tone;
+    // The dark shop, and one long window far behind it.
+    vec3 r = reflect(-v, n);
+    crust += (tint * 2.0 + 0.022) * card.z * (0.10 + 0.55 * smoothstep(0.10, 0.75, dot(r.xy - card.xy, lamp.xy)) * mix(0.8, 2.0, wet)) * R.w * tone;
+    // The glow comes in low over the surface: every edge that faces it lights up.
+    float g = max(dot(n, from), 0.0);
+    crust += warm * (0.055 * g + 0.34 * pow(max(dot(n, normalize(from + v)), 0.0), mix(9.0, 40.0, wet)) * g) * tone;
+    crust *= 1.0 - 0.75 * smoothstep(0.10, 0.34, hotness);
+  }
+  if (black < 1.0) {
+    /* Bare steel: a mirror drawn out by its scratches, bent by every blow of the hammer. */
+    vec4 m = textureLod(steelTile, p * 0.9, lod);
+    vec3 n = normalize(vec3(-R.yz - (m.xy - 0.5) * vec2(0.10, 0.13), 1.0));
+    vec3 r = reflect(-v, n);
+    float shine = studio(r.xy - card.xy, mix(0.17, 0.12, wet)) * card.w;
+    float nl = max(dot(n, lamp.xyz), 0.0);
+    vec3 h = normalize(lamp.xyz + v);
+    float edge = pow(max(dot(n, h), 0.0), 60.0) * 1.6;
+    shine = shine * (0.45 + 0.55 * R.w) + (nl * nl * 0.14 + edge) * key;
+    steel = vec3(0.60, 0.605, 0.615) * (0.72 + 0.55 * m.z) * shine * film(ox);
+    steel += warm * 0.10 * max(dot(n, from), 0.0);
+    steel *= 1.0 - 0.97 * smoothstep(0.58, 0.80, skinned);
+    // What is left of the scale has a thickness: it throws a small shadow on the steel beside it.
+    steel *= 1.0 - 0.7 * (1.0 - here) * there * exp(-gap / 0.0036);
+  }
+  vec3 c = mix(steel, crust, black);
+
+  /*
+   What the metal sends out itself. Heat knows no pattern: it is smooth from the core to the edge. Only the skin
+   on it, a little colder than what it covers and in poor contact here and there, cuts it into plates.
+  */
+  float fresh = mix(skinned, mix(k.w, k.y, inside) + 0.05, exp(-age * 4.2) * bare);
+  float cool = 1.0 - smoothstep(0.98, 1.22, fresh);
+  float poor = (0.030 + 0.045 * (self - 0.5) + 0.030 * (s.w - 0.5) + 0.030 * (K.z - 0.5) + 0.20 * lift) + 0.085 * cool;
+  float seenAt = fresh - poor * black * clamp(hotness * 3.0, 0.0, 1.0) * inside;
+  c += seen(seenAt - cold * (1.0 - R.w)) * mix(1.0, 0.86 + 0.28 * s.z, black);
+  /* cracks: the core shows between two plates */
+  float grown = smoothstep(0.55, 0.95, black) * smoothstep(0.40, 0.85, inside);
+  float wide = ((0.0009 + 0.0007 * cool) * smoothstep(0.15, 0.95, some) + 0.0014 * open * smoothstep(0.2, 1.0, some) + 0.0018 * lift) * (0.45 + 1.1 * s.w);
+  float both = mix(1.0, there, step(0.5, stage) * step(stage, 1.5));
+  float line = grown * both * (1.0 - smoothstep(wide - px * 0.7, wide + px * 0.9, gap)) * min(1.0, wide * 2.2 / px);
+  c = mix(c, seen(mix(k.x, k.y, 0.85) + 0.075 - 0.05 * s.w) + vec3(0.002), line);
+  // The broken edge of a flake catches the lamp.
+  c += vec3(0.55) * whole * here * torn * (1.0 - there) * exp(-gap / 0.0022) * max(dot(toGap, lamp.xy), 0.0) * key * inside;
+
+  /* the water line: a flat fan of water seen on edge, and what bounces off it */
   if (spray > 0.0) {
-    vec2 p = (pt + pb) * 0.5;
     float along = dot(p, jet.xy), side = dot(p, vec2(-jet.y, jet.x));
-    vec4 a = textureLod(steelTile, vec2(side * 0.9, along * 0.4 - now * 2.3), 2.0), b = textureLod(steelTile, vec2(side * 3.1, along * 0.6 - now * 3.1), 2.0);
-    float far = jet.z - along + (a.z - 0.5) * 0.05;
-    // A flat fan of water, seen on edge: the line where it strikes, and what bounces off it.
-    float w = 0.0030 + jet.w * 0.15, core = exp(-pow(far / w, 2.0));
-    float mist = exp(-abs(far) / (0.018 + 0.05 * step(0.0, far) + jet.w * 0.3)) * (0.25 + 0.75 * b.z);
-    Lit l = around(onGrid(p), 0.6);
-    vec3 water = vec3(0.95) * (0.55 + 0.45 * lamp.w) + l.glow * vec3(0.015, 0.03, 0.03);
-    c = mix(c, water, clamp(core * 1.1 + mist * 0.22, 0.0, 0.97) * spray);
+    vec4 a = textureLod(steelTile, vec2(along * 0.4 - now * 2.3, side * 0.35), 3.0), b = textureLod(scaleTile, vec2(side * 1.9, along * 0.7 - now * 2.1), 2.0);
+    float far = jet.z - along + (b.w - 0.5) * 0.016;
+    float w = 0.0022 + jet.w * 0.06, core = exp(-pow(far / w, 2.0));
+    float mist = exp(-abs(far) / (0.018 + 0.06 * step(0.0, far) + jet.w * 0.3)) * (0.15 + 1.0 * b.z * a.z);
+    vec3 water = vec3(0.95) * (0.35 + 0.65 * lamp.w * fall) + warm * vec3(0.02, 0.035, 0.035);
+    c = mix(c, water, clamp(core * (0.35 + 0.9 * a.z) + mist * 0.34, 0.0, 0.94) * spray);
   }
-  /* vapour off wet hot steel, thin, lit by what is behind it */
-  c = veil + c * through;
-  c += vec3(0.05, 0.05, 0.051) * lamp.w * exp(-shore * shore * 0.55);
   o = vec4(toSrgb(shoulder(c)) + dither(gl_FragCoord.xy), 1.0);
 }`;
 
@@ -1807,27 +1837,27 @@ layout(location = 3) in vec4 fly;      // speed, normal
 layout(location = 4) in vec4 who;      // where it lay, which one
 uniform vec3 eye, camR, camU, camF;
 uniform vec4 lens;
-uniform float open, mirror;           // mirror: 1 draws what the bath sees of them
+uniform vec3 fall;                     // 1 to draw their shadows; how far a shadow moves for every unit of height
+uniform float open;
 out vec2 at; out vec4 mat; out vec4 go; out vec4 own;
 void main() {
   vec2 half1 = vec2(place.w) + abs(fly.xy) * open * 0.5;
   at = corner * half1;
   vec3 p = vec3(place.xy + at, place.z);
-  if (mirror > 0.5) p.y = 2.0 * lens.w - p.y;
+  if (fall.x > 0.5) p = vec3(p.xy + fall.yz * p.z, 0.0);
   p -= eye;
   mat = turn; go = fly; own = who;
   float w = dot(p, camF);
   gl_Position = vec4(dot(p, camR) / lens.x, dot(p, camU) / lens.y, 0.0, w);
-  if (place.y - place.w * 0.3 < lens.w) gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
 }`;
 const temperFlakeFrag = `#version 300 es
 precision highp float;
 in vec2 at; in vec4 mat; in vec4 go; in vec4 own;
 out vec4 o;
-uniform sampler2D cell, word, scaleTile;
-uniform vec4 box, lamp;
-uniform float open, taps, mirror;
-uniform vec3 tint;
+uniform sampler2D cell, word, skin, scaleTile;
+uniform vec4 box, landBox, lamp;
+uniform float open, taps;
+uniform vec3 tint, fall;
 ${glslKit}
 void main() {
   float a = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -1845,12 +1875,16 @@ void main() {
   if (cover < 0.5) discard;
   mid /= cover;
   cover /= taps;
+  if (fall.x > 0.5) { o = vec4(0.0, 0.0, 0.0, 0.62 * cover); return; }
   vec3 n = normalize(vec3(go.zw, sqrt(max(1.0 - dot(go.zw, go.zw), 0.02))));
-  vec4 s = textureLod(scaleTile, mid * 1.15 + 0.31, 1.0);
-  n = normalize(n + vec3((s.xy - 0.5) * 0.5, 0.0));
+  vec4 s = textureLod(scaleTile, mid * 0.9 + 0.31, 1.0);
+  // It is no card: it came off a worn face, so it is bent, and its layers came with it.
+  vec4 k = textureLod(skin, (mid - landBox.xy) * landBox.zw, 0.0);
+  n = normalize(n + vec3((s.xy - 0.5) * 0.7 - k.xy * 0.9 + (mid - own.xy) * 9.0, 0.0));
   float nh = max(dot(n, normalize(lamp.xyz + vec3(0.0, 0.0, 1.0))), 0.0), nl = max(dot(n, lamp.xyz), 0.0);
-  vec3 c = (vec3(0.012) + vec3(0.05) * nl + vec3(0.20) * pow(nh, 14.0)) * (0.25 + 1.5 * s.z * s.z) * lamp.w * (tint * 3.0 + 0.030) / 0.039;
-  o = vec4(toSrgb(min(c, vec3(0.9)) * (1.0 - 0.6 * mirror)), 1.0) * cover;
+  // Black on both sides. Only when a flake turns its face through the light does it flash.
+  vec3 c = (vec3(0.004) + vec3(0.016) * nl + vec3(0.46) * pow(nh, 30.0) * smoothstep(0.0, 0.3, nl)) * (0.2 + 1.0 * s.z + 0.8 * k.z) * lamp.w * (tint * 3.0 + 0.030) / 0.039;
+  o = vec4(toSrgb(min(c, vec3(0.9))), 1.0) * cover;
 }`;
 
 /* ==================================================================================== core/sdf */
@@ -1915,6 +1949,9 @@ function transform(grid, w, h) {
 }
 
 /* ======================================================================= pieces/temper/setting */
+
+/** Slab around the word that its drawing takes in, on every side. */
+const TEMPER_PAD = 0.15;
 
 /** Ways to set the text: as typed, by words, and on a tall stage letter under letter. */
 function temperBreaks(said, tall) {
@@ -1986,7 +2023,7 @@ function temperWord(said, font, wide, tall, area, grid) {
   }
   const em = best ? best * PX * (setting.reduce((a, r) => a + r.k, 0) / setting.length) : 0.3;
   const w = Math.max(0.1, ...setting.map((r) => r.row.width * r.k)) * (best || 0.001), h = Math.max(0.1, high * best);
-  const pad = 0.12, mid = area.place(h);
+  const pad = TEMPER_PAD, mid = 0;
   const box = [-w / 2 - pad, mid - h / 2 - pad, w + pad * 2, h + pad * 2];
   const fine = Math.min(560, 1150 / box[2], 1150 / box[3]);
   const W = Math.max(8, Math.round(box[2] * fine)), H = Math.max(8, Math.round(box[3] * fine));
@@ -2017,13 +2054,13 @@ function temperWord(said, font, wide, tall, area, grid) {
     spare = from === sd ? new Float32Array(W * H) : from;
   }
   const data = new Float32Array(W * H * 4);
-  let deepest = 1e-3;
+  let deepest = 1e-3, depth = 0, inked = 1;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const a = j * W + i, l = Math.max(i - 2, 0), r = Math.min(i + 2, W - 1), d = Math.max(j - 2, 0), u = Math.min(j + 2, H - 1);
-    data[a * 4] = sd[a] / fine;
+    data[a * 4] = soft[a] / fine;
     data[a * 4 + 1] = (soft[j * W + r] - soft[j * W + l]) / 4;
     data[a * 4 + 2] = (soft[u * W + i] - soft[d * W + i]) / 4;
-    if (-sd[a] > deepest) deepest = -sd[a];
+    if (sd[a] < 0) { depth -= sd[a]; inked++; if (-sd[a] > deepest) deepest = -sd[a]; }
   }
   const cells = grid.nx * grid.ny;
   const cover = new Float32Array(cells), deep = new Float32Array(cells), letter = new Float32Array(cells), count = new Float32Array(cells);
@@ -2048,7 +2085,7 @@ function temperWord(said, font, wide, tall, area, grid) {
     let near = 1e9;
     spots.forEach((s, i) => { const d = Math.abs(s.x - x) + Math.abs(s.y - y) * 0.6; if (d < near) { near = d; letter[g] = i; } });
   }
-  return { field: { data, width: W, height: H }, box, cover, deep, letter, units: Math.max(1, spots.length), em };
+  return { field: { data, width: W, height: H }, box, cover, deep, letter, units: Math.max(1, spots.length), em, stroke: Math.max(1, Math.min(deepest, (2 * depth) / inked)) / fine };
 }
 
 /* =================================================================================== core/rand */
@@ -2113,15 +2150,24 @@ function temperHeat(s) {
     f.set(next);
   };
   const warm = () => new Float32Array(n).fill(TEMPER_COOL);
-  return {
+  const still = new InputTrack();
+  const spec = {
     dt: TEMPER_DT,
     every: 30,
-    init: () => ({ skin: warm(), core: warm(), plate: warm(), oxide: new Float32Array(n), wet: new Float32Array(n), torch: [0, 0, 0, 0, 0] }),
+    // The word has been lying in a banked fire: a second of it, so that a loop ends where it began.
+    init: () => {
+      const q = { skin: warm(), core: warm(), plate: warm(), oxide: new Float32Array(n), wet: new Float32Array(n), torch: [0, 0, 0, 0, 0] };
+      for (let i = 70; i > 0; i--) spec.advance(q, -i * TEMPER_DT, still);
+      q.oxide.fill(0);
+      return q;
+    },
     clone: (q) => ({ skin: q.skin.slice(), core: q.core.slice(), plate: q.plate.slice(), oxide: q.oxide.slice(), wet: q.wet.slice(), torch: [...q.torch] }),
     advance(q, t, input) {
       const { skin, core, plate, oxide, wet } = q;
       const now = s.cue(t + TEMPER_DT);
-      for (let i = 0; i < units; i++) set[i] = now.heat(i);
+      // A slab that never gets past dull red is still banked at the same red.
+      const low = clamp((s.peak - 0.55) / 0.85, 0.3, 1), bank = now.bank ** low;
+      for (let i = 0; i < units; i++) set[i] = now.heat(i) ** low;
       even(skin, true); even(core, true); even(plate, false);
       // The torch follows the hand closely. Let go, it swings on a little and goes out by itself.
       const touch = input.at(t + TEMPER_DT), flameAt = q.torch;
@@ -2150,42 +2196,41 @@ function temperHeat(s) {
           const d = ((x - ax - (bx - ax) * p) ** 2 + (y - ay - (by - ay) * p) ** 2) * flame;
           if (d < 7) gain = 1 - Math.exp(-Math.exp(-d) * strength);
         }
-        const roll = (x - now.front) / (x > now.front ? 0.045 : 0.085);
-        const pass = roll * roll < 6 ? 1 - Math.exp(-Math.exp(-roll * roll) * 0.7) : 0;
         if (past > 0 && past < 0.6) wet[i] = Math.max(wet[i], Math.min(1, past * 14));
         if (c > 0.02) {
           let S = skin[i], C = core[i];
-          const want = past > 0 ? 0 : set[letter[i]];
-          if (want > 0) C += (TEMPER_COOL + (s.peak - TEMPER_COOL) * want * (0.79 + 0.23 * deep[i]) - C) * dt * 10;
-          const flow = (C - S) * dt * (want > 0 ? 15 : 4.6);
+          // The last heat runs along inside the letters; it has no edge, only a slope.
+          const roll = (x - now.front) / (x > now.front ? 0.20 : 0.30), wave = now.front > -9 ? Math.exp(-roll * roll) : 0;
+          const want = now.front > -9 ? Math.max(wave * 1.02, bank * clamp((now.front - x) / 0.25)) : past > 0 ? 0 : set[letter[i]];
+          if (want > 0) C += (TEMPER_COOL + (s.peak - TEMPER_COOL) * want * (0.68 + 0.33 * deep[i]) - C) * dt * (now.front > -9 ? 20 : 10);
+          const flow = (C - S) * dt * (now.front > -9 ? 32 : want > 0 ? 15 : 4.6);
           S += flow; C -= flow * (want > 0 ? 0.42 : 0.13);
           // Radiation, more of it where there is a side wall as well.
           const lost = (S * S * S * S - 0.021) * dt * (0.075 + 0.62 * rim[i]);
           S -= lost;
           if (want <= 0) C -= (C - TEMPER_COOL) * dt * 0.7;
-          if (past > 0 && past < 0.42) S -= (S - TEMPER_COOL) * (1 - Math.exp(-dt * 34 * (0.12 + 0.88 * patch[i] * patch[i])));
+          if (past > 0 && past < 0.42) S -= (S - TEMPER_COOL) * (1 - Math.exp(-dt * 34 * (0.42 + 0.58 * patch[i])));
           // Above some 700 degrees water floats on its own steam and takes little; below, it bites.
           if (wet[i] > 0) S -= (S - TEMPER_COOL) * wet[i] * dt * (S > 0.98 ? 1.2 : 6.5);
           S += (1.56 - S) * gain;
           C += (1.42 - C) * gain * 0.45;
-          S += (1.40 - S) * pass;
           if (now.bare && S > 0.56) {
-            const grow = (now.front > -9 ? 26000 : 620) * Math.exp(-8.56 / S) * dt * clamp((S - 0.56) * 3);
+            const grow = (now.front > -9 ? 8200 * Math.exp(-5.5 / S) : 620 * Math.exp(-8.56 / S)) * dt * clamp((S - 0.56) * 3);
             oxide[i] = Math.min(1.2, Math.sqrt(oxide[i] * oxide[i] + grow));
           }
           skin[i] = S; core[i] = C;
         }
         let P = plate[i];
         const edge = c > 0 ? c : Math.max(cover[i - 1] ?? 0, cover[i + 1] ?? 0, cover[i - nx] ?? 0, cover[i + nx] ?? 0) * 0.5;
-        if (edge > 0) P += ((c > 0.02 ? core[i] : core[cover[i - 1] > 0.02 ? i - 1 : cover[i + 1] > 0.02 ? i + 1 : cover[i - nx] > 0.02 ? i - nx : cover[i + nx] > 0.02 ? i + nx : i]) - P) * edge * dt * 0.75;
+        if (edge > 0) P += ((c > 0.02 ? core[i] : core[cover[i - 1] > 0.02 ? i - 1 : cover[i + 1] > 0.02 ? i + 1 : cover[i - nx] > 0.02 ? i - nx : cover[i + nx] > 0.02 ? i + nx : i]) - P) * edge * dt * 2.2;
         P -= (P - TEMPER_COOL) * dt * (1.6 + wet[i] * 7);
         P += (1.5 - P) * gain * 0.92;
-        P += (1.16 - P) * pass;
         plate[i] = P;
         wet[i] *= 1 - dt * (1.1 + 2.2 * Math.max(0, (c > 0.02 ? skin[i] : P) - 0.4));
       }
     },
   };
+  return spec;
 }
 
 /* ==================================================================================== core/sim */
@@ -2267,23 +2312,23 @@ function linear(css) {
 /* =============================================================================== pieces/temper */
 
 /**
- * Temper: a word in hot-rolled steel is heated from inside, a line of water strikes it, and the black
+ * Temper: a word forged into a slab of iron is heated from inside, a line of water strikes it, and the black
  * scale cracks and falls off the metal. The heat is a diffusion on a grid, its colour is Planck's law;
- * scale grows back when a heat front passes over the bare steel, through straw and blue to black.
+ * scale grows back when a last heat runs through the bare steel, through straw and blue to black.
  */
 const temperParams = {
   text: text('HOT', '文字', { max: 40, multiline: true, hint: '可換行；直幅會自動疊成幾行' }),
   font: font('800 "Helvetica Neue", "Arial Black", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'),
-  ground: color('#0a0a0a', '鐵皮顏色', { hint: '字與鋼板表面氧化皮的底色' }),
-  heat: num(1180, '最高溫度', { min: 780, max: 1320, step: 10, unit: '°C', hint: '780 暗紅，1000 橙，1200 以上接近白' }),
+  ground: color('#0a0a0a', '鐵皮顏色', { hint: '整塊鐵表面氧化皮的底色' }),
+  heat: num(1130, '最高溫度', { min: 780, max: 1320, step: 10, unit: '°C', hint: '780 暗紅，1000 橙，1200 以上接近白' }),
   conduct: num(0.55, '導熱', { min: 0, max: 1, hint: '低：熱留在原地；高：很快散到整個字' }),
-  relief: num(0.11, '字的高度', { min: 0.02, max: 0.24, unit: 'em' }),
-  flake: num(0.11, '鱗片大小', { min: 0.05, max: 0.4, unit: 'em' }),
+  relief: num(0.07, '字的高度', { min: 0.015, max: 0.12, unit: 'em' }),
+  forge: num(0.5, '鎚痕', { min: 0, max: 1, hint: '鐵板上每一鎚留下的凹面有多深' }),
+  flake: num(0.075, '鱗片大小', { min: 0.05, max: 0.4, unit: 'em' }),
   quench: num(-97, '水線方向', { min: -180, max: 180, step: 1, unit: '°', hint: '水掃過去的方向：-90 由上往下，0 由左往右' }),
   temper: num(0.65, '回火色', { min: 0, max: 1, hint: '裸鋼重新受熱時由草黃轉藍的彩度' }),
-  glow: num(1, '輻射光', { min: 0, max: 2, hint: '熱字照在鋼板上的光' }),
-  shimmer: num(0.6, '熱浪', { min: 0, max: 1.5, hint: '熱空氣讓後方晃動的程度' }),
-  light: num(152, '主燈方向', { min: -180, max: 180, step: 1, unit: '°', hint: '貼著鋼板打過來的方向：90 = 上，180 = 左' }),
+  glow: num(1, '輻射光', { min: 0, max: 2, hint: '熱字照在周圍鐵皮上的光' }),
+  light: num(152, '主燈方向', { min: -180, max: 180, step: 1, unit: '°', hint: '貼著鐵板打過來的方向：90 = 上，180 = 左' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '水線和鱗片的動態模糊，0 = 關閉' }),
 };
 
@@ -2292,18 +2337,17 @@ function temperScore() {
   return {
     tracks: {
       heat: { label: '加熱', each: 0.09, keys: [
-        { t: 0, v: 0.84, e: [0.3, 0, 0.4, 1] }, { t: 0.45, v: 0.68, e: 'linear' }, { t: 0.95, v: 0.74, e: [0.7, 0, 0.3, 1] }, { t: 1.5, v: 0.90, e: [0.7, 0, 0.4, 1] },
-        { t: 2.1, v: 1.03, e: 'linear' }, { t: strike - 0.3, v: 1.03, e: 'hold' }, { t: strike, v: 0 },
+        { t: 0, v: 0.72, e: 'linear' }, { t: 0.12, v: 0.72, e: [0.4, 0, 0.3, 1] }, { t: 0.75, v: 0.84, e: 'linear' }, { t: 1.2, v: 0.86, e: [0.7, 0, 0.3, 1] },
+        { t: 1.95, v: 1.03, e: 'linear' }, { t: strike - 0.3, v: 1.03, e: 'hold' }, { t: strike, v: 0 },
       ] },
       jet: { label: '水線', count: 1, keys: [{ t: strike, v: 0, e: [0.3, 0.1, 0.7, 0.9] }, { t: struck, v: 1 }] },
       front: { label: '熱鋒', count: 1, keys: [{ t: hold, v: 0, e: [0.3, 0.12, 0.7, 0.9] }, { t: out, v: 1 }] },
       lamp: { label: '主燈', count: 1, keys: [
-        { t: 0, v: 1.65, e: [0.3, 0, 0.4, 1] }, { t: 0.75, v: 0.4, e: 'linear' }, { t: strike, v: 0.42, e: [0.3, 0, 0.3, 1] }, { t: clean, v: 1.1, e: 'linear' }, { t: hold - 0.15, v: 1.1, e: curves.swing }, { t: hold + 0.6, v: 0.45, e: 'linear' }, { t: out - 0.1, v: 0.45, e: curves.swing }, { t: end - 0.1, v: 1.65 },
+        { t: 0, v: 2.6, e: 'linear' }, { t: 0.5, v: 2.4, e: [0.4, 0, 0.4, 1] }, { t: 2, v: 0.75, e: 'linear' }, { t: strike, v: 0.7, e: [0.3, 0, 0.3, 1] }, { t: strike + 0.55, v: 1.45, e: 'linear' }, { t: clean, v: 1.5, e: 'linear' }, { t: hold - 0.15, v: 1.5, e: curves.swing }, { t: hold + 0.9, v: 1.2, e: 'linear' }, { t: out - 0.4, v: 1.2, e: curves.swing }, { t: end, v: 2.6 },
       ] },
-      sweep: { label: '柔光箱', count: 1, keys: [{ t: 0, v: 0.5, e: 'linear' }, { t: strike, v: -0.5, e: [0.3, 0, 0.2, 1] }, { t: clean + 0.2, v: 0.16, e: 'linear' }, { t: hold, v: -0.42, e: 'linear' }, { t: end, v: 0.5 }] },
+      sweep: { label: '柔光箱', count: 1, keys: [{ t: 0, v: 0.2, e: 'linear' }, { t: strike, v: 0.5, e: [0.3, 0, 0.2, 1] }, { t: clean + 0.2, v: 0.1, e: 'linear' }, { t: hold, v: -0.3, e: 'linear' }, { t: end, v: 0.2 }] },
       orbit: { label: '鏡頭側移', count: 1, keys: [{ t: 0, v: -1, e: 'linear' }, { t: hold, v: 1, e: curves.swing }, { t: end, v: -1 }] },
       camera: { label: '鏡頭距離', count: 1, keys: [{ t: 0, v: 1, e: 'linear' }, { t: strike, v: 0.965, e: [0.05, 0.9, 0.2, 1] }, { t: strike + 0.5, v: 0.99, e: 'linear' }, { t: hold, v: 0.965, e: curves.swing }, { t: end, v: 1 }] },
-      bath: { label: '水面起伏', count: 1, keys: [{ t: 0, v: 0.12, e: 'linear' }, { t: strike + 0.1, v: 0.12, e: curves.snap }, { t: struck + 0.1, v: 1, e: [0.1, 0.6, 0.3, 1] }, { t: hold, v: 0.12 }] },
     },
     marks: [{ t: strike, label: '水線' }, { t: strike + 0.75, label: '剝落' }, { t: hold, label: '熱鋒' }],
     hold,
@@ -2313,7 +2357,10 @@ function temperScore() {
 
 const TEMPER_TILE = 1024;
 const TEMPER_TAN = 0.27;
-const TEMPER_PITCH = 0.17;
+/** The camera leans over the slab from one side. */
+const TEMPER_PITCH = 0.34;
+const TEMPER_YAW = 0.30;
+const TEMPER_ROLL = 0.045;
 const TEMPER_AIR = 640;                      // most flakes in the air at once
 const temperTurn = (deg) => [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
 
@@ -2321,12 +2368,14 @@ const temperTurn = (deg) => [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Ma
  * Colour of a black body between 600 and 1700 K. Its hue is Planck's; its brightness, which really spans
  * a factor of a million, is laid down the way negative film does it: compressed, then rolled off to white.
  */
-function temperRamp() {
+function temperRamp(peak) {
+  // The photographer opens up for a dull red and stops down for a white heat, though never all the way.
+  const ref = 1050 * Math.sqrt(peak / 1.4);
   const n = 256, out = new Float32Array(n * 2 * 4);
   const waves = [0.64, 0.55, 0.46];
   for (let i = 0; i < n; i++) {
     const k = (0.6 + ((i + 0.5) / n) * 1.1) * 1000;
-    const red = Math.exp(22481 * (1 / 1050 - 1 / k)), level = red ** 0.56;
+    const red = Math.exp(22481 * (1 / ref - 1 / k)), level = red ** 0.56;
     const light = waves.map((w) => level * Math.exp((-14388 * (1 / w - 1 / 0.64)) / k) ** 0.92);
     // Film bleeds a little of the red record into the green one, and in the end into all three.
     const spill = [0, 0.085 * Math.max(0, level - 1.6) ** 1.1, 0.035 * Math.max(0, level - 4.5) ** 1.25];
@@ -2347,6 +2396,8 @@ function temperMount(host) {
   const glows = g.program(quadVert, temperGlowFrag);
   const sum = g.program(quadVert, temperShedFrag);
   const blur = g.program(quadVert, temperBlurFrag);
+  const hammer = g.program(quadVert, temperForgeFrag);
+  const reliefs = g.program(quadVert, temperReliefFrag);
   const breakUp = g.program(quadVert, temperCellFrag);
   const [scaleTile, steelTile] = [temperScaleFrag, temperSteelFrag].map((frag) => {
     const tile = g.target(TEMPER_TILE, TEMPER_TILE);
@@ -2359,12 +2410,13 @@ function temperMount(host) {
     for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.REPEAT);
     return tile;
   });
-  const ramp = g.texture({ data: temperRamp(), width: 256, height: 2, channels: 4 });
+  let exposed = 0;
   const field = g.target(8, 8, { float: true });
   const glow = g.target(8, 8, { float: true });
   const near = [0, 1].map(() => g.target(8, 8, { float: true })), far = [0, 1].map(() => g.target(8, 8, { float: true }));
   const light = [0, 1].map(() => g.target(8, 8, { float: true }));
   const cell = g.target(8, 8, { float: true });
+  const forge = g.target(8, 8, { float: true }), relief = g.target(8, 8, { float: true }), skin = g.target(8, 8, { float: true });
 
   /* Textures that are filled again when the word or the grid changes. */
   const sheet = (linearly) => {
@@ -2382,7 +2434,7 @@ function temperMount(host) {
     t.width = width;
     t.height = height;
   };
-  const wordTex = sheet(true), letterTex = sheet(true), plateTex = sheet(true), stateTex = sheet(false), seedTex = sheet(false);
+  const ramp = sheet(true), wordTex = sheet(true), letterTex = sheet(true), plateTex = sheet(true), stateTex = sheet(false), seedTex = sheet(false);
   const air = { place: new Float32Array(TEMPER_AIR * 4), turn: new Float32Array(TEMPER_AIR * 4), fly: new Float32Array(TEMPER_AIR * 4), who: new Float32Array(TEMPER_AIR * 4) };
   const cards = g.mesh({
     corner: { size: 2, data: new Float32Array([-1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1]) },
@@ -2390,7 +2442,9 @@ function temperMount(host) {
     fly: { size: 4, data: air.fly, instanced: true }, who: { size: 4, data: air.who, instanced: true },
   }, ['corner', 'place', 'turn', 'fly', 'who']);
 
-  let wide = 1.6, tall = 1, bath = -0.33;    // stage in world units, height of the water
+  let wide = 1.6, tall = 1;                  // stage in world units
+  let aim = [0, 0], away = 1;                // where the camera looks, and from how far
+  let land = [-1, -1, 2, 2];                 // the part of the slab it can see: left, bottom, width, height
   let grid = { nx: 8, ny: 8, cell: 0.1, x0: 0, y0: 0 };
   let word = null;
   let letters = new Float32Array(0), plates = new Float32Array(0);
@@ -2398,40 +2452,88 @@ function temperMount(host) {
   let shed = [];
   let span = [0, 0];                         // from the first crack to the last flake
   let sim = null;
-  let simKey = '', cellKey = '', wordKey = '';
+  let simKey = '', cellKey = '', wordKey = '', landKey = '';
 
   /* ---- camera: depends on time only, so it can also turn a finger into a place on the steel ---- */
-  const camera = (t) => {
-    const s = host.score, D = (tall / 2 / TEMPER_TAN) * at(s, 'camera', t);
-    const yaw = 0.10 * at(s, 'orbit', t), cp = Math.cos(TEMPER_PITCH), sp = Math.sin(TEMPER_PITCH), cy = Math.cos(yaw), sy = Math.sin(yaw);
-    const f = [-sy * cp, -sp, -cy * cp];
-    return { eye: [-f[0] * D, -f[1] * D, -f[2] * D], f, r: [cy, 0, -sy], u: [-sy * sp, cp, -cy * sp], D };
+  const view = (orbit, near1) => {
+    const upright = tall > wide, D = away * near1;
+    const yaw = (upright ? 0.6 : 1) * TEMPER_YAW + 0.055 * orbit, pitch = TEMPER_PITCH + 0.02 * orbit, roll = (upright ? 0.5 : 1) * TEMPER_ROLL;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw), cr = Math.cos(roll), sr = Math.sin(roll);
+    const f = [-sy * cp, sp, -cy * cp], a = [cy, 0, -sy], b = [sy * sp, cp, cy * sp];
+    return { eye: [aim[0] - f[0] * D, aim[1] - f[1] * D, -f[2] * D], f, r: a.map((q, i) => q * cr + b[i] * sr), u: b.map((q, i) => q * cr - a[i] * sr) };
   };
+  const camera = (t) => view(at(host.score, 'orbit', t), at(host.score, 'camera', t));
   const pick = (x, y, t) => {
     const c = camera(t), a = (x * 2 - 1) * TEMPER_TAN * (wide / tall), b = (1 - y * 2) * TEMPER_TAN;
     const d = [0, 1, 2].map((i) => c.f[i] + c.r[i] * a + c.u[i] * b);
     const k = (rise() - c.eye[2]) / d[2];
     return [c.eye[0] + d[0] * k, c.eye[1] + d[1] * k];
   };
-  const rise = () => host.opts.relief * (word?.em ?? 0.3);
+  // A thin stroke cannot stand as high as a thick one: it would be all flank and no face.
+  const flank = () => Math.min(rise() + 0.008, word.stroke * 0.62);
+  const rise = () => { const h = host.opts.relief * word.em, most = word.stroke * 0.62; return (h * most) / Math.hypot(h, most); };
+
+  /** Camera distance and aim at which the word fills the frame and stays whole wherever the camera drifts to. */
+  function frameWord() {
+    const [bx, by, bw, bh] = word.box, pad = TEMPER_PAD, tx = (TEMPER_TAN * wide) / tall, ty = TEMPER_TAN;
+    aim = [0, 0];
+    away = tall / 2 / TEMPER_TAN;
+    for (let round = 0; round < 12; round++) {
+      const seen = [1e9, -1e9, 1e9, -1e9];
+      for (const orbit of [-1, 1]) {
+        const c = view(orbit, 0.965);
+        for (const x of [bx + pad, bx + bw - pad]) for (const y of [by + pad, by + bh - pad]) for (const z of [0, rise()]) {
+          const d = [x - c.eye[0], y - c.eye[1], z - c.eye[2]], on = (a) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2], w = on(c.f);
+          const sx = on(c.r) / w / tx, sy = on(c.u) / w / ty;
+          seen[0] = Math.min(seen[0], sx); seen[1] = Math.max(seen[1], sx); seen[2] = Math.min(seen[2], sy); seen[3] = Math.max(seen[3], sy);
+        }
+      }
+      aim[0] += ((seen[0] + seen[1]) / 2) * tx * away; aim[1] += ((seen[2] + seen[3]) / 2) * ty * away;
+      away *= mix(1, Math.max((seen[1] - seen[0]) / 1.88, (seen[3] - seen[2]) / 1.84), 0.8);
+    }
+    const reach = [1e9, 1e9, -1e9, -1e9];
+    for (const orbit of [-1, 1]) for (const a of [-1.03, 1.03]) for (const b of [-1.03, 1.03]) {
+      const c = view(orbit, 1), d = [0, 1, 2].map((i) => c.f[i] + c.r[i] * a * tx + c.u[i] * b * ty), k = -c.eye[2] / Math.min(d[2], -0.2);
+      const x = c.eye[0] + d[0] * k, y = c.eye[1] + d[1] * k;
+      reach[0] = Math.min(reach[0], x); reach[1] = Math.min(reach[1], y); reach[2] = Math.max(reach[2], x); reach[3] = Math.max(reach[3], y);
+    }
+    land = [reach[0], reach[1], reach[2] - reach[0], reach[3] - reach[1]];
+    landKey = '';
+  }
+
+  /** Hammer the slab: heights, slopes, scale and the lamp's shadows, worked out once. */
+  function setLand() {
+    const o = host.opts, W = word, key = [o.light, o.forge, o.seed, g.canvas.height > 900].join();
+    if (key === landKey) return;
+    landKey = key;
+    const fine = Math.min(1500 / Math.max(land[2], land[3]), (g.canvas.height > 900 ? 1.3 : 1.05) * Math.min(g.canvas.width, g.canvas.height));
+    const w = Math.round(land[2] * fine), h = Math.round(land[3] * fine);
+    [forge, relief, skin].forEach((q) => g.resize(q, w, h));
+    gl.disable(gl.DEPTH_TEST);
+    g.blend('off');
+    g.begin(forge);
+    hammer.use({ word: wordTex, box: [W.box[0], W.box[1], 1 / W.box[2], 1 / W.box[3]], land, make: [rise(), flank(), o.forge * 2, (o.seed % 97) + 1] });
+    g.draw();
+    [relief, skin].forEach((q, side) => {
+      g.begin(q);
+      reliefs.use({ forge, lamp: lampAt(1), pace: [1 / w, 1 / h, 1 / land[2], 1 / land[3]], side, reach: rise() * 1.6 + 0.012 });
+      g.draw();
+    });
+  }
+  const lampAt = (level) => {
+    const [lx, ly] = temperTurn(host.opts.light), low = 0.34, len = Math.hypot(1, low);
+    return [lx / len, ly / len, low / len, level];
+  };
 
   function setWord() {
     const o = host.opts, short = Math.min(host.width, host.height);
     wide = host.width / short;
     tall = host.height / short;
-    const upright = tall > wide;
-    const cellSize = Math.max(1 / 76, Math.sqrt((wide * 1.16 * tall * 1.1) / 11500));
-    const nx = Math.ceil((wide * 1.16) / cellSize), ny = Math.ceil((tall * 1.1) / cellSize);
+    const cellSize = Math.max(1 / 76, Math.sqrt((wide * 1.2 * tall * 1.2) / 11500));
+    const nx = Math.ceil((wide * 1.2) / cellSize), ny = Math.ceil((tall * 1.2) / cellSize);
     grid = { nx, ny, cell: cellSize, x0: (-nx * cellSize) / 2, y0: (-ny * cellSize) / 2 };
-    // The word stands just above the water, near enough to see itself; what is left over is shared between water and air.
-    const shore = 0.045, least = tall * (upright ? 0.12 : 0.15), air = 0.075;
-    word = temperWord(o.text, o.font, wide, tall, {
-      width: wide * (0.885 - 0.36 * o.relief), height: tall - least - shore - air,
-      place: (h) => {
-        bath = -tall / 2 + Math.max(least, Math.min(tall * 0.32, (tall - h - shore) * 0.6));
-        return bath + shore + h / 2;
-      },
-    }, grid);
+    word = temperWord(o.text, o.font, wide, tall, { width: wide * 0.96, height: tall * 0.96 }, grid);
+    frameWord();
     fill(wordTex, word.field.width, word.field.height, word.field.data);
     letters = new Float32Array(nx * ny * 4);
     plates = new Float32Array(nx * ny * 4);
@@ -2449,7 +2551,7 @@ function temperMount(host) {
     // The line comes from outside the frame and leaves it.
     const ends = [-1, 1].flatMap((a) => [-1, 1].map((b) => (a * wide * way[0] + b * tall * way[1]) / 2));
     jetSpan = [Math.min(...ends) - 0.12, Math.max(...ends) + 0.12];
-    const size = Math.max(o.flake * W.em, Math.sqrt((W.box[2] * W.box[3]) / 2600));
+    const size = Math.max(o.flake * W.em, 0.045, Math.sqrt((W.box[2] * W.box[3]) / 2600));
     const nx = Math.ceil(W.box[2] / size) + 1, ny = Math.ceil(W.box[3] / size) + 1;
     const seeds = new Float32Array(nx * ny * 4), state = new Float32Array(nx * ny * 4);
     const passes = (d) => {
@@ -2497,8 +2599,9 @@ function temperMount(host) {
     if (key === simKey && sim) return;
     simKey = key;
     const last = span[1];
-    const start = -wide / 2 - 0.12, goes = wide + 0.55;
+    const start = word.box[0] - 0.05, goes = word.box[2] + 0.55;
     const none = s.tracks.front.keys[0].t;
+    if (exposed !== o.heat) { exposed = o.heat; fill(ramp, 256, 2, temperRamp((o.heat + 273) / 1000)); }
     sim = new Sim(temperHeat({
       grid, word: word, peak: (o.heat + 273) / 1000, conduct: o.conduct, seed: o.seed, way: temperTurn(o.quench), hand: pick,
       cue: (t) => ({
@@ -2506,6 +2609,7 @@ function temperMount(host) {
         jet: at(s, 'jet', t) > 0 ? mix(jetSpan[0], jetSpan[1], at(s, 'jet', t)) + Math.max(0, t - s.tracks.jet.keys[s.tracks.jet.keys.length - 1].t) * 9 : -99,
         // A visitor's take goes on past the hold: then the front stays where it is.
         front: t > none && leaving ? start + goes * at(s, 'front', t) : -99,
+        bank: s.tracks.heat.keys[0].v,
         bare: t > last + 0.3,
       }),
     }), host.input);
@@ -2523,7 +2627,7 @@ function temperMount(host) {
     fill(plateTex, grid.nx, grid.ny, plates);
   }
 
-  /** Flakes that have let go and have not reached the water yet. */
+  /** Flakes that have let go and have not left the picture yet. */
   function airborne(t) {
     let n = 0;
     const up = rise();
@@ -2533,7 +2637,7 @@ function temperMount(host) {
       const [, , , , , a, b] = f.r;
       const lift = 0.35 + 0.5 * a, vx = (f.r[0] - 0.5) * 0.35;
       const x = f.x + vx * age, y = f.y + 0.10 * a * age - 2.6 * age * age, z = up + 0.004 + lift * 0.45 * age * Math.exp(-age * 1.5);
-      if (y < bath - f.size) continue;
+      if (y < land[1] - f.size) continue;
       const vy = 0.10 * a - 5.2 * age;
       // It peels from one side, then tumbles about that same axis.
       const spin = (5 + 13 * b) * age * (0.35 + 0.65 * smooth(0, 0.25, age)), dir = f.r[4] * 6.283, ca = Math.cos(dir), sa = Math.sin(dir), cs = Math.cos(spin);
@@ -2541,7 +2645,7 @@ function temperMount(host) {
       const own = 1.5 * (f.r[3] - 0.5) * age, co = Math.cos(own), so = Math.sin(own);
       const m = [ca * ca * squeeze + sa * sa, ca * sa * (squeeze - 1), ca * sa * (squeeze - 1), sa * sa * squeeze + ca * ca];
       const k = n * 4;
-      air.place.set([x, y, z, f.size * 1.7], k);
+      air.place.set([x, y, z, f.size * 1.5], k);
       air.turn.set([m[0] * co - m[1] * so, m[0] * so + m[1] * co, m[2] * co - m[3] * so, m[2] * so + m[3] * co], k);
       const face = Math.sin(spin) * Math.sign(cs || 1);
       air.fly.set([vx, vy, ca * face, sa * face], k);
@@ -2562,6 +2666,7 @@ function temperMount(host) {
     onInput: (t) => sim?.forget(t),
     draw({ t, clock, still, quality }) {
       const { opts: o, score: s } = host, W = word;
+      setLand();
       setCells();
       setHeat();
       // Past the hold either the exit plays or a visitor's take goes on; they are different futures.
@@ -2595,45 +2700,42 @@ function temperMount(host) {
         g.draw();
       });
 
-      const cam = camera(t);
+      const cam = camera(t), base = view(0, 1).eye;
       const h = g.canvas.height;
       const blow = clock - s.tracks.jet.keys[0].t - 0.12;
       if (blow > 0 && blow < 1.2) cam.eye[1] += 0.006 * Math.exp(-blow * 7) * Math.sin(blow * 44);
-      const lens = [(TEMPER_TAN * wide) / tall, TEMPER_TAN, (cam.D * TEMPER_TAN * 2) / h, bath];
-      const [lx, ly] = temperTurn(o.light), low = 0.36, level = at(s, 'lamp', t);
-      const len = Math.hypot(1, low);
-      const lamp = [lx / len, ly / len, low / len, level];
-      const sweep = at(s, 'sweep', t);
-      const card = [lx * 0.42 + 0.55 * sweep, 0.16 + ly * 0.18, level, level * 1.1];
+      const lens = [(TEMPER_TAN * wide) / tall, TEMPER_TAN, (TEMPER_TAN * 2) / h, 0];
+      const level = at(s, 'lamp', t), lamp = lampAt(level);
+      const far1 = Math.max(wide * Math.abs(lamp[0]), tall * Math.abs(lamp[1])) * 0.75;
+      const toEye = Math.hypot(base[0] - aim[0], base[1] - aim[1], base[2]);
+      const card = [-(base[0] - aim[0]) / toEye - Math.sign(lamp[0] || 1) * 0.5 * at(s, 'sweep', t), -(base[1] - aim[1]) / toEye, level, level * 0.85];
       const way = temperTurn(o.quench), open = o.shutter / 360 / 24;
       const jetT = (q) => mix(jetSpan[0], jetSpan[1], at(s, 'jet', q));
       const line = jetT(t), jetKeys = s.tracks.jet.keys;
       const raining = t > jetKeys[0].t && t < jetKeys[jetKeys.length - 1].t + 0.35 ? 1 : 0;
-      const wave = at(s, 'bath', t), round = t / s.end;
-      const boxes = { box: [W.box[0], W.box[1], 1 / W.box[2], 1 / W.box[3]], gridBox: [grid.x0, grid.y0, 1 / (grid.nx * grid.cell), 1 / (grid.ny * grid.cell)] };
-      const view = { eye: cam.eye, camR: cam.r, camU: cam.u, camF: cam.f, lens };
+      const boxes = { box: [W.box[0], W.box[1], 1 / W.box[2], 1 / W.box[3]], gridBox: [grid.x0, grid.y0, 1 / (grid.nx * grid.cell), 1 / (grid.ny * grid.cell)], landBox: [land[0], land[1], 1 / land[2], 1 / land[3]] };
+      const see = { eye: cam.eye, camR: cam.r, camU: cam.u, camF: cam.f, lens };
       // Scale is a dark thing: a light colour is taken as a lighter scale, never as white paint.
       const own = linear(o.ground), tint = own.slice(0, 3).map((c) => c / (1 + 2.6 * (0.3 * own[0] + 0.6 * own[1] + 0.1 * own[2])));
       g.begin(null);
       paint.use({
-        ...view, ...boxes, word: wordTex, cell, field, plateMap: plateTex, shed: light[0], shedFrom: light[1], glowFar: far[0], scaleTile, steelTile, state: stateTex, ramp,
-        lamp, card, jet: [way[0], way[1], line + Math.max(0, t - jetKeys[jetKeys.length - 1].t) * 4, Math.abs(jetT(t + open / 2) - jetT(t - open / 2))],
-        bath: [round * 2, round, -round, round * 2], heatwave: [0, -round * 8, -round * 13, o.shimmer],
-        tint, now: t, rise: rise(), bevel: 0.028 * W.em, swell: 0.03 + 0.30 * wave, radiate: o.glow, tempered: o.temper, spray: raining, stage: t < span[0] ? 0 : t > span[1] ? 2 : 1, lens0: Math.max(wide * Math.abs(lx), tall * Math.abs(ly)) * 0.62,
+        ...see, ...boxes, word: wordTex, cell, field, plateMap: plateTex, shed: light[0], shedFrom: light[1], relief, skin, scaleTile, steelTile, state: stateTex, ramp,
+        lamp, stand: [lamp[0] * far1, lamp[1] * far1, 0, 2.6], card, jet: [way[0], way[1], line + Math.max(0, t - jetKeys[jetKeys.length - 1].t) * 4, Math.abs(jetT(t + open / 2) - jetT(t - open / 2))],
+        tint, now: t, rise: rise(), wall: flank() * 0.55, radiate: o.glow, tempered: o.temper, spray: raining, stage: t < span[0] ? 0 : t > span[1] ? 2 : 1, cold: 0.05,
       });
       g.draw();
       const n = airborne(t);
       if (n) {
         g.blend('over');
-        flakes.use({ ...view, box: boxes.box, open, taps: still ? 6 : 3, cell, word: wordTex, scaleTile, lamp, tint, mirror: 1 });
+        flakes.use({ ...see, box: boxes.box, landBox: boxes.landBox, skin, open, taps: still ? 6 : 2, cell, word: wordTex, scaleTile, lamp, tint, fall: [1, -lamp[0] / lamp[2], -lamp[1] / lamp[2]] });
         g.draw(cards, gl.TRIANGLES, n);
-        flakes.use({ mirror: 0, taps: still ? 8 : quality > 0.75 ? 5 : 4 });
+        flakes.use({ fall: [0, 0, 0], taps: still ? 8 : quality > 0.75 ? 5 : 4 });
         g.draw(cards, gl.TRIANGLES, n);
         g.blend('off');
       }
     },
     dispose: () => {
-      [wordTex, letterTex, plateTex, stateTex, seedTex].forEach((x) => gl.deleteTexture(x.tex));
+      [ramp, wordTex, letterTex, plateTex, stateTex, seedTex].forEach((x) => gl.deleteTexture(x.tex));
       g.dispose();
     },
   };

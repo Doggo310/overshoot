@@ -14,7 +14,7 @@ export const entry: Entry = {
       name: 'HOLD TIGHT',
       options: {
         text: 'HOLD\nTIGHT', font: '900 "OS Wide", "OS Sans TC", sans-serif', skin: '#0b0b0b',
-        suction: 1.35, swell: 1.4, bounce: 0.85, depth: 0.9, round: 0.12, folds: 0.75, gloss: 1, light: 28,
+        suction: 1.35, swell: 1.4, bounce: 0.85, depth: 0.9, round: 0.12, folds: 0.3, gloss: 1, light: 28,
       },
     },
     {
@@ -28,14 +28,14 @@ export const entry: Entry = {
       name: 'SEALED',
       options: {
         text: 'SEALED', font: '400 "OS Tall", "OS Sans TC", sans-serif', skin: '#c9cbcd', finish: 'foil',
-        suction: 1.6, swell: 0.35, bounce: 0, depth: 0.8, round: 0.2, folds: 0.6, gloss: 0.85, light: -10,
+        suction: 1.6, swell: 0.35, bounce: 0, depth: 0.8, round: 0.2, folds: 0.3, gloss: 0.85, light: -10,
       },
     },
   ],
   ground: '#b01505',
   notes: [
     '粗體、筆畫之間有空隙的字最好看：抽氣輕時膜會跨過去，抽到底才陷進每個字縫。',
-    '字的轉角會拉出皺褶，位置由字形決定，換字就換一組；不想要就把「拉扯皺褶」調到 0。',
+    '「拉扯皺褶」調高，膜會在字與字之間、字與框角之間拉出幾道長皺褶；位置由字形決定，空間不夠就不出現。',
     '按住膜會把空氣擠走；封死之後再按，手指底下會跑出一顆氣泡，拖著走，放手就被吸平。',
     '矽膠適合低吸力、大圓角；金屬箔不會回彈，請把「彈性」調低。',
     '膜是逐格模擬的。第一次跳到後段要補算，約需 0.1–0.4 秒，之後就有存檔。',

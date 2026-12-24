@@ -191,8 +191,8 @@ export function sequinField(text: string, font: string, W: number, H: number, si
 /* ---- motion ---- */
 
 export interface SequinFeel { weight: number; bounce: number; disorder: number; seed: number }
-/** What the score says at one moment: how far each stroke of the hand has come (0..1 crosses the stage), and the draught from below. */
-export interface SequinCue { up: number; down: number; gust: number }
+/** What the score says at one moment: how far each stroke of the hand has come (0..1 crosses the stage), the draught from below, and how firmly every disc is led back to where the film began. */
+export interface SequinCue { up: number; down: number; gust: number; home: number }
 export interface SequinState {
   /** Angle: 0 = hanging, dark side out; π = turned over. And its speed. */
   a: Float32Array;
@@ -210,6 +210,8 @@ export interface SequinState {
 const UP = 14, DOWN = 194;
 /** Discs answer a stroke or a draught a little late, each by its own number of steps. */
 const LAGS = 24;
+/** Half the width of the ridge of discs under a resting hand; 1 crosses the stage. */
+const GRIP = 0.042;
 
 export function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) => SequinCue, pick: (x: number, y: number, t: number) => [number, number]) {
   const { count: N } = f;
@@ -221,7 +223,7 @@ export function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) =
   const front = (x: number, y: number, deg: number, seed: number) => {
     const a = (deg * Math.PI) / 180, u = (x * Math.cos(a) + y * Math.sin(a)) / reach, w = (y * Math.cos(a) - x * Math.sin(a)) / reach;
     // An arm swings, so the front is an arc; and fingers are not all the same length.
-    return 0.5 + 0.5 * (u + 0.28 * w * w) - 0.022 * Math.cos(w * 15 + seed) - 0.016 * noise1(w * 9 + 4, seed);
+    return 0.5 + 0.5 * (u + 0.28 * w * w) - 0.012 * Math.cos(w * 11 + seed) - 0.009 * noise1(w * 9 + 4, seed);
   };
   for (let i = 0; i < N; i++) {
     const h = (k: number) => hash(i, feel.seed, k);
@@ -239,6 +241,10 @@ export function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) =
     // Two in a hundred stick, and come loose a moment after everybody else.
     late[i] = !f.ink[i] && h(12) < 0.02 ? 1 + Math.floor(h(13) * 3) : 0;
   }
+  /** Where a disc stands while the hand of the first stroke rests at `e` past it: behind the hand turned over, ahead of it not yet, under it half way. */
+  const under = (i: number, e: number) => low[i] + (high[i] - low[i]) * smooth(-GRIP, GRIP, e);
+  const first = new Float32Array(N), start = cue(0).up;
+  for (let i = 0; i < N; i++) first[i] = under(i, start - c1[i]);
   const inch = 2 * reach;
   const ups = new Float64Array(4), upV = new Float64Array(4), downs = new Float64Array(4), downV = new Float64Array(4), gusts = new Float64Array(LAGS);
   const swift = 27 / Math.sqrt(feel.weight);
@@ -250,7 +256,7 @@ export function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) =
 
   return {
     low, high,
-    init: (): SequinState => ({ a: low.slice(), v: new Float32Array(N), hx: 0, hy: 0, hu: 0, hv: 0, press: 0, down: false }),
+    init: (): SequinState => ({ a: first.slice(), v: new Float32Array(N), hx: 0, hy: 0, hu: 0, hv: 0, press: 0, down: false }),
     clone: (s: SequinState): SequinState => ({ ...s, a: s.a.slice(), v: s.v.slice() }),
     advance(s: SequinState, t: number, input: InputTrack) {
       for (let k = 0; k < 4; k++) {
@@ -260,6 +266,8 @@ export function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) =
       }
       let blowing = false;
       for (let k = 0; k < LAGS; k++) { gusts[k] = cue(t - (k / LAGS) * 0.3).gust; blowing ||= gusts[k] > 0; }
+      // The hand rests on the wall before it strokes.
+      const rest = 1 - smooth(0.35, 0.9, Math.abs(upV[0])), home = cue(t).home;
       /* the visitor's hand */
       const touch = input.at(t);
       const from: [number, number] = [s.hx, s.hy];
@@ -294,7 +302,7 @@ export function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) =
       for (let i = 0; i < N; i++) {
         let q = a[i], w = v[i];
         const g = gusts[lag[i]];
-        if (w === 0 && g <= 0 && !active) {
+        if (w === 0 && g <= 0 && !active && home === 0) {
           // Asleep, unless a stroke is passing.
           const k = late[i];
           if (Math.abs(ups[k] - c1[i]) > 0.05 && Math.abs(downs[k] - c2[i]) > 0.05) continue;
@@ -318,15 +326,26 @@ export function sequinWorld(f: SequinField, feel: SequinFeel, cue: (t: number) =
             w += (push * (limit < 1.9 ? Math.min(1, room * 2.5) : 1) - w) * hold * Math.min(1, (1 - d / palm) * 3 + 0.25);
           }
         }
+        const e0 = ups[0] - c1[i];
+        if (rest > 0 && home === 0 && e0 > -GRIP && e0 < GRIP) {
+          const want = under(i, e0);
+          w += dt * rest * (2600 * (want - q) - 95 * w);
+        }
         const sn = Math.sin(q), cs = Math.cos(q);
         // The thread holds a disc at either end, its weight pulls it down.
-        w += dt * spring[i] * (-84 * cs - 30 * sn);
+        w += dt * spring[i] * (1 - home) * (-84 * cs - 30 * sn);
         if (blowing && g > 0) {
           const flutter = 0.13 * Math.sin(t * (23 + 17 * spring[i]) + i * 2.4) + 0.1 * Math.sin(t * 9 + f.x[i] * 0.35 + f.y[i] * 0.22);
           w += dt * g * (900 * (1.42 + flutter - q) - 34 * w);
         }
+        if (home > 0) {
+          // Whatever a disc weighs and wherever the draught has left it, it is back before the film starts over.
+          const pull = home * home * home;
+          w += dt * pull * (2600 * (first[i] - q) - 95 * w);
+        }
         w *= drag;
         q += w * dt;
+        if (home >= 1) { q = first[i]; w = 0; }
         if (q < low[i]) { q = low[i]; w = w < -1.1 ? Math.min(-w * keep[i], jump[i]) : 0; }
         else if (q > high[i]) { q = high[i]; w = w > 1.1 ? Math.max(-w * keep[i], -jump[i]) : 0; }
         a[i] = q;

@@ -148,15 +148,15 @@
    "webgl2": true,
    "ts": {
     "file": "caustic.ts",
-    "bytes": 137409,
-    "gzip": 46954,
-    "lines": 2906
+    "bytes": 143136,
+    "gzip": 48851,
+    "lines": 2989
    },
    "js": {
     "file": "caustic.js",
-    "bytes": 119013,
-    "gzip": 41424,
-    "lines": 2582
+    "bytes": 124530,
+    "gzip": 43274,
+    "lines": 2665
    },
    "core": [
     "params",
@@ -182,15 +182,15 @@
    "webgl2": true,
    "ts": {
     "file": "grain.ts",
-    "bytes": 130448,
-    "gzip": 45859,
-    "lines": 2904
+    "bytes": 133279,
+    "gzip": 46759,
+    "lines": 2947
    },
    "js": {
     "file": "grain.js",
-    "bytes": 110707,
-    "gzip": 39599,
-    "lines": 2507
+    "bytes": 113134,
+    "gzip": 40396,
+    "lines": 2548
    },
    "core": [
     "params",
@@ -322,15 +322,15 @@
    "webgl2": true,
    "ts": {
     "file": "mirror.ts",
-    "bytes": 122125,
-    "gzip": 42705,
-    "lines": 2564
+    "bytes": 123814,
+    "gzip": 43349,
+    "lines": 2582
    },
    "js": {
     "file": "mirror.js",
-    "bytes": 104098,
-    "gzip": 37108,
-    "lines": 2229
+    "bytes": 105787,
+    "gzip": 37745,
+    "lines": 2247
    },
    "core": [
     "params",
@@ -391,15 +391,15 @@
    "webgl2": true,
    "ts": {
     "file": "polar.ts",
-    "bytes": 116622,
-    "gzip": 40950,
-    "lines": 2595
+    "bytes": 119374,
+    "gzip": 41896,
+    "lines": 2633
    },
    "js": {
     "file": "polar.js",
-    "bytes": 96720,
-    "gzip": 34684,
-    "lines": 2187
+    "bytes": 99440,
+    "gzip": 35630,
+    "lines": 2225
    },
    "core": [
     "params",
@@ -497,15 +497,15 @@
    "webgl2": true,
    "ts": {
     "file": "sequin.ts",
-    "bytes": 131072,
-    "gzip": 45820,
-    "lines": 2866
+    "bytes": 133781,
+    "gzip": 46718,
+    "lines": 2902
    },
    "js": {
     "file": "sequin.js",
-    "bytes": 111121,
-    "gzip": 39539,
-    "lines": 2460
+    "bytes": 113733,
+    "gzip": 40436,
+    "lines": 2496
    },
    "core": [
     "params",
@@ -700,19 +700,19 @@
    "export": "temper",
    "name": "熾鐵",
    "latin": "Temper",
-   "line": "鋼字由內燒到近白，一道水線劈過，黑色鐵皮崩落，露出亮鋼。",
+   "line": "整塊鍛鐵只有字是燒紅的；一道水線劈過，黑色鐵皮崩落，露出亮鋼。",
    "webgl2": true,
    "ts": {
     "file": "temper.ts",
-    "bytes": 144878,
-    "gzip": 49812,
-    "lines": 3030
+    "bytes": 151698,
+    "gzip": 52050,
+    "lines": 3135
    },
    "js": {
     "file": "temper.js",
-    "bytes": 125670,
-    "gzip": 43808,
-    "lines": 2655
+    "bytes": 132337,
+    "gzip": 45991,
+    "lines": 2757
    },
    "core": [
     "params",
@@ -739,15 +739,15 @@
    "webgl2": true,
    "ts": {
     "file": "vacuum.ts",
-    "bytes": 129954,
-    "gzip": 45004,
-    "lines": 2802
+    "bytes": 133464,
+    "gzip": 46223,
+    "lines": 2844
    },
    "js": {
     "file": "vacuum.js",
-    "bytes": 110591,
-    "gzip": 39027,
-    "lines": 2415
+    "bytes": 113754,
+    "gzip": 40156,
+    "lines": 2455
    },
    "core": [
     "params",

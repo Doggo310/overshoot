@@ -26,7 +26,7 @@
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
  * · 粗體、筆畫之間有空隙的字最好看：抽氣輕時膜會跨過去，抽到底才陷進每個字縫。
- * · 字的轉角會拉出皺褶，位置由字形決定，換字就換一組；不想要就把「拉扯皺褶」調到 0。
+ * · 「拉扯皺褶」調高，膜會在字與字之間、字與框角之間拉出幾道長皺褶；位置由字形決定，空間不夠就不出現。
  * · 按住膜會把空氣擠走；封死之後再按，手指底下會跑出一顆氣泡，拖著走，放手就被吸平。
  * · 矽膠適合低吸力、大圓角；金屬箔不會回彈，請把「彈性」調低。
  * · 膜是逐格模擬的。第一次跳到後段要補算，約需 0.1–0.4 秒，之後就有存檔。
@@ -42,7 +42,7 @@
  *   bounce       0.55                  0–1                       彈性：膜抖多久才停
  *   depth        1                     0.3–1.3 ×                 字的厚度
  *   round        0.4                   0–1                       字的圓角
- *   folds        0.5                   0–1                       拉扯皺褶
+ *   folds        0.5                   0–1                       拉扯皺褶：低：只留最長的幾道；高：短的字縫也拉起來
  *   gloss        0.92                  0–1                       光澤：低：燈影化開；高：看得見燈箱的邊
  *   light        -24                   -90–90 °                  燈箱方向
  *   shutter      180                   0–360 °                   快門角度：動態模糊的長度，0 = 關閉
@@ -1758,6 +1758,7 @@ precision highp float;
 uniform sampler2D skin, bed;
 uniform float cell;                    // width of a texel, squared, over four
 uniform float reach;                   // how far away the neighbours are: wide steps first, they carry further
+uniform float loose;                   // 1 = the letters no longer push back
 out vec4 o;
 ${vacuumPack}
 void main() {
@@ -1769,7 +1770,7 @@ void main() {
   vec2 under = texelFetch(bed, p, 0).xy;
   // Going only four fifths of the way keeps neighbours from taking turns.
   float want = mix(unpack(c), a * 0.25 - c.z * cell * reach * reach, 0.8);
-  float h = mix(max(want, under.x), under.x, max(-under.y, 0.0));   // glued to the frame where that is below nought
+  float h = mix(max(want, under.x - loose), under.x, max(-under.y, 0.0));   // glued to the frame where that is below nought
   o = vec4(pack(h), c.zw);
 }`;
 
@@ -1804,16 +1805,18 @@ uniform float crease, flat_;           // depth of the creases, and the height a
 out vec4 o;
 ${vacuumPack}
 float at(ivec2 p) { p = clamp(p, ivec2(0), textureSize(skin, 0) - 1); return unpack(texelFetch(skin, p, 0)); }
-float fold(ivec2 p) { return textureLod(folds, (vec2(p) + 0.5) / vec2(textureSize(skin, 0)), 0.0).x * (0.12 + 0.88 * smoothstep(0.0, 0.10, abs(flat_ - at(p)))); }
+float fold(ivec2 p) { return textureLod(folds, (vec2(p) + 0.5) / vec2(textureSize(skin, 0)), 0.0).x * (0.12 + 0.88 * smoothstep(0.03, 0.14, abs(flat_ - at(p)))); }
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   float h = at(p);
   /* measured over three rows at a time, so that no single texel can catch the light */
   float a = at(p + ivec2(-1, 1)), b = at(p + ivec2(1, 1)), c = at(p + ivec2(-1, -1)), d = at(p + ivec2(1, -1));
   vec2 g = vec2((at(p + ivec2(1, 0)) - at(p - ivec2(1, 0))) * 2.0 + b - a + d - c, (at(p + ivec2(0, 1)) - at(p - ivec2(0, 1))) * 2.0 + a - c + b - d) / (8.0 * texel);
-  if (crease > 0.0) g += vec2(fold(p + ivec2(1, 0)) - fold(p - ivec2(1, 0)), fold(p + ivec2(0, 1)) - fold(p - ivec2(0, 1))) / (2.0 * texel) * crease;
   vec2 under = texelFetch(bed, p, 0).xy;
-  o = vec4(g, h, exp(-60.0 * max(h - under.x, 0.0)) * max(under.y, 0.0));   // and how closely it lies on a letter
+  float touch = exp(-60.0 * max(h - under.x, 0.0)) * max(under.y, 0.0);   // how closely it lies on a letter
+  // Pressed onto a letter, foil is ironed flat.
+  if (crease > 0.0) g += vec2(fold(p + ivec2(1, 0)) - fold(p - ivec2(1, 0)), fold(p + ivec2(0, 1)) - fold(p - ivec2(0, 1))) / (2.0 * texel) * crease * (1.0 - 0.72 * touch);
+  o = vec4(g, h, touch);
 }`;
 
 /** How much of the lamp and of the room each place can see: a walk towards the light, and a look around.
@@ -1877,6 +1880,7 @@ in vec3 pos;
 uniform sampler2D slopes, shade;
 uniform vec3 eye, toLight, tint;
 uniform vec4 box, strip;               // lamps, as rectangles above the stage: middle, half size
+uniform vec4 fill;                     // a second, dim lamp: middle, half width, strength
 uniform vec4 lamp;                     // their turn (cos, sin), their height, strength of the light
 uniform vec3 stuff;                    // roughness, metal, how much light passes through
 out vec4 o;
@@ -1905,6 +1909,9 @@ void main() {
   vec2 mid = (q + qb) * 0.5;
   float hot = pane(mid, box, w) * (0.42 + 0.58 * smoothstep(-1.3, 1.1, (mid.y - box.y) / box.w));
   float line = pane(mid, strip, w);
+  // Across from the key hangs a large silk that only fades in: it gives a face something to reflect where the key ends.
+  vec2 far_ = (mid - fill.xy) / fill.z;
+  float silk = fill.w * smoothstep(1.0, 0.0, length(far_)) * (0.55 + 0.45 * smoothstep(-0.9, 0.7, far_.y));
   float seen = smoothstep(0.03, 0.14, R.z);
   /* the room: a dark studio, a pale wall on one side that ends in a horizon */
   float tall = R.z, soft = fwidth(tall) + 0.02 + stuff.x;
@@ -1912,7 +1919,7 @@ void main() {
   float turn_ = dot(normalize(R.xy + 1e-5), vec2(0.55, -0.83));
   float room = 0.035 + wall * (0.10 + 0.55 * smoothstep(-0.2, 0.9, turn_)) + 0.05 * smoothstep(0.5, 1.0, tall);
   room += stuff.y * (0.05 + 0.42 * smoothstep(-1.6, 2.6, mid.y - mid.x * 0.6)) * seen;   // bare metal shows everything there is: hang a silk for it
-  float light = (hot * 25.0 + line * 17.0) * seen * mix(1.0, 0.055, stuff.y);
+  float light = (hot * 25.0 + line * 17.0 + silk) * seen * mix(1.0, 0.055, stuff.y);
 
   /* skin */
   float stretch = sqrt(1.0 + dot(s.xy, s.xy));
@@ -2025,6 +2032,8 @@ const VACUUM_FRAME = 0.17;
 /** How far the maps reach beyond the stage, and how far inside it the frame stands. */
 const VACUUM_MARGIN = 0.17;
 const VACUUM_INSET = 0.03;
+/** Suction before the pump starts, whatever the pump can do. */
+const VACUUM_SAG = 66;
 /** Radius of a fingertip. */
 const VACUUM_TIP = 0.075;
 /** And of the air it moves about under a sealed skin. */
@@ -2147,7 +2156,7 @@ function vacuumBed(width: number, height: number, o: VacuumSet): VacuumBed {
   items.forEach((it, n) => {
     const { sd, w, h, ox, oy } = cuts.get(it.ch)!;
     const X = Math.round(fx / 2 + (it.x * best) * px) - ox, Y = Math.round(fy / 2 + (it.y - midY) * best * px) - oy;
-    const tx = (hash(n, 3, o.seed) - 0.5) * 0.034, ty = (hash(n, 7, o.seed) - 0.5) * 0.034, lift = 1 - 0.07 * hash(n, 11, o.seed);
+    const tx = (hash(n, 3, o.seed) - 0.5) * 0.022, ty = (hash(n, 7, o.seed) - 0.5) * 0.022, lift = 1 - 0.07 * hash(n, 11, o.seed);
     for (let j = 0; j < h; j++) {
       const row = Y + j;
       if (row < 0 || row >= fy) continue;
@@ -2210,9 +2219,9 @@ function vacuumBed(width: number, height: number, o: VacuumSet): VacuumBed {
 }
 
 /**
- * Webs. A sheet drawn down around an outward corner has more width than there is room for, and the surplus stands up
- * in a fold that runs away from the corner; vacuum formers call it webbing. Each is laid into the height map as a thin
- * spine, and the skin has to find its own way over it. Loose, it does not even touch them; tight, they stand out.
+ * Webs. A sheet drawn down between two high points keeps a line of tension from one to the other; vacuum formers call
+ * the fold that stands there webbing. Few, long and soft: each is laid into the height map as a sagging crest, and the
+ * skin has to find its own way over it. Loose, it does not even touch them; tight, they stand out.
  */
 function webs(fine: Float32Array, whose: Uint8Array, fx: number, fy: number, px: number, thick: number, o: VacuumSet) {
   if (o.folds <= 0 || thick <= 0) return;
@@ -2257,38 +2266,67 @@ function webs(fine: Float32Array, whose: Uint8Array, fx: number, fy: number, px:
     const cx = all.x / all.n, cy = all.y / all.n, turn = Math.atan2(all.dy, all.dx);
     corners.push({ x: cx, y: cy, turn, wide, own: owner(Math.round(cx + Math.cos(turn) * near), Math.round(cy + Math.sin(turn) * near)) });
   }
-  /* Two corners of one letter with air between them are the mouth of a U or an E. A web there would read as an accent. */
-  const mouth = (a: Corner) => corners.some((b) => b !== a && b.own === a.own && Math.hypot(a.x - b.x, a.y - b.y) < 2.6 * thick * q
-    && away[Math.round((a.y + b.y) / 2) * w + Math.round((a.x + b.x) / 2)] > 1.5);
-  corners.forEach((c, k) => {
-    if (mouth(c)) return;
-    const cx = c.x, cy = c.y, mid = c.turn, wide = c.wide;
-    for (let side = 0; side < 3; side++) {
-      const r = hash(k, side, o.seed + 44), r1 = hash(k, side + 5, o.seed + 44);
-      if (side && r > 0.5 * o.folds + 0.45) continue;
-      const turn = mid + (r1 - 0.5) * 0.3 + (side ? (side * 2 - 3) * Math.min(0.6, wide * 0.2) : 0), ux = Math.cos(turn), uy = Math.sin(turn);
-      let run = thick * (side ? 0.95 + 0.8 * r : 1.3 + 1.0 * r1) * (0.5 + 0.9 * o.folds) * q;
-      // It ends where another letter is as near, for there the skin belongs to both.
-      for (let d = 2; d < run; d++) {
-        const a = Math.round(cx + ux * d), b = Math.round(cy + uy * d);
-        if (a < 2 || b < 2 || a > w - 3 || b > h - 3) { run = d; break; }
-        if (away[b * w + a] > d * 0.92 - 1) continue;
-        run = d * 0.85;
-        break;
-      }
-      if (run < thick * 0.45 * q) continue;
-      const tall = thick * (side ? 0.62 : 0.82) * Math.min(1, 0.55 + o.folds);
-      const X = cx * 2 + 0.5, Y = cy * 2 + 0.5, R = run * 2, bulk = 3.1;
-      for (let j = Math.max(1, Math.floor(Math.min(Y, Y + uy * R) - 5)); j <= Math.min(fy - 2, Math.max(Y, Y + uy * R) + 5); j++) {
-        for (let i = Math.max(1, Math.floor(Math.min(X, X + ux * R) - 5)); i <= Math.min(fx - 2, Math.max(X, X + ux * R) + 5); i++) {
-          const a = (i - X) * ux + (j - Y) * uy, b = Math.abs((j - Y) * ux - (i - X) * uy + Math.sin((a / R) * 3.1) * R * 0.05 * (r - 0.5));
-          if (a < 0 || a > R || b > bulk) continue;
-          const z = tall * (1 - a / R) ** 1.7 * (1 - (b / bulk) ** 4), n = (j * fx + i) * 2;
-          if (z > fine[n]) fine[n] = z;
-        }
-      }
+  /* Lines of tension: from one letter to its neighbour across a gap, and from the outermost letters to the corners of the tray. */
+  interface Line { x: number; y: number; ux: number; uy: number; run: number; own: number; to: number; tray: boolean; worth: number }
+  const T = thick * q, lines: Line[] = [];
+  /** Is there nothing but floor between two places? Close to its ends a line may pass near the letter it starts from. */
+  const clear = (x: number, y: number, ux: number, uy: number, run: number, both: boolean) => {
+    for (let d = 3; d < run - (both ? 3 : 0); d++) {
+      const n = Math.round(y + uy * d) * w + Math.round(x + ux * d), end = both ? Math.min(d, run - d) : d;
+      if (!(away[n] > Math.min(end * 0.45, T * 0.45))) return false;
+    }
+    return true;
+  };
+  corners.forEach((c, i) => {
+    const leaves = (ux: number, uy: number) => Math.cos(c.turn) * ux + Math.sin(c.turn) * uy;
+    corners.forEach((e, j) => {
+      if (j <= i || e.own === c.own) return;
+      const run = Math.hypot(e.x - c.x, e.y - c.y), ux = (e.x - c.x) / run, uy = (e.y - c.y) / run;
+      const fit = Math.min(leaves(ux, uy), -Math.cos(e.turn) * ux - Math.sin(e.turn) * uy);
+      // A short one would only choke the gap it spans.
+      if (run < T * mix(3.6, 1.1, o.folds) || run > T * 5.5 || fit < 0.35 || !clear(c.x, c.y, ux, uy, run, true)) return;
+      lines.push({ x: c.x, y: c.y, ux, uy, run, own: i, to: j, tray: false, worth: fit * 2 + 1.2 - Math.abs(run / T - 2.6) / 3 });
+    });
+    for (const [X, Y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      // The foot of the wall: from here on the skin climbs, and a fold has no business there.
+      const foot = VACUUM_MARGIN + VACUUM_INSET + 0.13;
+      const ex = X < 0 ? foot * q : w - foot * q, ey = Y < 0 ? foot * q : h - foot * q;
+      const run = Math.hypot(ex - c.x, ey - c.y), ux = (ex - c.x) / run, uy = (ey - c.y) / run, fit = leaves(ux, uy);
+      // Only the corner that stands nearest to it: a fold from further inside would sit on the word like an accent.
+      if (corners.some((e) => Math.hypot(ex - e.x, ey - e.y) < run - 1)) continue;
+      if (run < T * mix(4.8, 1.1, o.folds) || run > T * 6 || fit < 0.8 || ux * X < 0.4 || uy * Y < 0.4 || !clear(c.x, c.y, ux, uy, run, false)) continue;
+      lines.push({ x: c.x, y: c.y, ux, uy, run, own: i, to: -1 - (X + 1) - (Y + 1) / 2, tray: true, worth: fit * 2 + 0.9 - run / T / 6 });
     }
   });
+  lines.sort((a, b) => b.worth - a.worth);
+  const taken = new Set<number>(), kept: Line[] = [], most = Math.round(1 + o.folds * 1.5 * Math.max(3, new Set(corners.map((c) => c.own)).size));
+  for (const l of lines) {
+    if (kept.length >= most || taken.has(l.own) || taken.has(l.to)) continue;
+    // Two folds that cross would tie a knot.
+    if (kept.some((k) => {
+      const cross = l.ux * k.uy - l.uy * k.ux;
+      if (Math.abs(cross) < 1e-3) return false;
+      const a = ((k.x - l.x) * k.uy - (k.y - l.y) * k.ux) / cross, b = ((k.x - l.x) * l.uy - (k.y - l.y) * l.ux) / cross;
+      return a > -4 && a < l.run + 4 && b > -4 && b < k.run + 4;
+    })) continue;
+    taken.add(l.own); taken.add(l.to); kept.push(l);
+  }
+  for (const l of kept) {
+    const X = l.x * 2 + 0.5, Y = l.y * 2 + 0.5, R = l.run * 2, broad = Math.max(5, (l.tray ? 0.5 : 0.95) * thick * px), lift = 0.55 + 0.45 * Math.min(1, o.folds * 1.6);
+    const sag = Math.min(0.68, 0.42 + (0.1 * l.run) / T), pad = broad + 2;
+    for (let j = Math.max(1, Math.floor(Math.min(Y, Y + l.uy * R) - pad)); j <= Math.min(fy - 2, Math.max(Y, Y + l.uy * R) + pad); j++) {
+      for (let i = Math.max(1, Math.floor(Math.min(X, X + l.ux * R) - pad)); i <= Math.min(fx - 2, Math.max(X, X + l.ux * R) + pad); i++) {
+        const a = ((i - X) * l.ux + (j - Y) * l.uy) / R, b = (j - Y) * l.ux - (i - X) * l.uy;
+        if (a < 0 || a > 1) continue;
+        const arch = 4 * a * (1 - a);
+        // Narrow where it hangs on a corner, wider and lower as it leaves it.
+        const wide = broad * (l.tray ? 0.3 + 0.7 * Math.sqrt(a) : 0.3 + 0.7 * arch);
+        const crest = l.tray ? 0.8 * (1 - a) ** 2 : 0.8 - sag * Math.sqrt(arch);
+        const u = Math.sqrt((b / wide) ** 2 + 0.16) - 0.4, z = thick * lift * crest * (1 - u / 0.677), n = (j * fx + i) * 2;
+        if (z > fine[n]) fine[n] = z;
+      }
+    }
+  }
 }
 
 /** What the timeline asks for at a moment. */
@@ -2344,7 +2382,8 @@ function vacuumWorld(o: VacuumSpec) {
     if (free && from < 0) from = j * nx + i;
     if (!free && from >= 0) { open.push(from, j * nx + i); from = -1; }
   }
-  const pressure = (air: number) => (air < 0 ? air * o.suck : air * o.swell);
+  // A leaking valve lets every skin sag alike: the letters show through before the pump has done anything.
+  const pressure = (air: number) => (air < 0 ? air * mix(VACUUM_SAG, o.suck, smooth(0.03, 0.15, -air)) : air * o.swell);
 
   /** Where the skin comes to rest under even pressure when it touches nothing. */
   const rest = (() => {
@@ -2567,7 +2606,7 @@ const vacuumParams = {
   bounce: num(0.55, '彈性', { min: 0, max: 1, hint: '膜抖多久才停' }),
   depth: num(1, '字的厚度', { min: 0.3, max: 1.3, unit: '×' }),
   round: num(0.4, '字的圓角', { min: 0, max: 1 }),
-  folds: num(0.5, '拉扯皺褶', { min: 0, max: 1 }),
+  folds: num(0.5, '拉扯皺褶', { min: 0, max: 1, hint: '低：只留最長的幾道；高：短的字縫也拉起來' }),
   gloss: num(0.92, '光澤', { min: 0, max: 1, hint: '低：燈影化開；高：看得見燈箱的邊' }),
   light: num(-24, '燈箱方向', { min: -90, max: 90, step: 1, unit: '°' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0 = 關閉' }),
@@ -2579,10 +2618,10 @@ function vacuumScore(): Score {
   return {
     tracks: {
       air: { label: '氣壓', count: 1, keys: [
-        { t: 0, v: 0.1, e: curves.swing }, { t: 0.46, v: 0.02, e: curves.swing }, { t: gulp - 0.06, v: 0.3, e: [0.5, 0, 0.9, 0.5] },
+        { t: 0, v: -0.02, e: curves.swing }, { t: 0.4, v: -0.03, e: curves.swing }, { t: gulp - 0.06, v: 0.3, e: [0.5, 0, 0.9, 0.5] },
         { t: gulp + 0.15, v: -0.2, e: 'linear' }, { t: two, v: -0.17, e: [0.4, 0, 0.6, 1] }, { t: two + 0.12, v: -0.46, e: 'linear' },
         { t: three, v: -0.4, e: [0.4, 0, 0.6, 1] }, { t: three + 0.14, v: -1, e: 'linear' }, { t: three + 1.2, v: -0.72, e: [0.4, 0, 0.6, 1] }, { t: three + 1.32, v: -1, e: 'linear' }, { t: hold, v: -0.8, e: [0.3, 0, 0.5, 1] },
-        { t: hold + 0.3, v: 1, e: 'linear' }, { t: hold + 0.8, v: 0.9, e: curves.swing }, { t: hold + 1.55, v: 0.1 },
+        { t: hold + 0.3, v: 1, e: 'linear' }, { t: hold + 0.8, v: 0.9, e: curves.swing }, { t: hold + 1.55, v: -0.02 },
       ] },
       sweep: { label: '進氣', count: 1, keys: [{ t: hold, v: 0, e: [0.35, 0.1, 0.7, 0.9] }, { t: hold + 0.42, v: 1 }] },
       calm: { label: '歸位', count: 1, keys: [{ t: end - 0.6, v: 0, e: 'linear' }, { t: end - 0.02, v: 1 }] },
@@ -2600,7 +2639,9 @@ function vacuumScore(): Score {
 }
 
 /** Relaxation on the fine map: how far apart the neighbours are, round by round. */
-const VACUUM_ROUNDS = [4, 3, 2, 3, 1, 2, 1, 1, 1, 1];
+const VACUUM_ROUNDS = [4, 3, 2, 3, 2, 1, 2, 1, 1, 1];
+/** The last two rounds let the skin leave the letters by a hair: rubber cannot follow a contour from texel to texel. */
+const VACUUM_LOOSE = 2;
 const VACUUM_FAR = 3.1;                // distance of the camera
 
 function vacuumMount(host: Host<VacuumOptions>): Renderer {
@@ -2740,9 +2781,9 @@ function vacuumMount(host: Host<VacuumOptions>): Renderer {
       g.draw();
       const cell = ((b.sx / b.fx) * (b.sy / b.fy)) / 4;
       let now = 0;
-      for (const reach of VACUUM_ROUNDS) {
+      for (let r = 0; r < VACUUM_ROUNDS.length; r++) {
         g.begin(pair[1 - now], null);
-        relax.use({ skin: pair[now], bed: bedTex, cell, reach });
+        relax.use({ skin: pair[now], bed: bedTex, cell, reach: VACUUM_ROUNDS[r], loose: r < VACUUM_ROUNDS.length - VACUUM_LOOSE ? 0 : 1 });
         g.draw();
         now = 1 - now;
       }
@@ -2755,6 +2796,7 @@ function vacuumMount(host: Host<VacuumOptions>): Renderer {
       let L = [box[0] * c - box[1] * n, box[1] * c + box[0] * n, 1.25];
       const l = Math.hypot(...L);
       L = L.map((v) => v / l);
+      const tint = linear(o.skin).slice(0, 3);
       g.begin(shade, null);
       look.use({ slopes, nodes, size, grid: [b.nx, b.ny], toLight: L, open: o.shutter / 360 / 24 });
       g.draw();
@@ -2770,7 +2812,7 @@ function vacuumMount(host: Host<VacuumOptions>): Renderer {
       gl.depthFunc(gl.LEQUAL);
       paint.use({
         slopes, shade, size, eye: cam.eye, camR: cam.r, camU: cam.u, camF: cam.f, lens: cam.lens,
-        toLight: L, tint: linear(o.skin).slice(0, 3), box, strip: [1.25 - drift * 0.5, -0.3, 0.035, 1.5], lamp: [c, n, 2.0, 1],
+        toLight: L, tint, box, fill: [0.95 - drift * 0.25, -0.1, 1.7, mix(7.5, 0.5, clamp(tint[0] + tint[1] + tint[2]))], strip: [1.25 - drift * 0.5, -0.3, 0.035, 1.5], lamp: [c, n, 2.0, 1],
         stuff: [(1 - o.gloss) ** 2 * 0.5 + (dull ? 0.08 : 0), foil ? 1 : 0, dull ? 1 : 0.45],
       });
       g.draw(mesh!);

@@ -12,50 +12,139 @@ float n(vec2 p, float cells) { return n2(p, vec2(cells)); }
 float fbm(vec2 p, float cells) { return n(p, cells) * 0.5 + n(p + 0.37, cells * 2.0) * 0.27 + n(p + 0.71, cells * 4.0) * 0.15 + n(p + 0.13, cells * 8.0) * 0.08; }
 `;
 
-/** The skin of hot-rolled steel: slope (xy), tone (z), how loose the scale sits (w). */
+/** The skin of forged iron, close: slope (xy), tone (z), how loose the scale sits (w). No direction in it: a hammer has none. */
 export const temperScaleFrag = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 o;${temperTileKit}
-float grit(vec2 p) { return n(p, 420.0) * 0.6 + n(p + 0.4, 210.0) * 0.4; }
-/* Old scale came off in places and grew back: thin steps with torn edges, drawn out along the rolling direction. */
-float layer(vec2 p) {
-  p += 0.010 * vec2(n(p, 47.0), n(p + 0.5, 47.0)) + 0.004 * vec2(n(p, 160.0), n(p + 0.5, 160.0));
-  float f = n2(p, vec2(9.0, 17.0)) * 0.5 + n2(p + 0.3, vec2(21.0, 39.0)) * 0.3 + n(p + 0.6, 71.0) * 0.2;
-  return smoothstep(0.60, 0.612, f) - 0.8 * smoothstep(0.34, 0.328, f);
-}
+float grit(vec2 p) { return n(p, 420.0) * 0.55 + n(p + 0.4, 190.0) * 0.45; }
 float high(vec2 p) {
-  float pits = smoothstep(0.80, 0.90, n(p, 97.0)) * smoothstep(0.45, 0.60, fbm(p + 0.2, 5.0));
-  float roll = n2(p, vec2(3.0, 90.0)) * 0.10 + n2(p + 0.2, vec2(5.0, 260.0)) * 0.07;
-  return fbm(p, 3.0) * 0.7 + fbm(p + 0.4, 21.0) * 0.07 + grit(p) * 0.055 + layer(p) * 0.030 - pits * 0.05 + roll;
+  // Blisters under the scale, and the pits where a flake was hammered in and fell out again.
+  float pits = smoothstep(0.76, 0.90, n(p, 83.0)) * smoothstep(0.42, 0.60, fbm(p + 0.2, 5.0));
+  float blister = smoothstep(0.70, 0.95, n(p + 0.6, 41.0));
+  return fbm(p + 0.4, 17.0) * 0.16 + grit(p) * 0.060 - pits * 0.075 + blister * 0.05;
 }
 void main() {
   vec2 e = vec2(0.0011, 0.0);
   float c = high(uv);
   vec2 s = vec2(high(uv + e.xy), high(uv + e.yx)) - c;
-  float streak = n2(uv, vec2(2.0, 46.0)) * 0.5 + n2(uv + 0.4, vec2(5.0, 190.0)) * 0.5;
-  float tone = 0.34 * fbm(uv + 0.83, 4.0) + 0.34 * streak + 0.07 * layer(uv) + 0.32 * grit(uv + 0.7);
-  // Scale that has lost its grip: islands with torn edges, each a little different, and a fine crazing.
-  vec2 q = uv + 0.012 * vec2(n(uv, 60.0), n(uv + 0.5, 60.0)) + 0.005 * vec2(n(uv, 190.0), n(uv + 0.5, 190.0));
-  float f1 = fbm(q + 0.19, 12.0), f2 = fbm(q + 0.67, 29.0);
-  float isle = 0.45 * smoothstep(0.50, 0.53, f1) + 0.30 * smoothstep(0.54, 0.57, f2) + 0.18 * smoothstep(0.62, 0.65, f1);
-  float craze = smoothstep(0.030, 0.0, abs(n(q, 37.0) - 0.5)) * 0.10;
-  float loose = clamp(isle + 0.22 * grit(uv) - craze + 0.10 * (fbm(uv, 90.0) - 0.5), 0.0, 1.0);
+  float tone = 0.50 * fbm(uv + 0.83, 7.0) + 0.22 * fbm(uv + 0.31, 40.0) + 0.28 * grit(uv + 0.7);
+  float loose = clamp(0.5 + 1.3 * (fbm(uv + 0.19, 12.0) - 0.5) + 0.5 * (fbm(uv, 60.0) - 0.5), 0.0, 1.0);
   o = vec4(0.5 + s * 3.2, tone, loose);
 }`;
 
-/** Steel under the scale: ground once, etched by the oxide. Slope (xy), tone (z), pits with scale rolled into them (w). */
+/** Steel under the scale, dressed with a stone in one direction: long scratches, each with its own depth. */
 export const temperSteelFrag = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 o;${temperTileKit}
 float high(vec2 p) {
-  return n2(p, vec2(9.0, 420.0)) * 0.30 + n2(p + 0.3, vec2(17.0, 260.0)) * 0.20 + n2(p + 0.6, vec2(3.0, 95.0)) * 0.16 + fbm(p, 60.0) * 0.55 + fbm(p + 0.4, 6.0) * 2.4;
+  p.y += 0.006 * n(p, 3.0);
+  float a = n2(p, vec2(2.0, 512.0)), b = n2(p + 0.3, vec2(3.0, 300.0)), c = n2(p + 0.6, vec2(1.0, 170.0)), d = n2(p + 0.8, vec2(4.0, 700.0));
+  return a * 0.40 + b * 0.34 + c * 0.16 + d * 0.30;
 }
 void main() {
-  vec2 e = vec2(0.0011, 0.0);
-  float c = high(uv);
-  vec2 s = vec2(high(uv + e.xy), high(uv + e.yx)) - c;
-  float pit = smoothstep(0.80, 0.90, n(uv, 131.0)) + smoothstep(0.80, 0.90, n(uv + 0.23, 260.0)) * 0.8;
-  o = vec4(0.5 + s * 1.6, 0.5 * n2(uv, vec2(7.0, 300.0)) + 0.5 * fbm(uv, 14.0), clamp(pit, 0.0, 1.0) * smoothstep(0.42, 0.62, fbm(uv + 0.5, 6.0)));
+  float e = 0.00098;
+  float s = high(uv + vec2(0.0, e)) - high(uv);
+  float wide = fbm(uv, 9.0) - 0.5;
+  o = vec4(0.5 + wide * 0.35, 0.5 + s * 1.5, 0.12 * n2(uv + 0.6, vec2(1.0, 170.0)) + 0.30 * n2(uv + 0.3, vec2(3.0, 300.0)) + 0.38 * n2(uv, vec2(2.0, 512.0)) + 0.2 * fbm(uv, 14.0), 1.0);
+}`;
+
+/**
+ * The slab as the hammer left it, once per layout. Height of the letters (x), of the scale (y), tone of each
+ * flake (z), and the dents (w), kept apart from the letters because half floats would turn their slopes into steps.
+ */
+export const temperForgeFrag = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D word;
+uniform vec4 box, land;                // left, bottom, 1 / width, 1 / height; land: left, bottom, width, height
+uniform vec4 make;                     // height of the letters, width of their edge, depth of the hammer, seed
+${temperTileKit}
+float free2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + 1.0), f.x), f.y); }
+float freeFbm(vec2 p) { return free2(p) * 0.5 + free2(p * 2.03 + 7.1) * 0.27 + free2(p * 4.1 + 3.7) * 0.15 + free2(p * 8.3 + 1.9) * 0.08; }
+/* Every blow leaves a shallow dish; where two meet there is a ridge. */
+float blows(vec2 p) {
+  vec2 c = floor(p); float sum = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 q = c + vec2(float(x), float(y)), d = q + 0.12 + 0.76 * vec2(h21(q + 3.3), h21(q + 9.1)) - p;
+    sum += exp(-6.0 * (dot(d, d) + 0.34 * h21(q + 5.7)));
+  }
+  return -log(sum + 1e-6) / 6.0;
+}
+/* Scale grows, lifts, is hammered flat and grows again: plates with torn edges, one over the other. */
+vec2 leaves(vec2 p, float some, float torn) {
+  vec2 c = floor(p), best = vec2(0.0, 0.5);
+  vec2 w = vec2(freeFbm(p * 2.3 + 11.0), freeFbm(p * 2.3 + 29.0)) - 0.5;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 q = c + vec2(float(x), float(y));
+    float a = h21(q + 17.0), b = h21(q + 41.0), k = h21(q + 73.0);
+    if (k > some) continue;
+    vec2 d = p + w * torn - q - 0.25 - 0.5 * vec2(a, b);
+    float s = sin(a * 6.283), t = cos(a * 6.283);
+    d = vec2(t * d.x + s * d.y, (t * d.y - s * d.x) * (1.1 + 0.9 * b));
+    float inside = 0.62 + 0.25 * a - length(d);
+    float on = smoothstep(0.0, 0.05, inside);
+    // A plate curls: its edge stands a little higher than its middle.
+    float z = (0.35 + 0.65 * k / some) * on * (1.0 + 0.15 * exp(-max(inside, 0.0) * 7.0));
+    if (z > best.x) best = vec2(z, b);
+  }
+  return best;
+}
+void main() {
+  vec2 p = land.xy + uv * land.zw, s = p + make.w * 3.17;
+  vec2 q = (p - box.xy) * box.zw, r = clamp(q, 0.0, 1.0);
+  // A forged edge is never a line: it wanders by a millimetre or two.
+  float out1 = length((q - r) / box.zw), sway = (freeFbm(s * 4.3) - 0.5) * make.y * 0.30 + (free2(s * 33.0) - 0.5) * make.y * 0.05;
+  // Nor does it keep a corner: the profile is averaged over a small disc, so every mitre is pressed round.
+  float up = 0.0, sd = textureLod(word, r, 0.0).x + out1 + sway;
+  for (int i = 0; i < 16; i++) {
+    float a = 2.39996 * float(i), w = make.y * 0.50 * sqrt((float(i) + 0.5) / 16.0);
+    vec2 g = (p + vec2(cos(a), sin(a)) * w - box.xy) * box.zw, h = clamp(g, 0.0, 1.0);
+    float e = clamp((-textureLod(word, h, 0.0).x - length((g - h) / box.zw) - sway) / make.y + 0.42, 0.0, 1.0);
+    up += e * e * (3.0 - 2.0 * e) / 16.0;
+  }
+  float bed = exp(-max(sd, 0.0) * max(sd, 0.0) / (make.y * make.y * 2.4)) * (1.0 - up);
+  float dents = blows(mat2(0.97, 0.26, -0.26, 0.97) * s * vec2(3.1, 3.9)) + 0.03 * blows(s * 8.7 + 4.0);
+  float dent = make.z * (0.015 * (dents - 0.2) + 0.022 * (free2(mat2(0.80, 0.60, -0.60, 0.80) * s * 1.9) - 0.5) + 0.010 * (free2(mat2(0.34, 0.94, -0.94, 0.34) * s * 3.7) - 0.5));
+  vec2 a = leaves(s * 2.7, 0.60, 0.42), b = leaves(s * 7.0 + 5.0, 0.26, 0.45), c = leaves(s * 19.0 + 9.0, 0.24, 0.55);
+  float scale = a.x * 0.0034 + b.x * 0.0018 + c.x * 0.0010;
+  o = vec4(make.x * (up - 0.16 * bed), scale, 0.45 * a.y + 0.35 * b.y + 0.2 * c.y, dent);
+}`;
+
+/** Slopes and shadows of that slab. side 0: height, slope of the metal, open sky. side 1: slope of the scale, tone, lamp. */
+export const temperReliefFrag = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D forge;
+uniform vec4 lamp;
+uniform vec4 pace;                     // one texel; texture units per world unit
+uniform float side, reach;
+float metal(vec2 p) { vec4 f = textureLod(forge, p, 0.0); return f.x + f.y + f.w; }
+void main() {
+  vec4 f = textureLod(forge, uv, 0.0);
+  vec4 l = textureLod(forge, uv - vec2(pace.x, 0.0), 0.0), r = textureLod(forge, uv + vec2(pace.x, 0.0), 0.0);
+  vec4 d = textureLod(forge, uv - vec2(0.0, pace.y), 0.0), u = textureLod(forge, uv + vec2(0.0, pace.y), 0.0);
+  vec2 k = 0.5 * pace.zw / pace.xy;
+  float here = f.x + f.y + f.w;
+  if (side < 0.5) {
+    float shut = 0.0;
+    for (int i = 0; i < 8; i++) {
+      float a = 0.785398 * float(i) + 0.3, w = reach * (0.35 + 0.65 * fract(float(i) * 0.618));
+      shut += clamp((metal(uv + vec2(cos(a), sin(a)) * w * pace.zw) - here) / w, 0.0, 1.5);
+    }
+    o = vec4(f.x + f.w, (r.x - l.x + r.w - l.w) * k.x, (u.x - d.x + u.w - d.w) * k.y, 1.0 / (1.0 + shut * 0.45));
+    return;
+  }
+  /* The lamp stands low: walk towards it and see what gets in its way. */
+  float rise = lamp.z / length(lamp.xy), most = 0.0;
+  vec2 way = lamp.xy / length(lamp.xy);
+  for (int i = 1; i <= 18; i++) {
+    float t = float(i) / 18.0, w = reach * 3.0 * t * t + 0.0012;
+    // The lamp has a width, so a shadow is sharp at its foot and soft further out.
+    float over = (metal(uv + way * w * pace.zw) - here - 0.0018) / w - rise;
+    most = max(most, clamp(0.5 + over / (0.10 + 0.5 * rise), 0.0, 1.0));
+  }
+  float sun = 1.0 - most;
+  o = vec4((r.y - l.y) * k.x, (u.y - d.y) * k.y, f.z, sun * sun * (3.0 - 2.0 * sun));
 }`;
 
 /** The plan along which scale breaks: distance to the nearest crack, number of the flake, and where its neighbour lies. */
@@ -68,8 +157,10 @@ ${temperTileKit}
 vec2 seed(vec2 c) { return texelFetch(seeds, ivec2(clamp(c, vec2(0.0), cells.xy - 1.0)), 0).xy; }
 void main() {
   vec2 p = uv * box.zw / cells.z;
-  p += (vec2(n(uv * box.zw * 0.5, 11.0 * 2.0), n(uv * box.zw * 0.5 + 0.37, 11.0 * 2.0)) - 0.5) * 0.42;
-  p += (vec2(n(uv * box.zw * 0.5, 90.0), n(uv * box.zw * 0.5 + 0.37, 90.0)) - 0.5) * 0.12;
+  p += (vec2(n(uv * box.zw * 0.5, 11.0 * 2.0), n(uv * box.zw * 0.5 + 0.37, 11.0 * 2.0)) - 0.5) * 0.46;
+  p += (vec2(n(uv * box.zw * 0.5, 90.0), n(uv * box.zw * 0.5 + 0.37, 90.0)) - 0.5) * 0.15;
+  // Where the warp stretches the plan a crack would swell: undo that.
+  float pull = length(vec4(dFdx(p), dFdy(p))) * 0.7071 / length(vec2(dFdx(uv.x), 0.0)) / (box.z / cells.z);
   vec2 c = floor(p), best = c, toBest = vec2(0.0);
   float near = 1e6;
   for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
@@ -85,7 +176,7 @@ void main() {
     float l = dot(0.5 * (toBest + d), m / max(length(m), 1e-4));
     if (l < edge) { edge = l; other = g; }
   }
-  o = vec4(edge * cells.z, clamp(best, vec2(0.0), cells.xy - 1.0), (other.x + 2.0) * 5.0 + other.y + 2.0);
+  o = vec4(edge * cells.z / max(pull, 0.3), clamp(best, vec2(0.0), cells.xy - 1.0), (other.x + 2.0) * 5.0 + other.y + 2.0);
 }`;
 
 /** The coarse grid of temperatures, drawn through its points with a cubic spline: skin, core, oxide, plate. */
@@ -122,7 +213,7 @@ void main() {
   vec4 l = textureLod(letters, uv, 0.0);
   float s = textureLod(plate, uv, 0.0).x;
   vec3 c = l.w > 0.01 ? sent(l.x / l.w) * l.w : vec3(0.0);
-  o = vec4(c + sent(s) * (1.0 - l.w) * 0.8, l.w);
+  o = vec4(c + sent(s) * (1.0 - l.w), l.w);
 }`;
 
 /** Both softened copies together, and the side the light comes from: scale lies so flat that it is seen from there only. */
@@ -138,7 +229,7 @@ void main() {
   float ax = textureLod(glowNear, uv + vec2(pace.x, 0.0), 0.0).r, ay = textureLod(glowNear, uv + vec2(0.0, pace.y), 0.0).r;
   float bx = textureLod(glowFar, uv + vec2(pace.x * 2.0, 0.0), 0.0).r, by = textureLod(glowFar, uv + vec2(0.0, pace.y * 2.0), 0.0).r;
   vec2 g = vec2(ax - a.r, ay - a.r) + 1.5 * vec2(bx - b.r, by - b.r);
-  o = vec4(g / (length(g) + 0.10 * a.r + 0.05 * b.r + 1e-3), 0.0, 1.0);
+  o = vec4(g / (length(g) + 0.30 * a.r + 0.16 * b.r + 1e-3), 0.0, 1.0);
 }`;
 
 export const temperBlurFrag = `#version 300 es
@@ -152,48 +243,37 @@ void main() {
   o = c / s;
 }`;
 
-/** One pixel of the picture: plate, letters, and the quench bath they stand in. */
+/** One pixel of the picture: one slab, seen close. */
 export const temperFrag = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 o;
 uniform vec3 eye, camR, camU, camF;
-uniform vec4 lens;                     // half width, half height at distance 1; world size of a pixel; height of the bath
-uniform vec4 box, gridBox;             // left, bottom, 1 / width, 1 / height
-uniform sampler2D word, cell, field, plateMap, shed, shedFrom, glowFar, scaleTile, steelTile;
+uniform vec4 lens;                     // half width, half height at distance 1; size of a pixel there
+uniform vec4 box, gridBox, landBox;    // left, bottom, 1 / width, 1 / height
+uniform sampler2D word, cell, field, plateMap, shed, shedFrom, relief, skin, scaleTile, steelTile;
 uniform highp sampler2D state;
 uniform vec4 lamp;                     // direction, strength
-uniform vec4 card;                     // where the soft box hangs, as seen in the steel; strength; softness
+uniform vec4 stand;                    // where the lamp stands; how fast it falls off
+uniform vec4 card;                     // where the soft box hangs in the steel; strength over scale; over steel
 uniform vec4 jet;                      // direction, place along it, how far it goes while the shutter is open
-uniform vec4 bath;                     // drift of the two ripple layers
-uniform vec4 heatwave;                 // drift of the hot air, strength
 uniform vec3 tint;
-uniform float now, rise, bevel, swell, radiate, tempered, lens0, spray, stage;
+uniform float now, rise, wall, radiate, tempered, spray, stage, cold;
 ${temperHot}
 ${glslKit}
 vec3 shoulder(vec3 c) { return mix(c, 0.76 + 0.24 * (1.0 - exp(-(c - 0.76) / 0.24)), step(0.76, c)); }
 vec2 onBox(vec2 p) { return (p - box.xy) * box.zw; }
 vec2 onGrid(vec2 p) { return (p - gridBox.xy) * gridBox.zw; }
-vec4 wordAt(vec2 p) {
-  vec2 q = onBox(p), r = clamp(q, 0.0, 1.0);
-  vec4 f = textureLod(word, r, 0.0);
-  f.x += length((q - r) / box.zw);
-  return f;
-}
-/* The studio in the steel: one large soft box with a flagged edge, a low strip of light, and the dark of the shop. */
-float room(vec2 r, float rough) {
-  vec2 d = r - card.xy;
-  float edge = smoothstep(-rough, rough, 0.66 - d.x * 0.92 - d.y * 0.38);
-  float fall = exp(-dot(d * vec2(0.85, 1.15), d * vec2(0.85, 1.15)) * 1.5);
-  float strip = exp(-pow((r.y + 0.62 + r.x * 0.10) / (0.10 + rough), 2.0)) * 0.22;
-  return edge * fall * 1.05 + strip + 0.055;
-}
-/* The same studio as polished steel sees it: the big box cut off by a black flag, a gap, and a narrow strip light behind it. */
+vec2 onLand(vec2 p) { return (p - landBox.xy) * landBox.zw; }
+float wordAt(vec2 p) { vec2 q = onBox(p), r = clamp(q, 0.0, 1.0); return textureLod(word, r, 0.0).x + length((q - r) / box.zw); }
+/*
+ The studio as dressed steel sees it. The scratches run across, so a reflection is pulled apart along them
+ upwards and downwards only: what is left is a play of light and dark from side to side.
+*/
 float studio(vec2 r, float rough) {
-  vec2 d = r - card.xy;
-  float u = d.x * 0.90 + d.y * 0.44;
-  float box = (1.0 - smoothstep(-rough, rough, u - 0.40)) * (0.30 + 0.80 * exp(-(u + 0.06) * (u + 0.06) * 9.0));
-  float strip = smoothstep(-rough, rough, u - 0.52) * (1.0 - smoothstep(-rough, rough, u - 0.66)) * 0.85;
-  return (box + strip) * (0.86 + 0.5 * clamp(d.y + 0.2, -0.5, 0.6)) + 0.20;
+  float u = r.x * (lamp.x < 0.0 ? -1.0 : 1.0) + 0.75 * r.y;
+  float big = smoothstep(-0.05 - rough, 0.05 + rough, u) * (0.12 + 1.08 * exp(-max(u - 0.10, 0.0) * 6.5));
+  float strip = smoothstep(-0.03 - rough, 0.03, u + 0.52) * (1.0 - smoothstep(0.0, 0.05 + rough, u + 0.36));
+  return big * 1.0 + strip * 0.38 + 0.008;
 }
 vec3 film(float ox) {
   // Interference in the growing oxide: blue goes first (straw), then green (purple), then red (blue).
@@ -201,211 +281,161 @@ vec3 film(float ox) {
   vec3 c = 1.0 - 0.94 * pow(0.5 - 0.5 * cos(min(phase, vec3(6.283))), vec3(0.8)) * exp(-ox * 0.8);
   return mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, tempered);
 }
-/* Light that falls on a place from the lamp and from everything that glows nearby. */
-struct Lit { vec3 glow; vec3 from; };
-Lit around(vec2 q, float lift) {
-  Lit l;
-  l.glow = textureLod(shed, q, 0.0).rgb * radiate;
-  // Between two letters the light comes in from both sides, low: neither side wins, and none of it comes from the front.
-  l.from = vec3(textureLod(shedFrom, q, 0.0).xy, 0.34 + lift) / (1.06 + lift * 0.4);
-  return l;
-}
-/* Black scale. Little comes back from it, and nearly all of that is sheen. */
-vec3 scaly(vec2 p, vec4 s, vec2 lean, float sun, Lit l, float wet, vec3 v) {
-  vec3 n = normalize(vec3(-(s.xy - 0.5) * mix(1.5, 0.6, wet) - lean, 1.0));
-  vec3 h = normalize(lamp.xyz + v);
-  float nl = max(dot(n, lamp.xyz), 0.0), nh = max(dot(n, h), 0.0);
-  float tone = 0.55 + 0.9 * s.z;
-  vec3 r = reflect(-v, n);
-  float key = nl * 0.07 * tone + (pow(nh, mix(9.0, 40.0, wet)) * 0.24 + pow(nh, mix(40.0, 160.0, wet)) * mix(0.30, 0.9, wet)) * smoothstep(0.0, 0.25, nl) * (0.25 + 1.5 * s.z * s.z);
-  // The lamp stands close by the edge of the plate: the far side gets a fraction of it.
-  float fall = 1.0 / (1.0 + 1.5 * dot(p - lamp.xy * lens0, p - lamp.xy * lens0));
-  vec3 c = (tint * 3.0 + 0.030) * key * sun * fall * lamp.w * 13.0;
-  c += (tint * 2.0 + 0.022) * room(r.xy / max(r.z, 0.2), mix(0.40, 0.12, wet)) * card.z * mix(0.8, 2.2, wet) * (0.2 + 1.8 * s.z * s.z);
-  // The glow comes in low over the surface: every grain facing it lights up.
-  float g = max(dot(n, l.from), 0.0);
-  vec3 h2 = normalize(l.from + v);
-  float even = max(1.0 - 1.08 * length(l.from.xy), 0.0); // from all sides at once
-  c += l.glow * ((0.085 * g + 0.062 * even) * tone + 0.26 * pow(max(dot(n, h2), 0.0), mix(7.0, 30.0, wet)) * g * smoothstep(0.25, 0.9, length(l.from.xy)));
-  return c;
-}
 void main() {
   vec2 q = (uv * 2.0 - 1.0) * lens.xy;
-  vec3 d = camF + camR * q.x + camU * q.y, at = eye;
-  float px = lens.z;
-  vec2 pb = at.xy - d.xy * (at.z / d.z);
-  vec3 veil = vec3(0.0); float through = 1.0;
-  /* the bath: black water, a mirror at this angle */
-  float shore = (pb.y - lens.w) / px;
-  bool mirrored = shore < 0.0;
-  if (mirrored) {
-    float s = (lens.w - at.y) / d.y;
-    vec3 w = at + d * s;
-    vec2 a = textureLod(scaleTile, w.xz * vec2(0.55, 0.9) + bath.xy, 4.6).xy + textureLod(scaleTile, w.zx * vec2(1.3, 0.8) + bath.zw, 3.8).yx - 1.0;
-    vec3 n = normalize(vec3(a.x * swell, 1.0, a.y * swell * 0.7));
-    vec3 v = normalize(d);
-    float f = 0.03 + 0.97 * pow(1.0 - clamp(-dot(v, n), 0.0, 1.0), 5.0);
-    through = min(f * 1.6, 0.9) * smoothstep(0.0, 0.03, w.z) * exp(shore * px * 1.3);
-    veil = vec3(0.010) * card.z * room(vec2(n.x * 6.0 + v.x, 0.3), 0.3);
-    d = reflect(v, n); at = w;
-    d.z = min(d.z, -0.05);
-    px *= 1.6;
-    pb = at.xy - d.xy * (at.z / d.z);
-    pb.y = max(pb.y, lens.w);
-  } else if (heatwave.w > 0.0) {
-    // Hot air rises off the letters and bends what is behind it.
-    float hot = textureLod(glowFar, onGrid(pb - vec2(0.0, 0.07)), 0.0).r;
-    vec2 a = textureLod(scaleTile, pb * vec2(1.6, 0.9) + heatwave.xy, 3.5).xy - 0.5, b = textureLod(scaleTile, pb * vec2(3.1, 1.7) + heatwave.xz, 2.5).yx - 0.5;
-    pb += (a * 1.3 + b) * min(hot, 5.0) * heatwave.w * 0.0034;
+  vec3 d = camF + camR * q.x + camU * q.y;
+  float px = lens.z * eye.z / -d.z;
+  vec2 pb = eye.xy - d.xy * (eye.z / d.z);
+  vec2 lean = d.xy / -d.z;             // how far the view moves over the slab for every unit it goes down
+  vec3 v = normalize(vec3(-lean, 1.0));
+  /* down through the relief, then once more between the last two steps */
+  float top = rise * 1.2, drop = top / 5.0, high = top, was = top, under = 0.0, before = 0.0;
+  vec2 p = pb - lean * top;
+  // Out on the slab there is nothing to be hidden behind.
+  float clear = wordAt(pb);
+  if (clear > length(lean) * top + 0.03) { p = pb; high = 0.0; was = 0.0; }
+  else for (int i = 0; i < 6; i++) {
+    under = textureLod(relief, onLand(p), 0.0).x;
+    if (under >= high) break;
+    was = high; before = under;
+    high -= drop;
+    p = pb - lean * high;
   }
-  vec2 step1 = d.xy / -d.z;
-  vec2 pt = pb - step1 * rise;
-  vec3 v = normalize(vec3(-step1, 1.0));
-  vec4 ft = wordAt(pt), fb = wordAt(pb);
+  if (was > high) {
+    for (int i = 0; i < 2; i++) {
+      float a = was - before, b = under - high, mid = mix(was, high, clamp(a / max(a + b, 1e-5), 0.0, 1.0));
+      p = pb - lean * mid;
+      float there1 = textureLod(relief, onLand(p), 0.0).x;
+      if (there1 >= mid) { high = mid; under = there1; } else { was = mid; before = there1; }
+    }
+  }
+  vec2 land = onLand(p), gp = onGrid(p);
+  vec4 R = textureLod(relief, land, 0.0), K = textureLod(skin, land, 0.0);
   float lod = log2(max(px * 1024.0, 1.0));
-  float least = min(ft.x, fb.x);
-  float solid = clamp(0.5 - least / px, 0.0, 1.0), top = clamp(0.5 - ft.x / px, 0.0, 1.0);
-  vec2 gp = onGrid(pb);
-  vec4 fieldB = textureLod(field, gp, 0.0);
-  float wetB = textureLod(plateMap, gp, 0.0).y;
-  vec3 c = vec3(0.0);
+  vec4 s = textureLod(scaleTile, p * 0.9 + 0.31, lod);
+  vec2 wq = onBox(p), wr = clamp(wq, 0.0, 1.0);
+  float sd = wordAt(p) + (s.w - 0.5) * wall * 0.4;
+  vec4 k = textureLod(field, gp, 0.0);
+  float wet = textureLod(plateMap, gp, 0.0).y;
+  float inside = smoothstep(wall * 1.1, -wall * 0.5, sd);   // 0 slab, 1 letter: heat has no edge
+  float skinned = mix(k.w, k.x, inside);
 
-  if (solid < 1.0) {
-    /* the plate */
-    vec4 s = textureLod(scaleTile, pb, lod);
-    Lit l = around(gp, 0.0);
-    float sun = 1.0;
-    float reach = rise / lamp.z;
-    if (fb.x < reach) {
-      // Letters stand between the plate and the lamp.
-      float way = 0.002 + max(fb.x, 0.0) * 0.6;
-      for (int i = 0; i < 7; i++) {
-        if (way > reach) break;
-        float sd = wordAt(pb + lamp.xy / length(lamp.xy) * way).x;
-        sun = min(sun, clamp(0.5 + sd / (0.004 + 0.30 * way), 0.0, 1.0));
-        way += max(sd * 0.9, reach * 0.11);
-      }
-      sun = sun * sun * (3.0 - 2.0 * sun);
-    }
-    float foot = 1.0 - 0.55 * exp(-max(fb.x, 0.0) / (rise * 0.45));
-    c = scaly(pb, s, vec2(0.0), sun, l, wetB, v) * mix(1.0, foot, 0.8) * (1.0 - 0.65 * smoothstep(0.70, 0.95, fieldB.w));
-    c += seen(fieldB.w - (s.w - 0.4) * 0.06 * smoothstep(0.7, 1.1, fieldB.w)) * (0.7 + 0.3 * s.z);
-  }
-  if (solid > 0.0) {
-    vec2 gt = onGrid(pt);
-    vec3 body = vec3(0.0);
-    if (top < 1.0) {
-      /* side wall */
-      float f = clamp(ft.x / max(ft.x - fb.x, 1e-4), 0.0, 1.0);
-      vec2 pw = mix(pt, pb, f);
-      vec4 k = textureLod(field, onGrid(pw - ft.yz * 0.012), 0.0);
-      vec4 s = textureLod(scaleTile, vec2(dot(pw, vec2(-ft.z, ft.y)), f * rise * 1.4 + 0.37), lod + 0.3);
-      vec3 n = normalize(vec3(ft.yz + (s.xy - 0.5) * 0.9, 0.12));
-      float wall = max(dot(n, lamp.xyz), 0.0);
-      float loose = smoothstep(0.35, 0.75, s.w);
-      body = vec3(0.16) * mix(0.35, 1.0, 1.0 - loose) * wall * lamp.w * (1.0 - f * 0.6) * (1.0 - 0.8 * smoothstep(0.7, 0.95, k.x)) + vec3(0.012);
-      body += seen(k.x - (0.07 + 0.06 * f + 0.16 * s.w) * clamp((k.x - 0.6) * 2.0, 0.0, 1.0)) * (1.0 - 0.45 * f) * (0.6 + 0.6 * s.z);
-    }
-    if (top > 0.0) {
-      vec4 k = textureLod(field, gt, 0.0);
-      float wet = textureLod(plateMap, gt, 0.0).y;
-      vec4 s = textureLod(scaleTile, pt * 1.15 + 0.31, lod + 0.2), m = textureLod(steelTile, pt * 1.05, lod + 0.05);
-      /* rounded shoulder */
-      float b = clamp((ft.x + bevel) / bevel, 0.0, 1.0);
-      vec2 lean = ft.yz * b * b * 1.1;
-      Lit l = around(gt, 0.5);
-      l.glow *= 0.35;
-      // The rim radiates two ways and is always a step behind.
-      float rimmed = exp(ft.x / (bevel * 0.9)) * 0.55 + exp(ft.x / (bevel * 3.0)) * 0.35;
-
-      /* which flake, and is it still there? Before the first crack all of them are, in the end none. */
-      float kept = stage < 1.5 ? 1.0 : 0.0, gap = 1.0, lift = 0.0, open = 0.0, here = kept, there = kept, some = 0.0, age = 9.0;
-      vec2 toGap = vec2(0.0), curl = vec2(0.0);
+  /* which flake, and is it still there? Before the first crack all of them are, in the end none. */
+  float kept = stage < 1.5 ? 1.0 : 0.0, gap = 1.0, lift = 0.0, open = 0.0, here = kept, there = kept, some = 0.0, age = 9.0, self = 0.5;
+  vec2 toGap = vec2(0.0), curl = vec2(0.0);
+  if (sd < 0.03 && wq == wr) {
+    ivec2 cs = textureSize(cell, 0), most = textureSize(state, 0) - 1;
+    vec4 id = texelFetch(cell, clamp(ivec2(wq * vec2(cs)), ivec2(0), cs - 1), 0);
+    vec2 nb = vec2(floor(id.w / 5.0 + 0.01), mod(id.w + 0.01, 5.0)) - 2.0;
+    vec4 me = texelFetch(state, clamp(ivec2(id.yz + 0.5), ivec2(0), most), 0), you = texelFetch(state, clamp(ivec2(floor(id.yz + nb + 0.5)), ivec2(0), most), 0);
+    self = me.w;
+    some = fract(me.w + you.w);
+    toGap = nb / max(length(nb), 0.5);
+    // Distances to the crack, taken with a sign: between four neighbours the torn edge is then a straight line at any size.
+    vec2 cq = wq * vec2(cs) - 0.5, cf = fract(cq);
+    float votes = 0.0, sum = 0.0;
+    gap = 0.0;
+    for (int i = 0; i < 4; i++) {
+      ivec2 e = ivec2(i & 1, i >> 1);
+      vec4 w = texelFetch(cell, clamp(ivec2(floor(cq)) + e, ivec2(0), cs - 1), 0);
+      float dist = (e.x == 1 ? cf.x : 1.0 - cf.x) * (e.y == 1 ? cf.y : 1.0 - cf.y) * w.x;
+      gap += dist * (abs(w.y - id.y) + abs(w.z - id.z) < 0.5 ? 1.0 : -1.0);
       if (stage > 0.5 && stage < 1.5) {
-        vec2 cu = onBox(pt);
-        ivec2 cs = textureSize(cell, 0), most = textureSize(state, 0) - 1;
-        vec4 id = texelFetch(cell, clamp(ivec2(cu * vec2(cs)), ivec2(0), cs - 1), 0);
-        vec2 nb = vec2(floor(id.w / 5.0 + 0.01), mod(id.w + 0.01, 5.0)) - 2.0;
-        vec4 me = texelFetch(state, clamp(ivec2(id.yz + 0.5), ivec2(0), most), 0), you = texelFetch(state, clamp(ivec2(floor(id.yz + nb + 0.5)), ivec2(0), most), 0);
-        here = step(now, me.y); there = step(now, you.y);
-        // Distances to the crack, taken with a sign: between four neighbours the torn edge is then a straight line at any size.
-        vec2 cq = cu * vec2(cs) - 0.5, cf = fract(cq);
-        float votes = 0.0, sum = 0.0;
-        gap = 0.0;
-        for (int i = 0; i < 4; i++) {
-          ivec2 e = ivec2(i & 1, i >> 1);
-          vec4 w = texelFetch(cell, clamp(ivec2(floor(cq)) + e, ivec2(0), cs - 1), 0);
-          float d = (e.x == 1 ? cf.x : 1.0 - cf.x) * (e.y == 1 ? cf.y : 1.0 - cf.y) * w.x;
-          float vote = texelFetch(state, clamp(ivec2(w.yz + 0.5), ivec2(0), most), 0).y > now ? 1.0 : -1.0;
-          sum += d * vote;
-          votes += vote;
-          gap += d * (abs(w.y - id.y) + abs(w.z - id.z) < 0.5 ? 1.0 : -1.0);
-        }
-        kept = abs(votes) > 3.5 ? step(0.0, votes) : clamp(0.5 + sum / px, 0.0, 1.0);
-        gap = abs(gap);
-        open = smoothstep(0.0, 0.30, now - me.x) * here;
-        lift = open * smoothstep(me.y - 0.30, me.y, now);
-        toGap = nb / max(length(nb), 0.5);
-        curl = vec2(cos(me.z), sin(me.z)) * lift * 0.55 * me.w - toGap * exp(-gap / 0.011) * open * (0.15 + 0.5 * lift);
-        some = fract(me.w + you.w);
-        age = max(now - me.y, 0.0);
+        float vote = texelFetch(state, clamp(ivec2(w.yz + 0.5), ivec2(0), most), 0).y > now ? 1.0 : -1.0;
+        sum += dist * vote;
+        votes += vote;
       }
-      float ox = stage < 1.5 ? 0.0 : clamp(k.z + (s.w - 0.5) * 0.12 * step(0.02, k.z), 0.0, 1.0);
-      float black = smoothstep(0.30, 0.85, ox);
-      // Scale has poor contact with the steel under it, which makes it darker.
-      float poor = mix(0.17, 0.08, smoothstep(1.05, 1.4, k.x)) * (0.75 * s.w + 0.12 * open);
-      vec3 crust = vec3(0.0), steel = vec3(0.0);
-      if (kept + black > 0.0) {
-        crust = scaly(pt, s, -lean - curl * 0.8, 1.0, l, wet * 0.8, v);
-        crust *= 1.0 - 0.65 * smoothstep(0.72, 1.0, k.x);
-      }
-      if (kept < 1.0) {
-        vec3 n = normalize(vec3((m.xy - 0.5) * vec2(0.42, 0.34) * (1.0 - 0.7 * b) + lean, 1.0));
-        vec3 r = reflect(-v, n);
-        float spec = pow(max(dot(n, normalize(lamp.xyz + v)), 0.0), 26.0);
-        float side = max(dot(n, lamp.xyz) - 0.42, 0.0);
-        float shine = side * side * 2.6 * lamp.w + studio(r.xy / max(r.z, 0.15), mix(0.075, 0.04, wet) + b * 5.0 * px / bevel) * card.w + spec * lamp.w * 0.4;
-        steel = vec3(0.60, 0.605, 0.61) * (0.76 + 0.36 * m.z) * shine * (1.0 - 0.32 * m.w) * film(ox);
-        steel += vec3(0.60) * l.glow * 0.05;
-        steel = mix(steel, crust, black);
-        // Where a flake has only just come away, the steel is still as hot as its core.
-        float fresh = mix(k.x, k.y + 0.12, exp(-age * 4.2));
-        steel *= 1.0 - 0.97 * smoothstep(0.58, 0.80, fresh);
-        float grown = smoothstep(0.1, 0.8, ox);
-        steel += seen(fresh + 0.02 - 0.06 * rimmed - (0.03 + 0.8 * poor) * grown * clamp((fresh - 0.6) * 2.0, 0.0, 1.0)) * mix(0.5 + 0.8 * m.z, 0.62 + 0.62 * s.z, grown);
-        // What is left of the scale has a thickness: it throws a small shadow on the steel beside it.
-        steel *= 1.0 - 0.62 * (1.0 - here) * there * exp(-gap / 0.0032);
-      }
-      if (kept > 0.0) crust += seen(k.x - (0.02 + 0.13 * rimmed + poor + 0.22 * lift) * max(k.x - 0.6, 0.0) * 2.0) * (0.62 + 0.62 * s.z);
-      vec3 face = mix(steel, crust, kept);
-      if (open > 0.0) {
-        /* cracks: the core shows between two flakes */
-        float w = (0.0014 * smoothstep(0.25, 1.0, some) * open + 0.0016 * lift) * (0.35 + 1.3 * m.z);
-        float line = there * (1.0 - smoothstep(w - px * 0.6, w + px * 0.9, gap)) * min(1.0, w * 2.2 / px);
-        face = mix(face, seen(mix(k.x, k.y, 0.92) + 0.05 - 0.12 * s.w) + vec3(0.004), line);
-        // The broken edge of a flake catches the lamp.
-        face += vec3(0.30) * (1.0 - there) * exp(-gap / 0.0022) * max(dot(toGap, lamp.xy), 0.0) * lamp.w;
-      }
-      body = mix(body, face, top);
     }
-    c = mix(c, body, solid);
+    gap = abs(gap);
+    if (stage > 0.5 && stage < 1.5) {
+      here = step(now, me.y); there = step(now, you.y);
+      kept = abs(votes) > 3.5 ? step(0.0, votes) : clamp(0.5 + sum / px, 0.0, 1.0);
+      open = smoothstep(0.0, 0.30, now - me.x) * here;
+      lift = open * smoothstep(me.y - 0.30, me.y, now);
+      curl = vec2(cos(me.z), sin(me.z)) * lift * 0.55 * me.w - toGap * exp(-gap / 0.011) * open * (0.15 + 0.5 * lift);
+      age = max(now - me.y, 0.0);
+    }
   }
-  /* the water line */
+  // The water strikes the face: on the flanks of a letter the scale holds, and it tears along the worn edge.
+  float torn = clamp(0.5 - (sd + wall * 0.55 + (s.w - 0.5) * wall * 0.7) / px, 0.0, 1.0);
+  float whole = kept;
+  kept = mix(1.0, kept, torn);
+  float ox = stage < 1.5 ? 0.0 : clamp(k.z + (s.w - 0.5) * 0.10 * step(0.02, k.z), 0.0, 1.0);
+  float black = max(smoothstep(0.30, 0.85, ox), kept);
+  float bare = 1.0 - kept;
+
+  /* light from the lamp and from everything that glows */
+  float fall = 1.0 / (1.0 + stand.w * dot(p - stand.xy, p - stand.xy));
+  float key = lamp.w * fall * K.w;
+  vec2 off = max(abs(gp - 0.5) - 0.47, 0.0);
+  vec3 warm = textureLod(shed, gp, 0.0).rgb * exp(-dot(off, off) * 400.0) * radiate * (1.0 - 0.75 * inside) * R.w;
+  vec2 side2 = textureLod(shedFrom, gp, 0.0).xy;
+  vec3 from = normalize(vec3(side2, 0.30));
+  float hotness = max(skinned - 0.6, 0.0);
+
+  vec3 crust = vec3(0.0), steel = vec3(0.0);
+  if (black > 0.0) {
+    /* Black oxide: next to nothing comes back by scattering; what one sees is its sheen. */
+    vec3 n = normalize(vec3(-R.yz - K.xy * 0.85 - (s.xy - 0.5) * mix(0.95, 0.6, wet) - curl * 0.8, 1.0));
+    vec3 h = normalize(lamp.xyz + v);
+    float nl = max(dot(n, lamp.xyz), 0.0), nh = max(dot(n, h), 0.0);
+    float tone = 0.15 + 1.35 * K.z * K.z + 0.75 * s.z;
+    float sheen = pow(nh, mix(14.0, 50.0, wet)) * 0.55 + pow(nh, mix(70.0, 220.0, wet)) * mix(0.55, 1.5, wet);
+    crust = (tint * 3.0 + 0.030) * key * (nl * 1.5 + sheen * smoothstep(0.0, 0.2, nl) * 5.5 * (0.35 + 1.3 * s.z)) * tone;
+    // The dark shop, and one long window far behind it.
+    vec3 r = reflect(-v, n);
+    crust += (tint * 2.0 + 0.022) * card.z * (0.10 + 0.55 * smoothstep(0.10, 0.75, dot(r.xy - card.xy, lamp.xy)) * mix(0.8, 2.0, wet)) * R.w * tone;
+    // The glow comes in low over the surface: every edge that faces it lights up.
+    float g = max(dot(n, from), 0.0);
+    crust += warm * (0.055 * g + 0.34 * pow(max(dot(n, normalize(from + v)), 0.0), mix(9.0, 40.0, wet)) * g) * tone;
+    crust *= 1.0 - 0.75 * smoothstep(0.10, 0.34, hotness);
+  }
+  if (black < 1.0) {
+    /* Bare steel: a mirror drawn out by its scratches, bent by every blow of the hammer. */
+    vec4 m = textureLod(steelTile, p * 0.9, lod);
+    vec3 n = normalize(vec3(-R.yz - (m.xy - 0.5) * vec2(0.10, 0.13), 1.0));
+    vec3 r = reflect(-v, n);
+    float shine = studio(r.xy - card.xy, mix(0.17, 0.12, wet)) * card.w;
+    float nl = max(dot(n, lamp.xyz), 0.0);
+    vec3 h = normalize(lamp.xyz + v);
+    float edge = pow(max(dot(n, h), 0.0), 60.0) * 1.6;
+    shine = shine * (0.45 + 0.55 * R.w) + (nl * nl * 0.14 + edge) * key;
+    steel = vec3(0.60, 0.605, 0.615) * (0.72 + 0.55 * m.z) * shine * film(ox);
+    steel += warm * 0.10 * max(dot(n, from), 0.0);
+    steel *= 1.0 - 0.97 * smoothstep(0.58, 0.80, skinned);
+    // What is left of the scale has a thickness: it throws a small shadow on the steel beside it.
+    steel *= 1.0 - 0.7 * (1.0 - here) * there * exp(-gap / 0.0036);
+  }
+  vec3 c = mix(steel, crust, black);
+
+  /*
+   What the metal sends out itself. Heat knows no pattern: it is smooth from the core to the edge. Only the skin
+   on it, a little colder than what it covers and in poor contact here and there, cuts it into plates.
+  */
+  float fresh = mix(skinned, mix(k.w, k.y, inside) + 0.05, exp(-age * 4.2) * bare);
+  float cool = 1.0 - smoothstep(0.98, 1.22, fresh);
+  float poor = (0.030 + 0.045 * (self - 0.5) + 0.030 * (s.w - 0.5) + 0.030 * (K.z - 0.5) + 0.20 * lift) + 0.085 * cool;
+  float seenAt = fresh - poor * black * clamp(hotness * 3.0, 0.0, 1.0) * inside;
+  c += seen(seenAt - cold * (1.0 - R.w)) * mix(1.0, 0.86 + 0.28 * s.z, black);
+  /* cracks: the core shows between two plates */
+  float grown = smoothstep(0.55, 0.95, black) * smoothstep(0.40, 0.85, inside);
+  float wide = ((0.0009 + 0.0007 * cool) * smoothstep(0.15, 0.95, some) + 0.0014 * open * smoothstep(0.2, 1.0, some) + 0.0018 * lift) * (0.45 + 1.1 * s.w);
+  float both = mix(1.0, there, step(0.5, stage) * step(stage, 1.5));
+  float line = grown * both * (1.0 - smoothstep(wide - px * 0.7, wide + px * 0.9, gap)) * min(1.0, wide * 2.2 / px);
+  c = mix(c, seen(mix(k.x, k.y, 0.85) + 0.075 - 0.05 * s.w) + vec3(0.002), line);
+  // The broken edge of a flake catches the lamp.
+  c += vec3(0.55) * whole * here * torn * (1.0 - there) * exp(-gap / 0.0022) * max(dot(toGap, lamp.xy), 0.0) * key * inside;
+
+  /* the water line: a flat fan of water seen on edge, and what bounces off it */
   if (spray > 0.0) {
-    vec2 p = (pt + pb) * 0.5;
     float along = dot(p, jet.xy), side = dot(p, vec2(-jet.y, jet.x));
-    vec4 a = textureLod(steelTile, vec2(side * 0.9, along * 0.4 - now * 2.3), 2.0), b = textureLod(steelTile, vec2(side * 3.1, along * 0.6 - now * 3.1), 2.0);
-    float far = jet.z - along + (a.z - 0.5) * 0.05;
-    // A flat fan of water, seen on edge: the line where it strikes, and what bounces off it.
-    float w = 0.0030 + jet.w * 0.15, core = exp(-pow(far / w, 2.0));
-    float mist = exp(-abs(far) / (0.018 + 0.05 * step(0.0, far) + jet.w * 0.3)) * (0.25 + 0.75 * b.z);
-    Lit l = around(onGrid(p), 0.6);
-    vec3 water = vec3(0.95) * (0.55 + 0.45 * lamp.w) + l.glow * vec3(0.015, 0.03, 0.03);
-    c = mix(c, water, clamp(core * 1.1 + mist * 0.22, 0.0, 0.97) * spray);
+    vec4 a = textureLod(steelTile, vec2(along * 0.4 - now * 2.3, side * 0.35), 3.0), b = textureLod(scaleTile, vec2(side * 1.9, along * 0.7 - now * 2.1), 2.0);
+    float far = jet.z - along + (b.w - 0.5) * 0.016;
+    float w = 0.0022 + jet.w * 0.06, core = exp(-pow(far / w, 2.0));
+    float mist = exp(-abs(far) / (0.018 + 0.06 * step(0.0, far) + jet.w * 0.3)) * (0.15 + 1.0 * b.z * a.z);
+    vec3 water = vec3(0.95) * (0.35 + 0.65 * lamp.w * fall) + warm * vec3(0.02, 0.035, 0.035);
+    c = mix(c, water, clamp(core * (0.35 + 0.9 * a.z) + mist * 0.34, 0.0, 0.94) * spray);
   }
-  /* vapour off wet hot steel, thin, lit by what is behind it */
-  c = veil + c * through;
-  c += vec3(0.05, 0.05, 0.051) * lamp.w * exp(-shore * shore * 0.55);
   o = vec4(toSrgb(shoulder(c)) + dither(gl_FragCoord.xy), 1.0);
 }`;
 
@@ -419,27 +449,27 @@ layout(location = 3) in vec4 fly;      // speed, normal
 layout(location = 4) in vec4 who;      // where it lay, which one
 uniform vec3 eye, camR, camU, camF;
 uniform vec4 lens;
-uniform float open, mirror;           // mirror: 1 draws what the bath sees of them
+uniform vec3 fall;                     // 1 to draw their shadows; how far a shadow moves for every unit of height
+uniform float open;
 out vec2 at; out vec4 mat; out vec4 go; out vec4 own;
 void main() {
   vec2 half1 = vec2(place.w) + abs(fly.xy) * open * 0.5;
   at = corner * half1;
   vec3 p = vec3(place.xy + at, place.z);
-  if (mirror > 0.5) p.y = 2.0 * lens.w - p.y;
+  if (fall.x > 0.5) p = vec3(p.xy + fall.yz * p.z, 0.0);
   p -= eye;
   mat = turn; go = fly; own = who;
   float w = dot(p, camF);
   gl_Position = vec4(dot(p, camR) / lens.x, dot(p, camU) / lens.y, 0.0, w);
-  if (place.y - place.w * 0.3 < lens.w) gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
 }`;
 export const temperFlakeFrag = `#version 300 es
 precision highp float;
 in vec2 at; in vec4 mat; in vec4 go; in vec4 own;
 out vec4 o;
-uniform sampler2D cell, word, scaleTile;
-uniform vec4 box, lamp;
-uniform float open, taps, mirror;
-uniform vec3 tint;
+uniform sampler2D cell, word, skin, scaleTile;
+uniform vec4 box, landBox, lamp;
+uniform float open, taps;
+uniform vec3 tint, fall;
 ${glslKit}
 void main() {
   float a = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -457,10 +487,14 @@ void main() {
   if (cover < 0.5) discard;
   mid /= cover;
   cover /= taps;
+  if (fall.x > 0.5) { o = vec4(0.0, 0.0, 0.0, 0.62 * cover); return; }
   vec3 n = normalize(vec3(go.zw, sqrt(max(1.0 - dot(go.zw, go.zw), 0.02))));
-  vec4 s = textureLod(scaleTile, mid * 1.15 + 0.31, 1.0);
-  n = normalize(n + vec3((s.xy - 0.5) * 0.5, 0.0));
+  vec4 s = textureLod(scaleTile, mid * 0.9 + 0.31, 1.0);
+  // It is no card: it came off a worn face, so it is bent, and its layers came with it.
+  vec4 k = textureLod(skin, (mid - landBox.xy) * landBox.zw, 0.0);
+  n = normalize(n + vec3((s.xy - 0.5) * 0.7 - k.xy * 0.9 + (mid - own.xy) * 9.0, 0.0));
   float nh = max(dot(n, normalize(lamp.xyz + vec3(0.0, 0.0, 1.0))), 0.0), nl = max(dot(n, lamp.xyz), 0.0);
-  vec3 c = (vec3(0.012) + vec3(0.05) * nl + vec3(0.20) * pow(nh, 14.0)) * (0.25 + 1.5 * s.z * s.z) * lamp.w * (tint * 3.0 + 0.030) / 0.039;
-  o = vec4(toSrgb(min(c, vec3(0.9)) * (1.0 - 0.6 * mirror)), 1.0) * cover;
+  // Black on both sides. Only when a flake turns its face through the light does it flash.
+  vec3 c = (vec3(0.004) + vec3(0.016) * nl + vec3(0.46) * pow(nh, 30.0) * smoothstep(0.0, 0.3, nl)) * (0.2 + 1.0 * s.z + 0.8 * k.z) * lamp.w * (tint * 3.0 + 0.030) / 0.039;
+  o = vec4(toSrgb(min(c, vec3(0.9))), 1.0) * cover;
 }`;

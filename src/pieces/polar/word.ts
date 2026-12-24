@@ -1,4 +1,4 @@
-import { distanceField, fontAt, graphemes, isCjk, layoutText, type TextBlock } from '../../core';
+import { distanceField, fontAt, graphemes, isCjk, layoutText, mix, smooth, type TextBlock } from '../../core';
 
 /** Two equal sheets lying on each other. Lengths are in half short sides of the stage, y up. */
 export interface PolarPlan {
@@ -13,7 +13,9 @@ export function polarPlan(width: number, height: number, size: number, apart: nu
   const short = Math.min(width, height) / 2;
   const half = [width / 2 / short, height / 2 / short] as const;
   const long = Math.min(2.6, Math.max(...half));
-  const radius = size * (0.9 + 0.38 * long);
+  // On a stage that is nearly square both discs lie in it whole, with a margin; on a long one they run off it.
+  const whole = Math.min((long - 0.1) / (1 + 0.478 * apart), 0.905 / (1 + 0.148 * apart));
+  const radius = size * mix(whole, 0.9 + 0.38 * long, smooth(1.16, 1.42, long));
   // Side by side on a wide stage, one above the other on a tall one, never quite level.
   const turn = width >= height ? -0.3 : Math.PI / 2 - 0.3;
   const d = radius * apart * 0.5;
@@ -73,9 +75,9 @@ const POLAR_EM = 200;
 /** Set the word as large as the overlap of the sheets allows, whole, rows of equal width where that is sane. */
 export function polarWord(said: string, font: string, plan: PolarPlan, pixels: number): PolarWord | null {
   const { radius, home, half } = plan;
-  const edge = 0.09;
+  const edge = 0.06;
   const fits = (x: number, y: number) =>
-    Math.hypot(Math.abs(x) + Math.abs(home[0]), Math.abs(y) + Math.abs(home[1])) < radius - edge && Math.abs(x) < half[0] - edge && Math.abs(y) < half[1] - edge;
+    Math.hypot(Math.abs(x) + Math.abs(home[0]), Math.abs(y) + Math.abs(home[1])) < radius - edge && Math.abs(x) < half[0] - 0.12 && Math.abs(y) < half[1] - 0.12;
   let best: { rows: PolarRow[]; scale: number[]; y: number[]; w: number; h: number; k: number } | null = null;
   let most = 0;
   const whole = !/[\s]/.test(said.trim()) && !graphemes(said).some(isCjk);

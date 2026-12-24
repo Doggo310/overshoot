@@ -100,6 +100,7 @@ uniform vec3 fall[${CAUSTIC_POSES * 6}];   // outline of the slab's shadow on th
 uniform vec4 wireShade[2];
 uniform float lampSize, soft, least;           // least: pixels of blur that stand in for the finer sampling of a still
 uniform int taps;
+uniform vec2 drift;                            // how far the middle of the shadow moves while the shutter is open
 out vec4 o;
 ${causticFloor}
 float inShade(int k, vec2 p) {
@@ -126,7 +127,9 @@ void main() {
       float a = float(i) * 1.047198 + jit * 1.047198, r = (i & 1) == 1 ? 0.012 : 0.03;
       v += textureLod(caustic, uv + vec2(cos(a), sin(a) * size.x / size.y) * r, 0.0) * 0.5;
     }
-    if (v.x > 1e-4) way = v.yz / v.x;
+    // In the dark there is nobody to ask: there the shadow's own movement counts.
+    float few = 0.25 / power;
+    way = (v.yz + drift * few) / (v.x + few);
     float most = length(way);
     way *= min(1.0, 0.16 / max(most, 1e-5));
   }
@@ -258,7 +261,8 @@ vec3 slab(vec3 eyeAt, vec3 ray, int k) {
 void main() {
   vec2 px = gl_FragCoord.xy;
   vec3 col = textureLod(paved, uv, 0.0).rgb;
-  for (int i = 0; i < 2; i++) {
+  // The wires only go up from here.
+  if (px.y > min(wire[0].y, wire[1].y) - 2.0) for (int i = 0; i < 2; i++) {
     vec4 w = wire[i]; vec2 a = px - w.xy; float along = dot(a, w.zw);
     float d = length(a - w.zw * along), half1 = max(0.0055 * lens.z / 4.2, 0.6);
     float on = along > 0.0 ? clamp(half1 + 0.5 - d, 0.0, 1.0) * min(1.0, 0.0055 * lens.z / 4.2 / 0.6) : 0.0;

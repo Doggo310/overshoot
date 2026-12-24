@@ -77,7 +77,7 @@ export function mirrorPlan(aspect: number, stage: number, angle: number, spread:
   for (let i = 0; i <= 12; i++) for (const y of [word[1], word[1] + word[3]]) outline.push(lands(word[0] + (word[2] * i) / 12, y));
   const reach = Math.max(1.5, ...outline.map((p) => Math.hypot(p[0], p[1])));
 
-  const edge = Math.max(1.5, ...outline.map((p) => p[1])) + 0.3;
+  const edge = Math.max(1.06, ...outline.map((p) => p[1])) + 0.14;
 
   /* The last pose: the whole cylinder, with some of the print in front of it. */
   let x1 = 0, y0 = 9, y1 = -9;
@@ -97,7 +97,7 @@ export function mirrorPlan(aspect: number, stage: number, angle: number, spread:
     const q = mirrorProject(over, [p[0], p[1], 0]);
     for (const k of [0, 1]) { box[k] = Math.min(box[k], q[k] * 1000); box[k + 2] = Math.max(box[k + 2], q[k] * 1000); }
   }
-  const far = Math.max((box[2] - box[0]) / 2 / tan[0] / 0.94, (box[3] - box[1]) / 2 / tan[1] / 0.96);
+  const far = Math.max((box[2] - box[0]) / 2 / tan[0] / (lie ? 0.9 : 0.94), (box[3] - box[1]) / 2 / tan[1] / 0.96);
   const farLens = [(box[0] + box[2]) / 2 / far, (box[1] + box[3]) / 2 / far];
   return { tall, turn, away, angle, eye, word, reach, edge, far, nearLens, farLens, tan, lie };
 }

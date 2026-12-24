@@ -264,7 +264,7 @@ const causticDouble = (src: Float64Array, nx: number, ny: number) => {
 };
 
 /** `picture`: how much light each cell should get, nx * ny values above zero, powers of two on each side. */
-export function causticTransport(picture: Float32Array, nx: number, ny: number, aspect: number, rounds = [12, 8, 4], smooth = 2): CausticPlan {
+export function causticTransport(picture: Float32Array, nx: number, ny: number, aspect: number, rounds = [26, 9, 4], smooth = 2): CausticPlan {
   const pictures = [Float64Array.from(picture)];
   while (pictures.length < rounds.length) { const s = 2 ** (pictures.length - 1); pictures.push(causticHalve(pictures[pictures.length - 1], nx / s, ny / s)); }
   let psi = new Float64Array(0), level!: CausticLevel, phi!: Float64Array;

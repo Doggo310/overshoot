@@ -1,5 +1,8 @@
 import { distanceField, fontAt, graphemes, isCjk, measurer } from '../../core';
 
+/** Slab around the word that its drawing takes in, on every side. */
+export const TEMPER_PAD = 0.15;
+
 /** The word as steel: where it is, how far every place is from an edge, and how much of it lies in each cell of the heat grid. */
 export interface TemperWord {
   /** Distance to the outline (negative inside) and its direction, over `box`. World units: the short side of the stage is 1. */
@@ -11,8 +14,9 @@ export interface TemperWord {
   deep: Float32Array;
   letter: Float32Array;
   units: number;
-  /** Size of the type in world units. */
+  /** Size of the type, and half the width of a usual stroke, in world units. */
   em: number;
+  stroke: number;
 }
 export interface TemperGrid { nx: number; ny: number; cell: number; x0: number; y0: number }
 
@@ -48,7 +52,7 @@ function temperBreaks(said: string, tall: boolean): string[][] {
   return ways;
 }
 
-export function temperWord(said: string, font: string, wide: number, tall: number, area: { width: number; height: number; /** Height of its middle, once its own height is known. */ place: (height: number) => number }, grid: TemperGrid): TemperWord {
+export function temperWord(said: string, font: string, wide: number, tall: number, area: { width: number; height: number }, grid: TemperGrid): TemperWord {
   const PX = 200, pen = measurer(font, PX), GAP = 0.07 * PX;
   interface Row { chars: { ch: string; x: number }[]; left: number; width: number; up: number; down: number }
   const row = (line: string): Row => {
@@ -87,7 +91,7 @@ export function temperWord(said: string, font: string, wide: number, tall: numbe
   }
   const em = best ? best * PX * (setting.reduce((a, r) => a + r.k, 0) / setting.length) : 0.3;
   const w = Math.max(0.1, ...setting.map((r) => r.row.width * r.k)) * (best || 0.001), h = Math.max(0.1, high * best);
-  const pad = 0.12, mid = area.place(h);
+  const pad = TEMPER_PAD, mid = 0;
   const box: TemperWord['box'] = [-w / 2 - pad, mid - h / 2 - pad, w + pad * 2, h + pad * 2];
   const fine = Math.min(560, 1150 / box[2], 1150 / box[3]);
   const W = Math.max(8, Math.round(box[2] * fine)), H = Math.max(8, Math.round(box[3] * fine));
@@ -118,13 +122,13 @@ export function temperWord(said: string, font: string, wide: number, tall: numbe
     spare = from === sd ? new Float32Array(W * H) : from;
   }
   const data = new Float32Array(W * H * 4);
-  let deepest = 1e-3;
+  let deepest = 1e-3, depth = 0, inked = 1;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const a = j * W + i, l = Math.max(i - 2, 0), r = Math.min(i + 2, W - 1), d = Math.max(j - 2, 0), u = Math.min(j + 2, H - 1);
-    data[a * 4] = sd[a] / fine;
+    data[a * 4] = soft[a] / fine;
     data[a * 4 + 1] = (soft[j * W + r] - soft[j * W + l]) / 4;
     data[a * 4 + 2] = (soft[u * W + i] - soft[d * W + i]) / 4;
-    if (-sd[a] > deepest) deepest = -sd[a];
+    if (sd[a] < 0) { depth -= sd[a]; inked++; if (-sd[a] > deepest) deepest = -sd[a]; }
   }
   const cells = grid.nx * grid.ny;
   const cover = new Float32Array(cells), deep = new Float32Array(cells), letter = new Float32Array(cells), count = new Float32Array(cells);
@@ -149,5 +153,5 @@ export function temperWord(said: string, font: string, wide: number, tall: numbe
     let near = 1e9;
     spots.forEach((s, i) => { const d = Math.abs(s.x - x) + Math.abs(s.y - y) * 0.6; if (d < near) { near = d; letter[g] = i; } });
   }
-  return { field: { data, width: W, height: H }, box, cover, deep, letter, units: Math.max(1, spots.length), em };
+  return { field: { data, width: W, height: H }, box, cover, deep, letter, units: Math.max(1, spots.length), em, stroke: Math.max(1, Math.min(deepest, (2 * depth) / inked)) / fine };
 }

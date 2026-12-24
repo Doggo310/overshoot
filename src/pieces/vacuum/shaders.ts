@@ -43,6 +43,7 @@ precision highp float;
 uniform sampler2D skin, bed;
 uniform float cell;                    // width of a texel, squared, over four
 uniform float reach;                   // how far away the neighbours are: wide steps first, they carry further
+uniform float loose;                   // 1 = the letters no longer push back
 out vec4 o;
 ${vacuumPack}
 void main() {
@@ -54,7 +55,7 @@ void main() {
   vec2 under = texelFetch(bed, p, 0).xy;
   // Going only four fifths of the way keeps neighbours from taking turns.
   float want = mix(unpack(c), a * 0.25 - c.z * cell * reach * reach, 0.8);
-  float h = mix(max(want, under.x), under.x, max(-under.y, 0.0));   // glued to the frame where that is below nought
+  float h = mix(max(want, under.x - loose), under.x, max(-under.y, 0.0));   // glued to the frame where that is below nought
   o = vec4(pack(h), c.zw);
 }`;
 
@@ -89,16 +90,18 @@ uniform float crease, flat_;           // depth of the creases, and the height a
 out vec4 o;
 ${vacuumPack}
 float at(ivec2 p) { p = clamp(p, ivec2(0), textureSize(skin, 0) - 1); return unpack(texelFetch(skin, p, 0)); }
-float fold(ivec2 p) { return textureLod(folds, (vec2(p) + 0.5) / vec2(textureSize(skin, 0)), 0.0).x * (0.12 + 0.88 * smoothstep(0.0, 0.10, abs(flat_ - at(p)))); }
+float fold(ivec2 p) { return textureLod(folds, (vec2(p) + 0.5) / vec2(textureSize(skin, 0)), 0.0).x * (0.12 + 0.88 * smoothstep(0.03, 0.14, abs(flat_ - at(p)))); }
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   float h = at(p);
   /* measured over three rows at a time, so that no single texel can catch the light */
   float a = at(p + ivec2(-1, 1)), b = at(p + ivec2(1, 1)), c = at(p + ivec2(-1, -1)), d = at(p + ivec2(1, -1));
   vec2 g = vec2((at(p + ivec2(1, 0)) - at(p - ivec2(1, 0))) * 2.0 + b - a + d - c, (at(p + ivec2(0, 1)) - at(p - ivec2(0, 1))) * 2.0 + a - c + b - d) / (8.0 * texel);
-  if (crease > 0.0) g += vec2(fold(p + ivec2(1, 0)) - fold(p - ivec2(1, 0)), fold(p + ivec2(0, 1)) - fold(p - ivec2(0, 1))) / (2.0 * texel) * crease;
   vec2 under = texelFetch(bed, p, 0).xy;
-  o = vec4(g, h, exp(-60.0 * max(h - under.x, 0.0)) * max(under.y, 0.0));   // and how closely it lies on a letter
+  float touch = exp(-60.0 * max(h - under.x, 0.0)) * max(under.y, 0.0);   // how closely it lies on a letter
+  // Pressed onto a letter, foil is ironed flat.
+  if (crease > 0.0) g += vec2(fold(p + ivec2(1, 0)) - fold(p - ivec2(1, 0)), fold(p + ivec2(0, 1)) - fold(p - ivec2(0, 1))) / (2.0 * texel) * crease * (1.0 - 0.72 * touch);
+  o = vec4(g, h, touch);
 }`;
 
 /** How much of the lamp and of the room each place can see: a walk towards the light, and a look around.
@@ -162,6 +165,7 @@ in vec3 pos;
 uniform sampler2D slopes, shade;
 uniform vec3 eye, toLight, tint;
 uniform vec4 box, strip;               // lamps, as rectangles above the stage: middle, half size
+uniform vec4 fill;                     // a second, dim lamp: middle, half width, strength
 uniform vec4 lamp;                     // their turn (cos, sin), their height, strength of the light
 uniform vec3 stuff;                    // roughness, metal, how much light passes through
 out vec4 o;
@@ -190,6 +194,9 @@ void main() {
   vec2 mid = (q + qb) * 0.5;
   float hot = pane(mid, box, w) * (0.42 + 0.58 * smoothstep(-1.3, 1.1, (mid.y - box.y) / box.w));
   float line = pane(mid, strip, w);
+  // Across from the key hangs a large silk that only fades in: it gives a face something to reflect where the key ends.
+  vec2 far_ = (mid - fill.xy) / fill.z;
+  float silk = fill.w * smoothstep(1.0, 0.0, length(far_)) * (0.55 + 0.45 * smoothstep(-0.9, 0.7, far_.y));
   float seen = smoothstep(0.03, 0.14, R.z);
   /* the room: a dark studio, a pale wall on one side that ends in a horizon */
   float tall = R.z, soft = fwidth(tall) + 0.02 + stuff.x;
@@ -197,7 +204,7 @@ void main() {
   float turn_ = dot(normalize(R.xy + 1e-5), vec2(0.55, -0.83));
   float room = 0.035 + wall * (0.10 + 0.55 * smoothstep(-0.2, 0.9, turn_)) + 0.05 * smoothstep(0.5, 1.0, tall);
   room += stuff.y * (0.05 + 0.42 * smoothstep(-1.6, 2.6, mid.y - mid.x * 0.6)) * seen;   // bare metal shows everything there is: hang a silk for it
-  float light = (hot * 25.0 + line * 17.0) * seen * mix(1.0, 0.055, stuff.y);
+  float light = (hot * 25.0 + line * 17.0 + silk) * seen * mix(1.0, 0.055, stuff.y);
 
   /* skin */
   float stretch = sqrt(1.0 + dot(s.xy, s.xy));

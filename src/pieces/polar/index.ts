@@ -17,18 +17,18 @@ const params = {
   font: font('900 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'),
   tape: color('#f0240a', '膠帶顏色', { hint: '貼在會動的那張濾片邊上' }),
   lamp: color('#ffffff', '燈箱顏色'),
-  size: num(1, '濾片大小', { min: 0.6, max: 1.5, step: 0.01, hint: '小：整個圓都在畫面裡；大：黑到滿版' }),
-  apart: num(0.32, '兩張錯開', { min: 0, max: 0.8, step: 0.01, unit: '半徑', hint: '0 = 完全疊合，變黑的是一整個圓' }),
+  size: num(1, '濾片大小', { min: 0.6, max: 1.7, step: 0.01, hint: '小：整個圓都在畫面裡；大：黑到滿版' }),
+  apart: num(0.24, '兩張錯開', { min: 0, max: 0.8, step: 0.01, unit: '半徑', hint: '0 = 完全疊合，變黑的是一整個圓' }),
   cross: num(90, '交叉角度', { min: 60, max: 90, step: 1, unit: '°', hint: '最後停在幾度；90 全黑，少幾度就開始漏光' }),
   waves: num(0.5, '字片相位差', { min: 0.15, max: 0.85, step: 0.01, unit: '波長', hint: '0.5 時字最亮；0.25 時字怎麼轉都是灰的' }),
   weight: num(0.5, '轉動慣性', { min: 0, max: 1, hint: '輕：停得快；重：衝過頭，也滑得遠' }),
-  thick: num(0.5, '片厚', { min: 0, max: 1, hint: '切邊的寬度，和片子之間的影子' }),
+  thick: num(0.7, '片厚', { min: 0, max: 1, hint: '切邊的寬度，和片子之間的影子' }),
   pane: num(1, '窗戶反光', { min: 0, max: 3, step: 0.05, hint: '黑的地方最看得見' }),
   exposure: num(1, '曝光', { min: 0.4, max: 1.8, step: 0.05, hint: '低：燈箱是灰的，濾片分明；高：白到燒掉' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '拖影的長度，0 = 關閉' }),
 };
 
-const POLAR_START = 45; // halfway: background and word let the same half through, so there is no word
+const POLAR_START = 11; // the word turns the light away from the upper sheet and is dark, the rest passes
 
 function score(o: Values<typeof params>): Score {
   const w = o.weight;
@@ -42,12 +42,14 @@ function score(o: Values<typeof params>): Score {
   return {
     tracks: {
       turn: { label: '上片角度', unit: '°', count: 1, keys: [
-        { t: 0, v: POLAR_START, e: [0.35, 0, 0.3, 1] }, { t: wound, v: 9, e: 'linear' }, { t: go, v: 7.5, e: [0.55, 0, 0.35, 0.95] },
-        { t: black, v: o.cross + past, e: [0.4, 0, 0.4, 1] }, { t: back, v: o.cross - past * 0.3, e: [0.4, 0, 0.4, 1] }, { t: rest, v: o.cross },
+        { t: 0, v: POLAR_START, e: [0.3, 0, 0.5, 1] }, { t: 0.46, v: 37, e: [0.45, 0, 0.3, 1] }, { t: wound, v: 4, e: 'linear' }, { t: go, v: 2.5, e: [0.55, 0, 0.35, 0.95] },
+        { t: black, v: o.cross + past, e: [0.4, 0, 0.4, 1] }, { t: back, v: o.cross - past * 0.3, e: [0.4, 0, 0.4, 1] }, { t: rest, v: o.cross, e: [0.5, 0, 0.5, 1] },
+        // It lies loose: it gives a few degrees, and black with it, and is brought back.
+        { t: rest + 0.95, v: o.cross - 3.4, e: [0.5, 0, 0.35, 1] }, { t: rest + 1.75, v: o.cross + 0.6, e: curves.settle }, { t: hold, v: o.cross },
       ] },
       enter: { label: '第三片推入', count: 1, keys: [{ t: slide, v: 0, e: [0.16, 0.62, 0.28, 1] }, { t: lie, v: 1 }] },
-      spin: { label: '第三片轉動', unit: '°', count: 1, keys: [{ t: slide, v: -12, e: [0.2, 0.6, 0.3, 1] }, { t: lie, v: 0 }] },
-      leave: { label: '上片抽走', count: 1, keys: [{ t: pull, v: 0, e: [0.6, 0, 0.75, 0.6] }, { t: gone, v: 1 }] },
+      spin: { label: '第三片轉動', unit: '°', count: 1, keys: [{ t: slide, v: 6, e: [0.2, 0.6, 0.3, 1] }, { t: lie, v: 24, e: curves.swing }, { t: end - 0.02, v: 0 }] },
+      leave: { label: '上片抽走', count: 1, keys: [{ t: back, v: 0, e: curves.swing }, { t: hold, v: -0.012, e: curves.swing }, { t: pull, v: -0.018, e: [0.6, 0, 0.75, 0.6] }, { t: gone, v: 1 }] },
       iris: { label: '光圈', count: 1, keys: [
         { t: go + 0.16, v: 0, e: [0.4, 0, 0.3, 1] }, { t: black + 0.16, v: 1.3, e: curves.swing }, { t: rest + 0.5, v: 1, e: 'linear' }, { t: pull + 0.2, v: 1, e: curves.swing }, { t: end, v: 0 },
       ] },
@@ -177,16 +179,17 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const zoom = at(s, 'camera', t);
       const spot = (i: number) => [now[i].x, now[i].y, sweep[i][0], sweep[i][1]];
       const tape = (i: number) => [now[i].a, now[i].a + tapeAt, sweep[i][2], i ? POLAR_TAPE : -9];
-      const red = linear(o.tape), thick = 0.004 + 0.03 * o.thick;
+      const dir = (i: number) => [Math.cos(now[i].a), Math.sin(now[i].a), Math.cos(now[i].a - 0.75), Math.sin(now[i].a - 0.75)];
+      const red = linear(o.tape), thick = 0.004 + 0.03 * o.thick, curl = 0.05 + 0.18 * o.thick;
       g.blend('off');
       g.begin(null, null);
       light.use({
         halfs: plan.half, px: (2 * zoom) / Math.min(g.canvas.width, g.canvas.height), zoom, radius: plan.radius,
         // With nothing on top of it any more, the third sheet lies where the upper one lay.
-        thick, midZ: thick * (2.3 + 1.7 * clamp(at(s, 'leave', t) * 1.6)), expose_: 2.6 * o.exposure * (1 + 0.72 * iris), pane: o.pane, half_: POLAR_HALF, eye,
-        low: spot(0), mid_: spot(2), top_: spot(1), lowT: tape(0), midT: tape(2), topT: tape(1),
+        thick, curl, midZ: thick * (2.3 + 1.7 * clamp(at(s, 'leave', t) * 1.6)), expose_: 2.45 * o.exposure * (1 + 0.7 * iris), pane: o.pane, half_: POLAR_HALF, eye,
+        low: spot(0), mid_: spot(2), top_: spot(1), lowD: dir(0), midD: dir(2), topD: dir(1), lowT: tape(0), midT: tape(2), topT: tape(1),
         lowM: mats[0], midM: mats[2], topM: mats[1], letterM: mats[3],
-        field: field ?? blank, box, pin: [plan.home[0], plan.home[1], Math.cos(now[0].a), Math.sin(now[0].a)], hasWord: field ? 1 : 0, bright: 2.2 ** -Math.cos(2 * (now[1].a - now[0].a)),
+        field: field ?? blank, box, pin: [plan.home[0], plan.home[1], Math.cos(now[0].a), Math.sin(now[0].a)], hasWord: field ? 1 : 0, third: at(s, 'enter', t + open) > 0 ? 1 : 0, bright: 2.2 ** -Math.cos(2 * (now[1].a - now[0].a)),
         lamp: linear(o.lamp).slice(0, 3), tape: red.slice(0, 3).map((v) => -Math.log(1 - Math.min(0.985, v))),
       });
       g.draw();
@@ -200,7 +203,7 @@ export const polar = define({
   params,
   score,
   mount,
-  poster: 0.72,
+  poster: 0.54,
   ratio: 0.625,
   interactive: 'press',
   touch: 'pan-y',

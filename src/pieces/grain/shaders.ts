@@ -21,6 +21,7 @@ uniform vec4 focus;                // distance in focus, blur per unit of defocu
 uniform vec2 plate;                // half extents
 uniform float thick;
 uniform vec3 hub;
+uniform vec2 turn;                 // centre of the arcs in the letters
 uniform vec2 dir;                  // straight grain
 uniform sampler2D letters;
 uniform vec4 field;
@@ -31,6 +32,7 @@ uniform vec4 lamp;                 // centre, half size (across the way it came,
 uniform vec4 lampB;                // axis, distance travelled during the exposure (in its own axes)
 uniform vec4 strip;                // the dim end of the studio: centre, reach
 uniform vec4 power;                // lamp, strip, room, how evenly the lamp is lit (straight overhead: 1)
+uniform vec3 bar;                  // the tube in the overhead box: a place on its line, width
 uniform float high;                // how far up the lamps hang
 uniform vec3 metal, base, tint;
 uniform float solid;
@@ -60,6 +62,11 @@ float seen(vec2 q, vec2 d, vec2 w2, vec2 size) {
   return mix(P.x * P.y, line, one);
 }
 
+/** Straight overhead the box is a whole ceiling, and lights both grains alike. All there is to see is the tube inside it, passing. */
+float tube(vec2 q) {
+  float d = dot(q - bar.xy, vec2(0.94, 0.34)) / bar.z;
+  return 0.30 + 1.15 * exp(-d * d);
+}
 vec2 ripple(vec2 p) {
   vec3 c = cos(vec3(2.67, -1.97, 1.34) * p.x + vec3(1.58, 4.28, -7.74) * p.y + wave.yzw);
   return wave.x * vec2(dot(c, vec3(0.86, -0.34, 0.08)), dot(c, vec3(0.51, 0.73, -0.44)));
@@ -98,10 +105,10 @@ vec3 turnedLight(vec2 q0, vec2 T, vec2 t, float across, float run, float foot, f
   vec2 r = q - lamp.xy;
   float P = seen(vec2(dot(r, X), dot(r, Y)), vec2(dot(d, X), dot(d, Y)), w * w + lampB.zw * lampB.zw, lamp.zw);
   float off = (r.x * d.y - r.y * d.x) / max(length(d), 1e-4);         // how far from its middle the streak crosses the lamp
-  P *= mix(mix(1.0, 0.5, smoothstep(0.1, 1.6, abs(off))), mix(1.0, 0.5, smoothstep(0.2, 2.4, length(r))), power.w); // a soft box is brightest there
+  P *= mix(mix(1.0, 0.5, smoothstep(0.1, 1.6, abs(off))), tube(q0), power.w); // a soft box is brightest there
   vec2 r2 = (q0 - strip.xy) / strip.zw;
   float S = (0.35 + 0.3 * clamp(s * 3.0, -1.0, 1.0)) / (1.0 + dot(r2, r2));                              // the dim end of the studio
-  float shade = 1.0 - 0.1 * clamp(abs(s) / max(cut.x, 0.02), 0.0, 1.5);
+  float shade = 1.0 - 0.1 * (1.0 - 0.86 * power.w) * clamp(abs(s) / max(cut.x, 0.02), 0.0, 1.5);
   vec3 c = metal * (P * power.x + S * power.y + power.z) * shade;
   if (body.z > 0.0) {
     // The cutter stands on the metal and is mirrored in it, drawn out across the grain like everything else.
@@ -211,12 +218,14 @@ void main() {
   if (rim > 0.0) {
     q0 += -2.0 * high * ripple(p);
     vec2 pA = p - moved * 0.5, pB = p + moved * 0.5;
-    float dA = min(letterDistance(pA), hubDistance(pA)), dB = dA;
+    float mark = letterDistance(pA), disc = hubDistance(pA), dA = min(mark, disc), dB = dA;
+    vec2 centre = disc < mark ? hub.xy : turn;
     if (dot(moved, moved) > 0.04 * pix * pix) dB = min(letterDistance(pB), hubDistance(pB));
     float front = 1.0;
     float cover = clamp(0.5 - 0.5 * (dA + dB) / (abs(dA - dB) + pix + blur), 0.0, 1.0);
     if (pass.x > 0.0) {
       float f = fresh(p, front);
+      if (f < 0.0) centre = hub.xy;
       cover = max(cover, clamp(0.5 - f / (pix + blur), 0.0, 1.0));
     }
     float laid = 0.0;
@@ -233,12 +242,12 @@ void main() {
       c += (1.0 - cover) * turnedLight(q0, T, dir, dot(p, n) + 0.21, dot(p, dir) * 0.7, sqrt(near2 + mv * mv), -1.0);
     }
     if (cover > 0.0 && laid < 1.0) {
-      vec2 v = p - hub.xy + vec2(1e-7);
+      vec2 v = p - centre + vec2(1e-7);
       float r = length(v);
       vec2 n = v / max(r, 1e-5);
       float mv = dot(moved, n);
-      float turn = atan(v.y, v.x) / TAU;
-      c += cover * turnedLight(q0, T, vec2(n.y, -n.x), r, turn, sqrt(near2 + mv * mv), fract(turn + 1.0)) * smoothstep(0.0, 0.004, r);
+      float round_ = atan(v.y, v.x) / TAU;
+      c += cover * turnedLight(q0, T, vec2(n.y, -n.x), r, round_, sqrt(near2 + mv * mv), fract(round_ + 1.0)) * smoothstep(0.0, 0.004, r);
     }
     if (laid > 0.0) {
       vec2 t = normalize(stroke.xy + vec2(1e-6));

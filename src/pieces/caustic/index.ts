@@ -21,6 +21,7 @@ const causticParams = {
   focus: num(1, '焦距', { min: 0.8, max: 1.8, unit: '×', hint: '壓克力離地面多遠；越遠，偏一點就越亂' }),
   turn: num(13, '扭轉幅度', { min: -40, max: 40, step: 1, unit: '°', hint: '對焦前後轉開多少，負值反向' }),
   lampSize: num(0.25, '燈的大小', { min: 0, max: 1, hint: '小燈的光紋銳利，大燈的邊緣變軟' }),
+  threads: num(1, '光絲', { min: 0, max: 1.6, unit: '×', hint: '字裡面的亮紋和亮邊，像泳池底；0 = 平光' }),
   spill: num(0.035, '漏光', { min: 0.02, max: 0.4, hint: '字與字之間留下多少光' }),
   thickness: num(1, '壓克力厚度', { min: 0.3, max: 2, unit: '×' }),
   exposure: num(1, '曝光', { min: 0.4, max: 2, unit: '×' }),
@@ -29,16 +30,16 @@ const causticParams = {
 type CausticOptions = Values<typeof causticParams>;
 
 function causticScore(): Score {
-  const pass = 0.85, far = 1.6, go = 2.15, hit = 2.62, hold = 5.6, down = hold + 0.62, up = down + 0.62, end = hold + 2.4;
+  const pass = 0.85, far = 1.6, go = 2.15, hit = 2.62, hold = 4.95, down = hold + 0.62, up = down + 0.62, end = hold + 2.4;
   return {
     tracks: {
       // Through the one right position and out of it again; then back, and there it stays.
       swing: { label: '前後擺', count: 1, unit: '°', keys: [
-        { t: 0, v: -19, e: [0.4, 0, 0.8, 0.7] }, { t: pass - 0.3, v: -15, e: [0.4, 0.3, 0.5, 1] }, { t: pass, v: 0.5, e: [0.5, 0, 0.6, 0.7] }, { t: pass + 0.3, v: -14, e: [0.35, 0.3, 0.6, 1] }, { t: far, v: -18, e: [0.4, 0, 0.6, 1] }, { t: go, v: -21, e: [0.5, 0, 0.25, 1] }, { t: hit, v: 1.4, e: curves.swing }, { t: hit + 0.32, v: -0.5, e: [0.4, 0, 0.6, 1] }, { t: hit + 1.2, v: 0.5, e: [0.4, 0, 0.6, 1] }, { t: hit + 2.15, v: -0.4, e: [0.4, 0, 0.6, 1] },
-        { t: hold, v: 0.2, e: curves.swing }, { t: down, v: 2.5, e: [0.5, 0, 0.6, 1] }, { t: up, v: -7, e: curves.swing }, { t: end, v: -19 },
+        { t: 0, v: -19, e: [0.4, 0, 0.8, 0.7] }, { t: pass - 0.3, v: -15, e: [0.4, 0.3, 0.5, 1] }, { t: pass, v: 0.5, e: [0.5, 0, 0.6, 0.7] }, { t: pass + 0.3, v: -14, e: [0.35, 0.3, 0.6, 1] }, { t: far, v: -18, e: [0.4, 0, 0.6, 1] }, { t: go, v: -21, e: [0.5, 0, 0.25, 1] }, { t: hit, v: 1.4, e: curves.swing }, { t: hit + 0.32, v: -0.5, e: [0.4, 0, 0.6, 1] }, { t: hit + 1.15, v: 0.85, e: [0.4, 0, 0.6, 1] },
+        { t: hold, v: -0.7, e: curves.swing }, { t: down, v: 2.5, e: [0.5, 0, 0.6, 1] }, { t: up, v: -7, e: curves.swing }, { t: end, v: -19 },
       ] },
       yaw: { label: '扭轉', count: 1, keys: [
-        { t: 0, v: -1, e: [0.4, 0, 0.8, 0.8] }, { t: pass - 0.3, v: -0.86, e: [0.5, 0.3, 0.6, 0.7] }, { t: pass, v: 0, e: [0.4, 0.4, 0.4, 0.9] }, { t: pass + 0.35, v: 0.8, e: [0.3, 0.5, 0.6, 1] }, { t: go - 0.1, v: 1, e: [0.5, 0, 0.2, 1] }, { t: hit + 0.04, v: -0.05, e: curves.swing }, { t: hit + 0.4, v: 0, e: 'linear' },
+        { t: 0, v: -1, e: [0.4, 0, 0.8, 0.8] }, { t: pass - 0.3, v: -0.86, e: [0.5, 0.3, 0.6, 0.7] }, { t: pass, v: 0, e: [0.4, 0.4, 0.4, 0.9] }, { t: pass + 0.35, v: 0.8, e: [0.3, 0.5, 0.6, 1] }, { t: go - 0.1, v: 1, e: [0.5, 0, 0.2, 1] }, { t: hit + 0.04, v: -0.05, e: curves.swing }, { t: hit + 0.4, v: 0.03, e: curves.swing }, { t: hit + 1.4, v: -0.07, e: curves.swing }, { t: hold, v: 0.06, e: curves.swing },
         { t: down, v: 0, e: curves.swing }, { t: end, v: -1 },
       ] },
       back: { label: '離地距離', count: 1, keys: [
@@ -46,7 +47,7 @@ function causticScore(): Score {
         { t: hold, v: 0, e: [0.5, 0, 0.4, 1] }, { t: down, v: -0.7, e: [0.6, 0, 0.25, 1] }, { t: up, v: 0.45, e: curves.swing }, { t: end, v: 0.36 },
       ] },
       lamp: { label: '燈的位置', count: 1, keys: [
-        { t: 0, v: 0.3, e: [0.45, 0.1, 0.75, 0.7] }, { t: pass, v: 0, e: [0.3, 0.3, 0.6, 1] }, { t: go, v: -0.55, e: [0.5, 0, 0.15, 1] }, { t: hit + 0.12, v: 0, e: 'linear' }, { t: hold, v: 0.05, e: curves.swing }, { t: end, v: 0.3 },
+        { t: 0, v: 0.3, e: [0.45, 0.1, 0.75, 0.7] }, { t: pass, v: 0, e: [0.3, 0.3, 0.6, 1] }, { t: go, v: -0.55, e: [0.5, 0, 0.15, 1] }, { t: hit + 0.12, v: 0, e: [0.3, 0.1, 0.7, 0.9] }, { t: hold, v: 0.05, e: curves.swing }, { t: end, v: 0.3 },
       ] },
       camera: { label: '鏡頭距離', count: 1, keys: [{ t: 0, v: 1.09, e: 'linear' }, { t: go, v: 1.12, e: [0.6, 0, 0.2, 1] }, { t: hit + 0.2, v: 1, e: 'linear' }, { t: hold, v: 0.98, e: curves.swing }, { t: up, v: 1.08, e: curves.swing }, { t: end, v: 1.09 }] },
     },
@@ -58,6 +59,33 @@ function causticScore(): Score {
 
 const CAUSTIC_LONG = 256, CAUSTIC_SHORT = 128; // cells of the plan along the longer and the shorter side of the word
 const CAUSTIC_DT = 1 / 240;
+/** Direction, frequency, phase. */
+const CAUSTIC_WAVES = [[0.3, 0.8, 0.4], [1.25, 1, 2.1], [2.2, 0.7, 4.4], [2.75, 1.15, 1.2], [0.85, 1.25, 5.5], [1.8, 1.2, 3.3]] as const;
+
+/** How deep inside a stroke each cell lies, 0 outside. Two sweeps, each cell asks its neighbours. */
+function causticInside(ink: Float32Array, nx: number, ny: number, dx: number, dy: number): Float32Array {
+  const d = new Float32Array(ink.length), slant = Math.hypot(dx, dy);
+  const ask = (i: number, x: number, y: number, s: number) => {
+    if (ink[i] < 0.5) { d[i] = 0; return; }
+    let v = Math.min(x ? d[i - s] + dx : 0, y ? d[i - s * nx] + dy : 0);
+    if (x && y) v = Math.min(v, d[i - s * nx - s] + slant);
+    if (x < nx - 1 && y) v = Math.min(v, d[i - s * nx + s] + slant);
+    d[i] = s > 0 ? v : Math.min(d[i], v);
+  };
+  for (let y = 0, i = 0; y < ny; y++) for (let x = 0; x < nx; x++, i++) ask(i, x, y, 1);
+  for (let y = 0, i = nx * ny - 1; y < ny; y++) for (let x = 0; x < nx; x++, i--) ask(i, x, y, -1);
+  return d;
+}
+
+/** A binomial blur, `passes` times. */
+function causticBlur(src: Float32Array, nx: number, ny: number, passes: number): Float32Array {
+  const a = src.slice(), b = new Float32Array(src.length);
+  for (let k = 0; k < passes; k++) {
+    for (let j = 0, i = 0; j < ny; j++) for (let x = 0; x < nx; x++, i++) b[i] = a[i] * 0.375 + (a[x ? i - 1 : i] + a[x < nx - 1 ? i + 1 : i]) * 0.25 + (a[x > 1 ? i - 2 : i] + a[x < nx - 2 ? i + 2 : i]) * 0.0625;
+    for (let j = 0, i = 0; j < ny; j++) for (let x = 0; x < nx; x++, i++) a[i] = b[i] * 0.375 + (b[j ? i - nx : i] + b[j < ny - 1 ? i + nx : i]) * 0.25 + (b[j > 1 ? i - 2 * nx : i] + b[j < ny - 2 ? i + 2 * nx : i]) * 0.0625;
+  }
+  return a;
+}
 
 /** What a hand adds to the score: twist and swing of the slab, the lamp to the side and up; their speeds; and the grip. */
 interface CausticHand { q: number[]; v: number[]; live: boolean; grip: 0 | 1 | 2; gx: number; gy: number; from: number[] }
@@ -144,7 +172,8 @@ function causticMount(host: Host<CausticOptions>): Renderer {
   let home: V3 = [0, 0.6, -0.8], lampHome: V3 = [0, 3, -4];
   let away = 1;
   let aim: V3 = [0, 0, 0];
-  const PITCH = (47 * Math.PI) / 180, REACH = 7;
+  const REACH = 7;
+  let tilt = 0.82; // how steeply the camera looks down
   let zoom = 1;
 
   /** `lead`: seconds that the hand's part is carried on from its last step. */
@@ -166,7 +195,7 @@ function causticMount(host: Host<CausticOptions>): Renderer {
 
   function camera(t: number) {
     const far = REACH * at(host.score, 'camera', t);
-    const f: V3 = [0, -Math.sin(PITCH), -Math.cos(PITCH)], u: V3 = [0, Math.cos(PITCH), -Math.sin(PITCH)], r: V3 = [1, 0, 0];
+    const f: V3 = [0, -Math.sin(tilt), -Math.cos(tilt)], u: V3 = [0, Math.cos(tilt), -Math.sin(tilt)], r: V3 = [1, 0, 0];
     const eye: V3 = [aim[0] - f[0] * far, aim[1] - f[1] * far, aim[2] - f[2] * far];
     const lx = zoom / REACH, ly = (lx * host.height) / host.width;
     const row = (a: V3, k: number) => [a[0] / k, a[1] / k, a[2] / k, -(a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2]) / k];
@@ -192,7 +221,8 @@ function causticMount(host: Host<CausticOptions>): Renderer {
    * they may be stretched, on a tall stage more than on a wide one; whatever ends up largest in the picture wins.
    */
   function choose() {
-    const flat = host.width / host.height, reach = mix(1.9, 3, clamp((1 / flat - 0.7) / 0.9));
+    const flat = host.width / host.height, reach = mix(1.9, 3.3, clamp((1 / flat - 0.7) / 0.9));
+    const like = mix(1.4, 2.3, clamp((1 / flat - 0.9) / 0.7)); // on a tall stage the letters stand up
     let best = -1;
     for (const rows of causticBreaks(host.opts.text)) {
       const inks = rows.map((r) => inkOf(r, 100));
@@ -202,7 +232,7 @@ function causticMount(host: Host<CausticOptions>): Renderer {
         const stretch = clamp(room / natural, 0.95, reach), depth = Math.min(room, natural * stretch), across = depth / (natural * stretch);
         // The slab above the word takes its share of the height.
         const frame = Math.max(across * 1.12, (1.15 * depth + 0.2) * flat);
-        const size = ((across * depth) / frame ** 2) * (1 - 0.22 * Math.abs(stretch - 1.4));
+        const size = ((across * depth) / frame ** 2) * (1 - 0.22 * Math.abs(stretch - like));
         if (size > best) { best = size; block = { rows, across, depth }; }
       }
     }
@@ -234,21 +264,54 @@ function causticMount(host: Host<CausticOptions>): Renderer {
       const o = (j * W + i) * 4;
       out[((j / k) | 0) * nx + ((i / k) | 0)] += (px[o] * 0.3 + px[o + 1] * 0.6 + px[o + 2] * 0.1) / 255 / (k * k);
     }
-    for (let i = 0; i < out.length; i++) out[i] = base + (1 - base) * out[i];
+    /* light piles up along the rim of a stroke, as it does along the rim of anything polished */
+    const cellX = (2 * (half[0] + margin)) / nx, cellZ = (2 * (half[1] + margin)) / ny;
+    const near = causticBlur(out, nx, ny, 2), rim = Math.min(1, host.opts.threads);
+    inside = causticInside(out, nx, ny, cellX, cellZ);
+    halo = near;
+    let deep = 0, count = 1;
+    for (const d of inside) if (d > 0) { deep += d; count++; }
+    stroke = (deep / count) * 4;
+    for (let i = 0; i < out.length; i++) out[i] = base + (1 - base) * out[i] * (1 + rim * (3.2 * Math.max(0, out[i] - near[i]) - 0.12));
+    return out;
+  }
+  let halo: Float32Array = new Float32Array(0), inside = halo, stroke = 0.1;
+
+  /** Slow waves in the polish: inside the strokes they gather the light into threads, near an edge they die away. */
+  function wave(to: Float32Array): Float32Array {
+    const out = to.slice(), k = host.opts.threads, L = Math.max(0.05, Math.min(0.2, stroke * 1.2));
+    if (!k) return out;
+    const X = (half[0] + margin) * 2, Z = (half[1] + margin) * 2;
+    for (let i = 0; i < out.length; i += 2) {
+      const u = to[i], v = to[i + 1];
+      const deep = inside[Math.min(ny - 1, (v * ny) | 0) * nx + Math.min(nx - 1, (u * nx) | 0)];
+      if (!deep) continue;
+      const x = u * X, z = v * Z;
+      let gx = 0, gz = 0;
+      for (const [a, f, p] of CAUSTIC_WAVES) {
+        const kx = (Math.cos(a) * f * 6.2832) / L, kz = (Math.sin(a) * f * 6.2832) / L / 1.35, s = Math.sin(kx * x + kz * z + p) / (kx * kx + kz * kz);
+        gx += kx * s; gz += kz * s;
+      }
+      // Never further than halfway to the edge: the letter keeps its shape.
+      const g = (0.42 * k) / (1 + (0.42 * k * Math.hypot(gx, gz)) / (0.5 * deep));
+      out[i] += (gx * g) / X; out[i + 1] += (gz * g) / Z;
+    }
     return out;
   }
 
-  let goal: Float32Array | null = null;
+  let plan: Float32Array | null = null;
   /** Hang the slab so that its shadow covers the word, and find the shape that turns the shadow into it. */
   function build(redraw: boolean) {
     const o = host.opts, tall = host.height / host.width;
     const E = (33 * Math.PI) / 180, S = 5.2;
     choose();
+    tilt = mix(0.82, 1.0, clamp((tall - 1) / 0.6));
     half = [block.across, block.depth];
     if (half[0] < half[1]) weave(CAUSTIC_SHORT, CAUSTIC_LONG); else weave(CAUSTIC_LONG, CAUSTIC_SHORT);
     away = 0.85 * o.focus * (0.75 + 0.5 * clamp(tall, 0.5, 1.8));
     lampHome = [0, Math.sin(E) * S, -Math.cos(E) * S];
-    if (redraw || !goal) goal = causticTransport(paint(), nx, ny, (half[0] + margin) / (half[1] + margin)).to;
+    if (redraw || !plan) plan = causticTransport(paint(), nx, ny, (half[0] + margin) / (half[1] + margin)).to;
+    const goal = wave(plan);
     /* Exactly the window in this upright plane through which the lamp sees the word, and a little more, to gather from. */
     const more = 1.16;
     let lens: ReturnType<typeof causticLens> | null = null;
@@ -261,11 +324,18 @@ function causticMount(host: Host<CausticOptions>): Renderer {
       body = [Math.max(across(0, (half[0] + margin) * more), across(-half[1], half[0] + margin * 0.5)), (top - low) / 2, 0.045 * o.thickness * Math.sqrt(half[0])];
       home = [0, (top + low) / 2, plane];
       // Seen from the camera it must not hang in front of the word, and it must not have to bend light too hard.
-      if (low * Math.cos(PITCH) - (plane + body[2]) * Math.sin(PITCH) > (half[1] + 0.12) * Math.sin(PITCH) || away > 2.6) {
+      if (low * Math.cos(tilt) - (plane + body[2]) * Math.sin(tilt) > (half[1] + 0.12) * Math.sin(tilt) || away > 2.6) {
         lens = causticLens(goal, nx, ny, body, { yaw: 0, pitch: 0, at: home, lamp: lampHome }, (u, v) => [(u * 2 - 1) * (half[0] + margin), (v * 2 - 1) * (half[1] + margin)]);
         if (lens.strain < 0.004 || away > 2.6) break;
       }
       away *= 1.07;
+    }
+    // Where the light has nothing to draw, the polish is left a little dull.
+    const ink = new Float32Array(goal.length / 2), w = nx + 1;
+    for (let i = 0; i < ink.length; i++) ink[i] = clamp(halo[Math.min(ny - 1, (goal[i * 2 + 1] * ny) | 0) * nx + Math.min(nx - 1, (goal[i * 2] * nx) | 0)] * 4);
+    for (let j = 0, i = 0; j <= ny; j++) for (let k = 0; k <= nx; k++, i++) {
+      const least = Math.min(ink[i], ink[k ? i - 1 : i], ink[k < nx ? i + 1 : i], ink[j ? i - w : i], ink[j < ny ? i + w : i]);
+      lens!.relief[i * 4 + 2] = Math.max(clamp(least * 1.5 - 0.5), lens!.relief[i * 4 + 2] * (0.15 + 0.85 * least));
     }
     const fresh = g.texture({ data: lens!.relief, width: nx + 1, height: ny + 1, channels: 4 });
     if (relief) gl.deleteTexture(relief.tex);
@@ -277,9 +347,9 @@ function causticMount(host: Host<CausticOptions>): Renderer {
     for (let i = 0; i < 8; i++) {
       const cam = camera(hold * 0.7);
       const low = cam.see([half[0], 0, half[1]]), top = cam.see([0, home[1] + body[1] * 0.95, home[2]]);
-      zoom *= Math.max(Math.abs(low[0]) / 0.87, (top[1] - low[1]) / 1.86);
+      zoom *= Math.max(Math.abs(low[0]) / 0.85, (top[1] - low[1]) / 1.86);
       const mid = (low[1] + top[1]) / 2;
-      aim = [0, aim[1] + (mid * cam.ly * REACH) * Math.cos(PITCH), aim[2] - (mid * cam.ly * REACH) * Math.sin(PITCH)];
+      aim = [0, aim[1] + (mid * cam.ly * REACH) * Math.cos(tilt), aim[2] - (mid * cam.ly * REACH) * Math.sin(tilt)];
     }
   }
 
@@ -336,7 +406,7 @@ function causticMount(host: Host<CausticOptions>): Renderer {
   return {
     layout(changed) {
       host.needFont(host.opts.font, host.opts.text);
-      const redraw = ['*', 'size', 'font', 'text', 'spill'].some((k) => changed.has(k));
+      const redraw = ['*', 'size', 'font', 'text', 'spill', 'threads'].some((k) => changed.has(k));
       if (redraw || changed.has('focus') || changed.has('thickness')) build(redraw);
       return 1;
     },
@@ -366,6 +436,11 @@ function causticMount(host: Host<CausticOptions>): Renderer {
         causticHull(flat, seen, k * 18);
         causticHull(onFloor, fall, k * 18);
       }
+      const middle = (q: CausticPose) => {
+        const f = q.lamp[1] / Math.max(0.05, q.lamp[1] - q.at[1]);
+        return cam.see([q.lamp[0] + (q.at[0] - q.lamp[0]) * f, 0, q.lamp[2] + (q.at[2] - q.lamp[2]) * f]);
+      };
+      const m0 = middle(p0), m1 = middle(p1);
       const mm = causticTurn(mid.yaw, mid.pitch);
       const wire: number[] = [], wireShade: number[] = [];
       for (const s of [-0.62, 0.62]) {
@@ -382,22 +457,23 @@ function causticMount(host: Host<CausticOptions>): Renderer {
       }
 
       const { eye, f, u, r, lx, ly } = cam;
+      // Playing on a slow card, a large picture goes without the finer sampling, and the light lands on a slightly coarser floor.
+      const fine = finest > 0 && (still ? quality > 0.5 : quality > 0.9 || w * h < 140000);
+      const coarse = still || fine ? 1 : 0.78, fw = Math.round(w * coarse), fh = Math.round(h * coarse);
       const floorRow = (i: number) => {
         // x (or z) of the place under a pixel, times ray.y; a linear function of the pixel
         const num1 = (a: V3) => (i < 0 ? a[1] : eye[i] * a[1] - a[i] * eye[1]);
         const X = num1(r) * lx, Y = num1(u) * ly, F = num1(f);
-        return [(X * 2) / w, (Y * 2) / h, F - X - Y];
+        return [(X * 2) / fw, (Y * 2) / fh, F - X - Y];
       };
 
       /* 1. the light */
       const power = (0.4 * o.exposure * Math.hypot(...lampHome) ** 3) / lampHome[1];
       gl.disable(gl.DEPTH_TEST);
-      g.resize(light, w, h);
-      // Playing on a slow card, a large picture goes without.
-      const fine = finest > 0 && (still ? quality > 0.5 : quality > 0.9 || w * h < 140000);
-      if (fine) sizeStage(w, h);
+      g.resize(light, fw, fh);
+      if (fine) sizeStage(fw, fh);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fine ? stage : light.fbo);
-      gl.viewport(0, 0, w, h);
+      gl.viewport(0, 0, fw, fh);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       g.blend('add');
@@ -411,7 +487,7 @@ function causticMount(host: Host<CausticOptions>): Renderer {
       if (fine) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, stage);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, light.fbo);
-        gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        gl.blitFramebuffer(0, 0, fw, fh, 0, 0, fw, fh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       }
 
       /* 2. the floor */
@@ -421,9 +497,9 @@ function causticMount(host: Host<CausticOptions>): Renderer {
         power, fill: 0.012,
         moving: moving ? 1 : 0, looks: still && quality > 0.5 ? 8 : 1,
       };
-      g.resize(paved, w, h);
+      g.resize(paved, fw, fh);
       g.begin(paved, null);
-      paving.use({ ...set, caustic: light, plaster, fall, wireShade, lampSize: 0.02 * o.lampSize, soft: 0.004 + 0.02 * o.lampSize, taps: still ? 24 : 10, least: fine ? 0 : 0.75 });
+      paving.use({ ...set, size: [fw, fh], lens: [lx, ly, (fw / 2) / lx], caustic: light, plaster, fall, wireShade, lampSize: 0.02 * o.lampSize, soft: 0.004 + 0.02 * o.lampSize, taps: still ? 24 : 9, drift: [(m1[0] - m0[0]) / 2, (m1[1] - m0[1]) / 2], least: fine ? 0 : 0.6 });
       g.draw();
 
       /* 3. wires and slab */

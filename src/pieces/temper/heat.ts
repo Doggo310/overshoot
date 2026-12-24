@@ -1,4 +1,4 @@
-import { clamp, hash, type InputTrack, type SimSpec } from '../../core';
+import { InputTrack, clamp, hash, type SimSpec } from '../../core';
 import type { TemperGrid, TemperWord } from './setting';
 
 export const TEMPER_DT = 1 / 60;
@@ -25,6 +25,8 @@ export interface TemperCue {
   /** Where the water line is along its way, in world units, and where the heat front is. */
   jet: number;
   front: number;
+  /** Set point the fire is banked at, before the first blow and behind the last heat. */
+  bank: number;
   /** Nothing grows on steel that is still under its old scale. */
   bare: boolean;
 }
@@ -78,15 +80,24 @@ export function temperHeat(s: TemperSet): SimSpec<TemperState> {
     f.set(next);
   };
   const warm = () => new Float32Array(n).fill(TEMPER_COOL);
-  return {
+  const still = new InputTrack();
+  const spec: SimSpec<TemperState> = {
     dt: TEMPER_DT,
     every: 30,
-    init: () => ({ skin: warm(), core: warm(), plate: warm(), oxide: new Float32Array(n), wet: new Float32Array(n), torch: [0, 0, 0, 0, 0] }),
+    // The word has been lying in a banked fire: a second of it, so that a loop ends where it began.
+    init: () => {
+      const q: TemperState = { skin: warm(), core: warm(), plate: warm(), oxide: new Float32Array(n), wet: new Float32Array(n), torch: [0, 0, 0, 0, 0] };
+      for (let i = 70; i > 0; i--) spec.advance(q, -i * TEMPER_DT, still);
+      q.oxide.fill(0);
+      return q;
+    },
     clone: (q) => ({ skin: q.skin.slice(), core: q.core.slice(), plate: q.plate.slice(), oxide: q.oxide.slice(), wet: q.wet.slice(), torch: [...q.torch] }),
     advance(q, t, input: InputTrack) {
       const { skin, core, plate, oxide, wet } = q;
       const now = s.cue(t + TEMPER_DT);
-      for (let i = 0; i < units; i++) set[i] = now.heat(i);
+      // A slab that never gets past dull red is still banked at the same red.
+      const low = clamp((s.peak - 0.55) / 0.85, 0.3, 1), bank = now.bank ** low;
+      for (let i = 0; i < units; i++) set[i] = now.heat(i) ** low;
       even(skin, true); even(core, true); even(plate, false);
       // The torch follows the hand closely. Let go, it swings on a little and goes out by itself.
       const touch = input.at(t + TEMPER_DT), flameAt = q.torch;
@@ -115,40 +126,39 @@ export function temperHeat(s: TemperSet): SimSpec<TemperState> {
           const d = ((x - ax - (bx - ax) * p) ** 2 + (y - ay - (by - ay) * p) ** 2) * flame;
           if (d < 7) gain = 1 - Math.exp(-Math.exp(-d) * strength);
         }
-        const roll = (x - now.front) / (x > now.front ? 0.045 : 0.085);
-        const pass = roll * roll < 6 ? 1 - Math.exp(-Math.exp(-roll * roll) * 0.7) : 0;
         if (past > 0 && past < 0.6) wet[i] = Math.max(wet[i], Math.min(1, past * 14));
         if (c > 0.02) {
           let S = skin[i], C = core[i];
-          const want = past > 0 ? 0 : set[letter[i]];
-          if (want > 0) C += (TEMPER_COOL + (s.peak - TEMPER_COOL) * want * (0.79 + 0.23 * deep[i]) - C) * dt * 10;
-          const flow = (C - S) * dt * (want > 0 ? 15 : 4.6);
+          // The last heat runs along inside the letters; it has no edge, only a slope.
+          const roll = (x - now.front) / (x > now.front ? 0.20 : 0.30), wave = now.front > -9 ? Math.exp(-roll * roll) : 0;
+          const want = now.front > -9 ? Math.max(wave * 1.02, bank * clamp((now.front - x) / 0.25)) : past > 0 ? 0 : set[letter[i]];
+          if (want > 0) C += (TEMPER_COOL + (s.peak - TEMPER_COOL) * want * (0.68 + 0.33 * deep[i]) - C) * dt * (now.front > -9 ? 20 : 10);
+          const flow = (C - S) * dt * (now.front > -9 ? 32 : want > 0 ? 15 : 4.6);
           S += flow; C -= flow * (want > 0 ? 0.42 : 0.13);
           // Radiation, more of it where there is a side wall as well.
           const lost = (S * S * S * S - 0.021) * dt * (0.075 + 0.62 * rim[i]);
           S -= lost;
           if (want <= 0) C -= (C - TEMPER_COOL) * dt * 0.7;
-          if (past > 0 && past < 0.42) S -= (S - TEMPER_COOL) * (1 - Math.exp(-dt * 34 * (0.12 + 0.88 * patch[i] * patch[i])));
+          if (past > 0 && past < 0.42) S -= (S - TEMPER_COOL) * (1 - Math.exp(-dt * 34 * (0.42 + 0.58 * patch[i])));
           // Above some 700 degrees water floats on its own steam and takes little; below, it bites.
           if (wet[i] > 0) S -= (S - TEMPER_COOL) * wet[i] * dt * (S > 0.98 ? 1.2 : 6.5);
           S += (1.56 - S) * gain;
           C += (1.42 - C) * gain * 0.45;
-          S += (1.40 - S) * pass;
           if (now.bare && S > 0.56) {
-            const grow = (now.front > -9 ? 26000 : 620) * Math.exp(-8.56 / S) * dt * clamp((S - 0.56) * 3);
+            const grow = (now.front > -9 ? 8200 * Math.exp(-5.5 / S) : 620 * Math.exp(-8.56 / S)) * dt * clamp((S - 0.56) * 3);
             oxide[i] = Math.min(1.2, Math.sqrt(oxide[i] * oxide[i] + grow));
           }
           skin[i] = S; core[i] = C;
         }
         let P = plate[i];
         const edge = c > 0 ? c : Math.max(cover[i - 1] ?? 0, cover[i + 1] ?? 0, cover[i - nx] ?? 0, cover[i + nx] ?? 0) * 0.5;
-        if (edge > 0) P += ((c > 0.02 ? core[i] : core[cover[i - 1] > 0.02 ? i - 1 : cover[i + 1] > 0.02 ? i + 1 : cover[i - nx] > 0.02 ? i - nx : cover[i + nx] > 0.02 ? i + nx : i]) - P) * edge * dt * 0.75;
+        if (edge > 0) P += ((c > 0.02 ? core[i] : core[cover[i - 1] > 0.02 ? i - 1 : cover[i + 1] > 0.02 ? i + 1 : cover[i - nx] > 0.02 ? i - nx : cover[i + nx] > 0.02 ? i + nx : i]) - P) * edge * dt * 2.2;
         P -= (P - TEMPER_COOL) * dt * (1.6 + wet[i] * 7);
         P += (1.5 - P) * gain * 0.92;
-        P += (1.16 - P) * pass;
         plate[i] = P;
         wet[i] *= 1 - dt * (1.1 + 2.2 * Math.max(0, (c > 0.02 ? skin[i] : P) - 0.4));
       }
     },
   };
+  return spec;
 }

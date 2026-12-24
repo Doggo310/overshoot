@@ -55,24 +55,24 @@ vec2 stops(vec3 o, vec3 d, vec2 h, vec2 cs, float soft, float wide) {
   return vec2((1.0 - smoothstep(-w, w, r)) * smoothstep(0.0, 0.05, t), dn);
 }`;
 
-/** One disc is a single rectangle: its round outline and the thickness of its edge are worked out per pixel. */
+/** One disc is a single triangle: its round outline and the thickness of its edge are worked out per pixel. */
 export const sequinVert = `#version 300 es
 precision highp float;
-layout(location = 0) in vec4 ring;     // corner of the rectangle, -1..1; its place in the grid
+layout(location = 0) in vec4 ring;     // corner of the triangle, in radii; its place in the grid
 layout(location = 1) in vec4 seat;     // hinge, roll, own number 0..1
 uniform highp sampler2D grid;          // per disc: cosine and sine of its angle, blur, speed
 ${shared}
 uniform vec3 camR, camU, camF, lens;   // lens: focal / aspect, focal, thickness of a disc
 uniform vec2 depth;
 uniform float lag;
-centroid out vec3 at;                  // on the wall
-centroid out vec3 local;               // seen from the hinge along axis, nap and z
-centroid out vec4 spot;                // on the outline, in radii; z = share of it that is face, signed towards the edge that shows; w = 1 bright side
-centroid out vec3 normal;
-centroid out vec3 side;
-centroid out vec4 nc;
-centroid out vec4 ns;
-centroid out float own;
+out vec3 at;                  // on the wall
+out vec3 local;               // seen from the hinge along axis, nap and z
+out vec4 spot;                // on the outline, in radii; z = share of it that is face, signed towards the edge that shows; w = 1 bright side
+out vec3 normal;
+out vec3 side;
+out vec4 nc;
+out vec4 ns;
+out float own;
 void main() {
   ivec2 cell = ivec2(ring.zw + 0.5);
   int left = (cell.y & 1) - 1;
@@ -109,16 +109,17 @@ void main() {
 
 export const sequinFrag = `#version 300 es
 precision highp float;
-centroid in vec3 at; centroid in vec3 local; centroid in vec4 spot; centroid in vec3 normal; centroid in vec3 side;
-centroid in vec4 nc; centroid in vec4 ns; centroid in float own;
+in vec3 at; in vec3 local; in vec4 spot; in vec3 normal; in vec3 side;
+in vec4 nc; in vec4 ns; in float own;
 out vec4 o;
 ${shared}
 ${lamps}
 uniform vec3 toLight;                  // along axis, nap, z
+uniform float hard;                    // coverage below which there is no disc: 0 when the edges are multisampled
 uniform vec4 finish;                   // cup, roughness of the bright side, size of a pixel, red that comes back from the panel
 void main() {
   float edge = length(spot.xy), alpha = clamp((1.0 - edge) / fwidth(edge) + 0.5, 0.0, 1.0);
-  if (alpha <= 0.0) discard;
+  if (alpha <= max(hard, 0.0)) discard;
   vec3 n = normalize(normal), X = normalize(side), Y = cross(n, X), v = normalize(eye - at);
   Y *= spot.w > 0.5 ? 1.0 : -1.0;
   float bright = spot.w, share = abs(spot.z);
@@ -162,8 +163,7 @@ void main() {
     c = dark * (nl * open * 0.9 + 0.06) + vec3(fres * see) * mix(0.25, 1.0, open) + (dark + 0.02) * red * behind;
   }
   // The cut edge is bare steel on both sides.
-  float see = studio(at, r, 0.35);
-  c = mix(c, metal * mix(vec3(see * 0.6 + 0.03), red * 0.6, behind), wall);
+  if (wall > 0.0) c = mix(c, metal * mix(vec3(studio(at, r, 0.35) * 0.6 + 0.03), red * 0.6, behind), wall);
   o = vec4(sqrt(shoulder(c)), alpha);
 }`;
 
@@ -248,11 +248,25 @@ uniform highp sampler2D src, grid;
 uniform vec4 where;      // from the screen to the grid: columns, rows, middle column, middle row
 uniform vec2 nap, axis, half_, texel;
 uniform float smear;     // pixels per unit of blur, 0 = none
+uniform float ease;      // 1 = edges still to be softened
 uniform float coded;     // 1 = the picture holds square roots, which is what fits eight bits
 vec3 light(vec2 at) { vec3 c = textureLod(src, at, 0.0).rgb; return mix(c, c * c, coded); }
+/* Without multisampling the edges are found in the finished picture and softened along their own direction. */
+vec3 eased(vec2 at) {
+  const vec3 y = vec3(0.3, 0.6, 0.1);
+  vec3 m = textureLod(src, at, 0.0).rgb;
+  float a = dot(textureLod(src, at + texel * vec2(-1.0, 1.0), 0.0).rgb, y), b = dot(textureLod(src, at + texel, 0.0).rgb, y);
+  float c = dot(textureLod(src, at - texel, 0.0).rgb, y), d = dot(textureLod(src, at + texel * vec2(1.0, -1.0), 0.0).rgb, y), e = dot(m, y);
+  float low = min(e, min(min(a, b), min(c, d))), high = max(e, max(max(a, b), max(c, d)));
+  vec2 go = vec2(c + d - a - b, a + c - b - d);
+  go = clamp(go / (min(abs(go.x), abs(go.y)) + 0.02 + 0.03 * (a + b + c + d)), -3.0, 3.0) * texel;
+  vec3 soft = 0.25 * (textureLod(src, at - go * 0.5, 0.0).rgb + textureLod(src, at + go * 0.5, 0.0).rgb + textureLod(src, at - go / 6.0, 0.0).rgb + textureLod(src, at + go / 6.0, 0.0).rgb);
+  m = mix(m, soft, smoothstep(0.04, 0.12, high - low));
+  return m * m;
+}
 vec3 toSrgb(vec3 c) { c = max(c, 0.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 void main() {
-  vec3 c = light(uv);
+  vec3 c = ease > 0.5 ? eased(uv) : light(uv);
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (smear > 0.0) {
     vec2 p = (uv * 2.0 - 1.0) * half_;

@@ -8,6 +8,8 @@ export const VACUUM_FRAME = 0.17;
 /** How far the maps reach beyond the stage, and how far inside it the frame stands. */
 const VACUUM_MARGIN = 0.17;
 const VACUUM_INSET = 0.03;
+/** Suction before the pump starts, whatever the pump can do. */
+const VACUUM_SAG = 66;
 /** Radius of a fingertip. */
 const VACUUM_TIP = 0.075;
 /** And of the air it moves about under a sealed skin. */
@@ -130,7 +132,7 @@ export function vacuumBed(width: number, height: number, o: VacuumSet): VacuumBe
   items.forEach((it, n) => {
     const { sd, w, h, ox, oy } = cuts.get(it.ch)!;
     const X = Math.round(fx / 2 + (it.x * best) * px) - ox, Y = Math.round(fy / 2 + (it.y - midY) * best * px) - oy;
-    const tx = (hash(n, 3, o.seed) - 0.5) * 0.034, ty = (hash(n, 7, o.seed) - 0.5) * 0.034, lift = 1 - 0.07 * hash(n, 11, o.seed);
+    const tx = (hash(n, 3, o.seed) - 0.5) * 0.022, ty = (hash(n, 7, o.seed) - 0.5) * 0.022, lift = 1 - 0.07 * hash(n, 11, o.seed);
     for (let j = 0; j < h; j++) {
       const row = Y + j;
       if (row < 0 || row >= fy) continue;
@@ -193,9 +195,9 @@ export function vacuumBed(width: number, height: number, o: VacuumSet): VacuumBe
 }
 
 /**
- * Webs. A sheet drawn down around an outward corner has more width than there is room for, and the surplus stands up
- * in a fold that runs away from the corner; vacuum formers call it webbing. Each is laid into the height map as a thin
- * spine, and the skin has to find its own way over it. Loose, it does not even touch them; tight, they stand out.
+ * Webs. A sheet drawn down between two high points keeps a line of tension from one to the other; vacuum formers call
+ * the fold that stands there webbing. Few, long and soft: each is laid into the height map as a sagging crest, and the
+ * skin has to find its own way over it. Loose, it does not even touch them; tight, they stand out.
  */
 function webs(fine: Float32Array, whose: Uint8Array, fx: number, fy: number, px: number, thick: number, o: VacuumSet) {
   if (o.folds <= 0 || thick <= 0) return;
@@ -240,38 +242,67 @@ function webs(fine: Float32Array, whose: Uint8Array, fx: number, fy: number, px:
     const cx = all.x / all.n, cy = all.y / all.n, turn = Math.atan2(all.dy, all.dx);
     corners.push({ x: cx, y: cy, turn, wide, own: owner(Math.round(cx + Math.cos(turn) * near), Math.round(cy + Math.sin(turn) * near)) });
   }
-  /* Two corners of one letter with air between them are the mouth of a U or an E. A web there would read as an accent. */
-  const mouth = (a: Corner) => corners.some((b) => b !== a && b.own === a.own && Math.hypot(a.x - b.x, a.y - b.y) < 2.6 * thick * q
-    && away[Math.round((a.y + b.y) / 2) * w + Math.round((a.x + b.x) / 2)] > 1.5);
-  corners.forEach((c, k) => {
-    if (mouth(c)) return;
-    const cx = c.x, cy = c.y, mid = c.turn, wide = c.wide;
-    for (let side = 0; side < 3; side++) {
-      const r = hash(k, side, o.seed + 44), r1 = hash(k, side + 5, o.seed + 44);
-      if (side && r > 0.5 * o.folds + 0.45) continue;
-      const turn = mid + (r1 - 0.5) * 0.3 + (side ? (side * 2 - 3) * Math.min(0.6, wide * 0.2) : 0), ux = Math.cos(turn), uy = Math.sin(turn);
-      let run = thick * (side ? 0.95 + 0.8 * r : 1.3 + 1.0 * r1) * (0.5 + 0.9 * o.folds) * q;
-      // It ends where another letter is as near, for there the skin belongs to both.
-      for (let d = 2; d < run; d++) {
-        const a = Math.round(cx + ux * d), b = Math.round(cy + uy * d);
-        if (a < 2 || b < 2 || a > w - 3 || b > h - 3) { run = d; break; }
-        if (away[b * w + a] > d * 0.92 - 1) continue;
-        run = d * 0.85;
-        break;
-      }
-      if (run < thick * 0.45 * q) continue;
-      const tall = thick * (side ? 0.62 : 0.82) * Math.min(1, 0.55 + o.folds);
-      const X = cx * 2 + 0.5, Y = cy * 2 + 0.5, R = run * 2, bulk = 3.1;
-      for (let j = Math.max(1, Math.floor(Math.min(Y, Y + uy * R) - 5)); j <= Math.min(fy - 2, Math.max(Y, Y + uy * R) + 5); j++) {
-        for (let i = Math.max(1, Math.floor(Math.min(X, X + ux * R) - 5)); i <= Math.min(fx - 2, Math.max(X, X + ux * R) + 5); i++) {
-          const a = (i - X) * ux + (j - Y) * uy, b = Math.abs((j - Y) * ux - (i - X) * uy + Math.sin((a / R) * 3.1) * R * 0.05 * (r - 0.5));
-          if (a < 0 || a > R || b > bulk) continue;
-          const z = tall * (1 - a / R) ** 1.7 * (1 - (b / bulk) ** 4), n = (j * fx + i) * 2;
-          if (z > fine[n]) fine[n] = z;
-        }
-      }
+  /* Lines of tension: from one letter to its neighbour across a gap, and from the outermost letters to the corners of the tray. */
+  interface Line { x: number; y: number; ux: number; uy: number; run: number; own: number; to: number; tray: boolean; worth: number }
+  const T = thick * q, lines: Line[] = [];
+  /** Is there nothing but floor between two places? Close to its ends a line may pass near the letter it starts from. */
+  const clear = (x: number, y: number, ux: number, uy: number, run: number, both: boolean) => {
+    for (let d = 3; d < run - (both ? 3 : 0); d++) {
+      const n = Math.round(y + uy * d) * w + Math.round(x + ux * d), end = both ? Math.min(d, run - d) : d;
+      if (!(away[n] > Math.min(end * 0.45, T * 0.45))) return false;
+    }
+    return true;
+  };
+  corners.forEach((c, i) => {
+    const leaves = (ux: number, uy: number) => Math.cos(c.turn) * ux + Math.sin(c.turn) * uy;
+    corners.forEach((e, j) => {
+      if (j <= i || e.own === c.own) return;
+      const run = Math.hypot(e.x - c.x, e.y - c.y), ux = (e.x - c.x) / run, uy = (e.y - c.y) / run;
+      const fit = Math.min(leaves(ux, uy), -Math.cos(e.turn) * ux - Math.sin(e.turn) * uy);
+      // A short one would only choke the gap it spans.
+      if (run < T * mix(3.6, 1.1, o.folds) || run > T * 5.5 || fit < 0.35 || !clear(c.x, c.y, ux, uy, run, true)) return;
+      lines.push({ x: c.x, y: c.y, ux, uy, run, own: i, to: j, tray: false, worth: fit * 2 + 1.2 - Math.abs(run / T - 2.6) / 3 });
+    });
+    for (const [X, Y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      // The foot of the wall: from here on the skin climbs, and a fold has no business there.
+      const foot = VACUUM_MARGIN + VACUUM_INSET + 0.13;
+      const ex = X < 0 ? foot * q : w - foot * q, ey = Y < 0 ? foot * q : h - foot * q;
+      const run = Math.hypot(ex - c.x, ey - c.y), ux = (ex - c.x) / run, uy = (ey - c.y) / run, fit = leaves(ux, uy);
+      // Only the corner that stands nearest to it: a fold from further inside would sit on the word like an accent.
+      if (corners.some((e) => Math.hypot(ex - e.x, ey - e.y) < run - 1)) continue;
+      if (run < T * mix(4.8, 1.1, o.folds) || run > T * 6 || fit < 0.8 || ux * X < 0.4 || uy * Y < 0.4 || !clear(c.x, c.y, ux, uy, run, false)) continue;
+      lines.push({ x: c.x, y: c.y, ux, uy, run, own: i, to: -1 - (X + 1) - (Y + 1) / 2, tray: true, worth: fit * 2 + 0.9 - run / T / 6 });
     }
   });
+  lines.sort((a, b) => b.worth - a.worth);
+  const taken = new Set<number>(), kept: Line[] = [], most = Math.round(1 + o.folds * 1.5 * Math.max(3, new Set(corners.map((c) => c.own)).size));
+  for (const l of lines) {
+    if (kept.length >= most || taken.has(l.own) || taken.has(l.to)) continue;
+    // Two folds that cross would tie a knot.
+    if (kept.some((k) => {
+      const cross = l.ux * k.uy - l.uy * k.ux;
+      if (Math.abs(cross) < 1e-3) return false;
+      const a = ((k.x - l.x) * k.uy - (k.y - l.y) * k.ux) / cross, b = ((k.x - l.x) * l.uy - (k.y - l.y) * l.ux) / cross;
+      return a > -4 && a < l.run + 4 && b > -4 && b < k.run + 4;
+    })) continue;
+    taken.add(l.own); taken.add(l.to); kept.push(l);
+  }
+  for (const l of kept) {
+    const X = l.x * 2 + 0.5, Y = l.y * 2 + 0.5, R = l.run * 2, broad = Math.max(5, (l.tray ? 0.5 : 0.95) * thick * px), lift = 0.55 + 0.45 * Math.min(1, o.folds * 1.6);
+    const sag = Math.min(0.68, 0.42 + (0.1 * l.run) / T), pad = broad + 2;
+    for (let j = Math.max(1, Math.floor(Math.min(Y, Y + l.uy * R) - pad)); j <= Math.min(fy - 2, Math.max(Y, Y + l.uy * R) + pad); j++) {
+      for (let i = Math.max(1, Math.floor(Math.min(X, X + l.ux * R) - pad)); i <= Math.min(fx - 2, Math.max(X, X + l.ux * R) + pad); i++) {
+        const a = ((i - X) * l.ux + (j - Y) * l.uy) / R, b = (j - Y) * l.ux - (i - X) * l.uy;
+        if (a < 0 || a > 1) continue;
+        const arch = 4 * a * (1 - a);
+        // Narrow where it hangs on a corner, wider and lower as it leaves it.
+        const wide = broad * (l.tray ? 0.3 + 0.7 * Math.sqrt(a) : 0.3 + 0.7 * arch);
+        const crest = l.tray ? 0.8 * (1 - a) ** 2 : 0.8 - sag * Math.sqrt(arch);
+        const u = Math.sqrt((b / wide) ** 2 + 0.16) - 0.4, z = thick * lift * crest * (1 - u / 0.677), n = (j * fx + i) * 2;
+        if (z > fine[n]) fine[n] = z;
+      }
+    }
+  }
 }
 
 /** What the timeline asks for at a moment. */
@@ -327,7 +358,8 @@ export function vacuumWorld(o: VacuumSpec) {
     if (free && from < 0) from = j * nx + i;
     if (!free && from >= 0) { open.push(from, j * nx + i); from = -1; }
   }
-  const pressure = (air: number) => (air < 0 ? air * o.suck : air * o.swell);
+  // A leaking valve lets every skin sag alike: the letters show through before the pump has done anything.
+  const pressure = (air: number) => (air < 0 ? air * mix(VACUUM_SAG, o.suck, smooth(0.03, 0.15, -air)) : air * o.swell);
 
   /** Where the skin comes to rest under even pressure when it touches nothing. */
   const rest = (() => {

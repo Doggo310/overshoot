@@ -14,14 +14,14 @@ export const entry: Entry = {
       name: 'COME ROUND',
       options: {
         text: 'COME ROUND', font: '800 "OS Didone", "OS Serif TC", serif', first: '#f4f4f2', second: '#f0240a', split: 'last', paper: '#101010',
-        angle: 32, spread: 0.92, way: 'left', sway: 3, brush: 0.1, lamp: 160, speed: 0.85,
+        angle: 32, spread: 0.92, way: 'left', sway: 3, brush: 0.06, lamp: 120, speed: 0.85,
       },
     },
     {
-      name: 'STRAIGHT',
+      name: 'DEAD STRAIGHT',
       options: {
-        text: 'STRAIGHT', font: '900 "OS Wide", "OS Sans TC", sans-serif', first: '#f4f4f2', split: 'none', paper: '#f0240a',
-        angle: 24, spread: 0.93, sway: 0.8, brush: 0.4, lamp: -120, speed: 1.15,
+        text: 'DEAD STRAIGHT', font: '900 "OS Wide", "OS Sans TC", sans-serif', first: '#f4f4f2', split: 'none', paper: '#f0240a',
+        angle: 24, spread: 0.93, sway: 0.8, brush: 0.3, lamp: -75, speed: 1.15,
       },
     },
   ],

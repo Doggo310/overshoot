@@ -20,8 +20,8 @@ const params = {
   spread: num(0.88, '繞柱寬度', { min: 0.5, max: 0.93, hint: '字佔柱面多寬；越寬，紙上的扇形張得越開' }),
   way: pick('right', '繞行方向', { right: '順時針', left: '逆時針' }),
   sway: num(2, '停留晃動', { min: 0, max: 4, step: 0.1, unit: '°', hint: '對準之後鏡頭左右飄多少，字會跟著彎' }),
-  brush: num(0.25, '拉絲', { min: 0, max: 1, hint: '0 = 鏡面；越高，倒影越糊，直向的光帶越寬' }),
-  lamp: num(-120, '主燈方位', { min: -180, max: 180, step: 5, unit: '°', hint: '0 = 鏡頭這邊，負值在左，±180 在柱子後面' }),
+  brush: num(0.12, '拉絲', { min: 0, max: 1, hint: '0 = 鏡面；越高，倒影越糊，直向的光帶越寬' }),
+  lamp: num(-60, '主燈方位', { min: -180, max: 180, step: 5, unit: '°', hint: '0 = 鏡頭這邊，負值在左，±180 在柱子後面' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '動態模糊的長度，0 = 關閉' }),
 };
 
@@ -196,7 +196,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     layout(changed) {
       const o = host.opts;
       host.needFont(o.font, o.text);
-      if (['*', 'size', 'font', 'text', 'split', 'angle', 'spread'].some((k) => changed.has(k))) set();
+      if (['*', 'size', 'font', 'text', 'split', 'angle', 'spread', 'way'].some((k) => changed.has(k))) set();
       hands.forget(0);
       return Math.max(1, cut.length);
     },
@@ -240,7 +240,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         paper: linear(o.paper).slice(0, 3), first: linear(o.first).slice(0, 3), second: linear(o.second).slice(0, 3), steel: [steel, steel * 1.005, steel * 1.01],
         key, keyRight: right, keyUp: up, pane: [pane[0], pane[1], 5, 0.95], room: [0.29, 0.55], rim: [0.01, p.edge],
         loose: 0.06 + 2.5 * Math.hypot(b.v.eye[0] - a.v.eye[0], b.v.eye[1] - a.v.eye[1], b.v.eye[2] - a.v.eye[2], b.x - a.x, b.y - a.y) + 2 * Math.abs(b.z - a.z),
-        taps: still ? 11 : Math.round(5 + 5 * quality),
+        mirrored: o.way === 'left' ? -1 : 1,
+        taps: still ? 14 : Math.round(5 + 5 * quality),
       });
       g.draw();
     },
