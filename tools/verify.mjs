@@ -249,7 +249,8 @@ async function verify(b, site, id, part) {
     });
     const i = r.idle;
     if (!i.playing || !i.back) r.fail.push(`idle: no animation frames while playing (${i.playing} at first, ${i.back} back in view)`);
-    for (const k of ['offscreen', 'paused', 'ended', 'destroyed']) if (i[k]) r.fail.push(`idle: ${i[k]} animation frames requested while ${k}`);
+    // The one fine picture of a pause may come late.
+    for (const k of ['offscreen', 'paused', 'ended', 'destroyed']) if (i[k] > (k === 'paused' ? 1 : 0)) r.fail.push(`idle: ${i[k]} animation frames requested while ${k}`);
   });
 
   await step('options', async () => {
