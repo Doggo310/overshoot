@@ -2284,8 +2284,8 @@ function mount(host) {
     const far = Math.max((span * (c * c - w * w * s * s)) / (2 * w * c), (need * FOV) / 2 / share);
     return [x0 + (w * far) / (c - w * s) + (span - (2 * w * far * c) / (c * c - w * w * s * s)) / 2, far];
   }
-  /** How much of the outer drums the frame cuts off, left and right, in drum radii. */
-  const trim = [0.08, 0.17];
+  /** How much of the outer drums the frame cuts off, left and right, in drum radii; below zero is air beside them. */
+  const trim = [0.16, -0.07];
   function aim(t) {
     const { score: s, opts: o } = host;
     const p = at(s, 'pull', t);
@@ -2296,7 +2296,7 @@ function mount(host) {
     const turn = o.angle * RAD;
     // 2: the whole number. 1: all but the highest drum. 0: the driven drum.
     const yaw2 = turn, yaw1 = turn * 0.6 + 0.3, yaw0 = plan.upright ? 0.42 : 0.62;
-    // The number runs out of the picture: a whole drum on the right would only touch the edge.
+    // The barrel runs in from the left and ends in the picture, with the driven drum clear of its edge.
     const first = discs[plan.at[0]];
     const whole = frame(discs[0][0] + (discs[0] === first ? trim[0] : 0), last - (last === low[1] ? trim[1] : 0), yaw2, o.crop);
     const most = drums > 2 ? frame(discs[plan.at[1]][0], low[1], yaw1, Math.max(1, o.crop)) : [whole[0], whole[1] * 0.93];

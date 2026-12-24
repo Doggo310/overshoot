@@ -26,11 +26,11 @@
  * 軌道　feed 走針、zoom 鏡頭拉遠、tilt 俯仰、yaw 側角、sun 光的方位、tug 拉線頭、pull 抽線、heal 布面復原
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
- * · 針腳由字形算出：先找筆畫中線，再橫著筆畫走緞面繡，任何字體都能用。粗的無襯線體最好看，中文建議字重 700 以上。
+ * · 針腳由字形算出：先找筆畫中線，再橫著筆畫走緞面繡；筆畫相接處，一條壓著另一條收邊。任何字體都能用。粗的無襯線體最好看，中文建議字重 700 以上。
  * · 紅色只給正在動的線：剛落下的幾針、被抽走的那一段、留在布上的線頭。
- * · 取景超過 1 時從字的開頭切起，線頭永遠留在畫面裡；要看到完整的字請調到 0.9。
- * · 直幅會把長的英文字拆成上下兩三行；想自己決定就在文字裡換行。
- * · 字很多時自動換粗一點的線，總針數上限 14000。換文字、字體或線粗要重新打版，約需 0.1–0.4 秒；顏色、光和布紋立即生效。
+ * · 取景 0.92 看得到整個字；超過 1 會從字的開頭切起，線頭永遠留在畫面裡。
+ * · 直幅會把長的英文字拆成上下兩三行。自己換行時，畫面高度有餘，短的那行會放大。
+ * · 字很多時自動換粗一點的線，總針數上限 14000。換文字、字體或線粗要重新打版，約需 0.1–0.5 秒；顏色、光和布紋立即生效。
  * · 移動滑鼠可以帶著燈走；按住拖曳會撥動布紋和緞面的光澤。
  *
  * 選項
@@ -41,7 +41,7 @@
  *   yarn         '#0a0a0a'             顏色                      繡線顏色
  *   live         '#f0240a'             顏色                      動線顏色：正在走針或被抽走的那一段線
  *   thread       9.5                   6–24 ‰                    線粗：相對於字級；越細針數越多
- *   longest      26                    4–34 線寬                 最長針：筆畫比這更寬時，改用磚形接針
+ *   longest      40                    4–48 線寬                 最長針：筆畫比這更寬時，改用磚形接針
  *   gloss        1                     0–2                       線的光澤：0 像棉線，2 像人造絲
  *   weave        1.25                  0.5–2.5 線寬              布紋粗細：一根紗的寬度，以繡線為準
  *   pucker       1                     0–2                       布面皺縮：繡線把布拉緊的程度
@@ -1897,7 +1897,7 @@ const stitchVert = `#version 300 es
 layout(location = 0) in vec2 corner;   // along 0..1, across -1..1
 layout(location = 1) in vec4 ends;
 layout(location = 2) in vec4 bed;      // layers under start, middle, end; thread width
-layout(location = 3) in vec2 tag;      // random, loft
+layout(location = 3) in vec4 tag;      // random, loft, holes at either end
 uniform mat4 vp;
 uniform float ages[12];                // stitch number the needle had reached, PAST[k] seconds ago
 uniform float loosen[6];               // stitch number the pull will have reached, k steps ahead
@@ -1910,8 +1910,8 @@ float rise(float s, float len, float slack) {
   float up = 1.0 - exp(-d * 1.9);
   float lay = mix(mix(bed.x, bed.y, smoothstep(0.1, 0.5, s)), bed.z, smoothstep(0.5, 0.9, s));
   float dome = 4.0 * s * (1.0 - s);
-  float dig = tag.y > 0.9 || tag.y < 0.35 ? 0.42 : -0.3;   // joints inside a broad fill stay on the surface
-  return bed.w * (up * (0.5 + min(lay, 5.0) * 0.5 + tag.x * 0.12) - dig * (1.0 - up)) + len * dome * (0.10 * tag.y + slack);
+  float dig = tag.y > 0.5 || tag.y < 0.35 ? 0.42 : -0.3;   // joints inside a broad fill stay on the surface
+  return bed.w * (up * (0.5 + min(lay, 5.0) * 0.5 + tag.x * 0.12) - (dig - min(lay, 2.0) * 0.5) * (1.0 - up)) + len * dome * (0.10 * tag.y + slack);
 }
 void main() {
   float id = float(gl_InstanceID);
@@ -1920,7 +1920,7 @@ void main() {
   if (id >= ages[11]) for (int k = 0; k < 11; k++) if (ages[k] >= id && ages[k + 1] < id) { age = mix(PAST[k], PAST[k + 1], clamp((ages[k] - id) / max(ages[k] - ages[k + 1], 1e-4), 0.0, 1.0)); break; }
   float ahead = 9.0;
   if (id >= loosen[5]) for (int k = 0; k < 5; k++) if (loosen[k] >= id && loosen[k + 1] < id) { ahead = float(k) + clamp((loosen[k] - id) / max(loosen[k] - loosen[k + 1], 1e-4), 0.0, 1.0); break; }
-  float slack = 0.42 * exp(-age * 37.0) * step(age, 8.9) + 0.5 * exp(-ahead * 1.1) * step(ahead, 5.1);
+  float slack = 0.09 * exp(-age * 22.0) * step(age, 8.9) + 0.5 * exp(-ahead * 1.1) * step(ahead, 5.1);
   // What moves is red, and stays warm for a moment.
   warm = max(1.0 - smoothstep(0.05, 0.52, age), (1.0 - smoothstep(1.0, 5.0, ahead)));
   vec2 a = ends.xy, b = ends.zw;
@@ -1953,7 +1953,7 @@ in vec2 q;
 in float warm, seed, high;
 in vec3 fwd, side;
 layout(location = 0) out vec4 g0;      // normal xy, height, coverage
-layout(location = 1) out vec4 g1;      // fibre xy, how recently it moved, shade; on bare cloth: -, -, pressed, needle hole
+layout(location = 1) out vec4 g1;      // fibre xy, how recently it moved, shade; on bare cloth: which way a hole pushes the yarns, pressed, needle hole
 ${stitchNoise}
 void main() {
   if (high < -0.6) discard;
@@ -1973,39 +1973,61 @@ void main() {
   g1 = vec4(F.xy, warm, ply.z * crease * (0.93 + 0.14 * fract(seed * 13.0)));
 }`;
 
-/** What sewing leaves in the cloth: a hole at either end of every stitch, and a crease where the thread lay. */
+/** What sewing leaves in the cloth: here and there an opened hole, and a crease where the thread lay. */
 const stitchHoleVert = `#version 300 es
 layout(location = 0) in vec3 corner;   // corner of a square, and which: 0 crease, 1 first hole, 2 second hole
 layout(location = 1) in vec4 ends;
 layout(location = 2) in vec4 bed;
-layout(location = 3) in vec2 tag;
+layout(location = 3) in vec4 tag;
 uniform mat4 vp;
-uniform float left;                    // stitches from this number on have been pulled out
+uniform float left, weave;             // stitches from this number on have been pulled out; width of a yarn
 out vec2 q;
-out float kind;
+out float kind, size, odd, loft;
+const float SPREAD = 2.6;              // the yarns are disturbed this far out, in holes
 void main() {
-  q = corner.xy; kind = corner.z;
+  q = corner.xy; kind = corner.z; size = 1.0; odd = tag.x; loft = tag.y;
   vec2 p;
-  if (float(gl_InstanceID) < left) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }   // still sewn: the thread hides it
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (float(gl_InstanceID) < left) return;             // still sewn: the thread hides it
   if (kind < 0.5) {
+    if (tag.y < 0.01) return;                          // running stitches lay under the satin and never touched the light
     vec2 dir = normalize(ends.zw - ends.xy + 1e-5);
     p = mix(ends.xy, ends.zw, corner.x * 0.5 + 0.5) + vec2(-dir.y, dir.x) * corner.y * bed.w * 0.62;
-  } else p = (kind < 1.5 ? ends.xy : ends.zw) + corner.xy * bed.w * (0.55 + 0.3 * tag.x);
+    size = length(ends.zw - ends.xy) / bed.w;
+  } else {
+    float r = kind < 1.5 ? tag.z : tag.w;
+    if (r < 0.01) return;
+    p = kind < 1.5 ? ends.xy : ends.zw;
+    // A needle slips between the yarns: the hole opens at the nearest crossing.
+    p = mix(p, floor(p / weave + 0.5) * weave, 0.8) + corner.xy * bed.w * r * SPREAD;
+    odd = fract(tag.x * 17.0 + kind * 0.37);
+  }
   gl_Position = vp * vec4(p, 0.0, 1.0);
 }`;
 const stitchHoleFrag = `#version 300 es
 precision highp float;
 in vec2 q;
-in float kind;
+in float kind, size, odd, loft;
 uniform float heal;
 layout(location = 0) out vec4 g0;
 layout(location = 1) out vec4 g1;
 void main() {
   g0 = vec4(0.0);
-  if (kind < 0.5) { g1 = vec4(0.0, 0.0, (0.55 + 0.45 * sqrt(max(1.0 - q.y * q.y, 0.0))) * smoothstep(1.0, 0.94, abs(q.x)) * heal, 0.0); return; }
-  float d = length(q);
-  if (d > 1.0) discard;
-  g1 = vec4(0.0, 0.0, 0.0, (1.0 - smoothstep(0.3, 1.0, d)) * heal);
+  if (kind < 0.5) {
+    // Pressed deepest under the crown of the satin, fading before the edge: a memory, not an outline.
+    float in_ = (1.0 - abs(q.x)) * 0.5 * size;
+    float deep = smoothstep(0.0, min(3.2, size * 0.4), in_) * (0.62 + 0.26 * odd) * smoothstep(0.1, 1.0, loft);
+    g1 = vec4(0.0, 0.0, deep * (0.5 + 0.5 * sqrt(max(1.0 - q.y * q.y, 0.0))) * heal, 0.0);
+    return;
+  }
+  float d = length(q) * 2.6, a = atan(q.y, q.x + 1e-5);
+  if (d > 2.6) discard;
+  // Never a drilled circle: longer one way, with a yarn or two hanging in.
+  float edge = 1.0 + 0.24 * cos(2.0 * a + odd * 6.28) + 0.12 * sin(3.0 * a + odd * 40.0);
+  float core = (1.0 - smoothstep(0.45, 1.1, d / edge)) * (0.62 + 0.38 * fract(odd * 9.0));
+  float push = smoothstep(0.3, 0.9, d) * (1.0 - smoothstep(1.0, 2.6, d));
+  vec2 away = q / max(length(q), 1e-3) * push;
+  g1 = vec4((away * 0.5 + 0.5) * step(0.002, push) * step(0.05, heal), 0.0, core * heal);
 }`;
 
 /** Lights the G-buffer: thread where there is thread, canvas everywhere else. Few steps are enough: stills average eight jittered passes. */
@@ -2019,7 +2041,7 @@ uniform mat4 vp;
 uniform vec3 eye, camR, camU, camF;
 uniform float fov, thread, head, sewn, total, clear, press, weave, pucker, unit, touched;
 uniform float steps;                   // samples towards the light, two more than around the pixel
-uniform vec3 cloth, poke;              // poke: where the needle goes through, and how hard
+uniform vec3 cloth, poke, root;        // poke: where the needle goes through, and how hard; root: where the working thread comes out
 uniform vec3 yarn, live;               // thread at rest, thread that moves
 ${stitchNoise}${stitchLight}
 void main() {
@@ -2043,13 +2065,13 @@ void main() {
 
   // Canvas gives way under the needle.
   vec2 dp = P.xy - poke.xy;
-  float rr = thread * 5.5;
+  float rr = thread * (3.4 + 2.4 * step(poke.z, 0.0));
   float dent = exp(-dot(dp, dp) / (rr * rr)) * poke.z;
-  vec2 tiltP = -dp / rr * dent * 1.5;
+  vec2 tiltP = -dp / rr * dent * 3.4;
 
   // Shadows thrown by stitches on stitches and on the cloth: walk towards the light over the height map.
   float h1 = h21(gl_FragCoord.xy + jitter * 91.0);
-  float block = 0.0, occ = 0.0;
+  float block = 0.0, occ = 0.0, contact = 0.0;
   vec2 run = L.xy / max(L.z, 0.12);
   float reach = thread * 3.4, walk = isThread ? steps - 1.0 : steps;   // black thread hides a coarser shadow
   bool near = isThread || min(f.a, texture(field, (P.xy + run * reach * 0.8) / stage + 0.5).a) * total <= sewn;
@@ -2059,7 +2081,9 @@ void main() {
     float up = reach * k * k + thread * (isThread ? 0.3 : 0.05);
     vec4 c = vp * vec4(P.xy + run * up, z + up, 1.0);
     vec4 g = textureLod(g0, c.xy / c.w * 0.5 + 0.5, 0.0);
-    block = max(block, g.w * smoothstep(0.0, thread * (0.22 + 0.5 * k), g.z - z - up));
+    float hit = g.w * smoothstep(0.0, thread * (0.22 + (isThread ? 0.5 : 1.3) * k), g.z - z - up);
+    block = max(block, hit);
+    contact = max(contact, hit * (1.0 - k * k));       // close to what throws it, a shadow is cut off from the sky as well
   }
   float lit = 1.0 - block * (isThread ? 0.72 : 0.94);
   float loose = texture(shadows, uv).r;
@@ -2075,7 +2099,7 @@ void main() {
     vec4 g = textureLod(g0, uv + vec2(cos(an), sin(an)) * pxw * (i % 2 == 0 ? 1.1 : 2.4), 0.0);
     occ += g.w * clamp((g.z - z) / thread * 1.3, 0.0, 1.0);
   }
-  float open = 1.0 - occ / around * 0.85;
+  float open = (1.0 - occ / around * 0.85) * (1.0 - contact * (isThread ? 0.0 : 0.82));
   float fall = min(pow(lampRef / far, 1.5), 1.65);
   vec2 br = touched > 0.5 ? texture(brush, P.xy / stage + 0.5).rg * 2.0 - 1.0 : vec2(0.0);
   vec3 col;
@@ -2088,7 +2112,7 @@ void main() {
     float hot = clamp(b.z, 0.0, 1.0);
     col = threadLight(mix(yarn, live, hot) * b.w, N, T, V, L, lit * fall, open * mix(0.55, 1.0, b.w));
   } else {
-    vec2 w = P.xy / weave;                         // in yarns of the cloth
+    vec2 w = (P.xy + dp * dent * 0.32) / weave;    // in yarns of the cloth, drawn towards the needle
     vec4 fold = texture(drape, w / 210.0);         // height, unevenness, slope both ways
     vec2 tilt = (fold.ba - 0.5) * 0.55;
     // The cloth is drawn in around dense sewing: its yarns bend towards the edge, and small tucks run away from it.
@@ -2106,6 +2130,8 @@ void main() {
     w -= br * 1.8;
     float px = max(length(dFdx(w)), length(dFdy(w)));   // yarns per pixel
     float dirt = b.z * press, hole = b.w;
+    // Yarns shoved aside by the needle: crowded into a lip around the hole, and the lip catches the light.
+    if (b.x > 0.0) { vec2 shove = (b.xy * 2.0 - 1.0) * press; w -= shove * 0.55; tilt -= shove * 0.5; }
     vec4 t = texture(canvas, w / 48.0, -0.6);
     vec2 g = (t.ba * 2.0 - 1.0) * 2.4;
     float hgt = t.r, tone = t.g;
@@ -2129,19 +2155,22 @@ void main() {
     if (dirt > 0.02) {
       vec2 to = normalize(vec2(dot(vec3(L.xy, 0.0), camR), dot(vec3(L.xy, 0.0), camU)) + 1e-5) * pxw;
       crease = texture(g1, uv + to * 0.8).b * press - texture(g1, uv - to * 0.8).b * press;
-      g *= 1.0 - 0.45 * dirt;                        // yarns pressed flat where thread lay
+      g *= 1.0 - 0.5 * dirt;                         // yarns pressed flat where thread lay
     }
     vec3 N = normalize(vec3(-g + tilt + tiltP + br * 0.25, 1.0));
     vec3 own = cloth * (0.80 + 0.40 * tone) * mix(0.5, 1.02, smoothstep(0.10, 0.70, hgt)) * (1.0 + (fold.g - 0.5) * 0.10);
-    own *= 1.0 - 0.12 * dirt;
+    own *= 1.0 - 0.10 * dirt;
     float nl = dot(N, L), up = max(L.z, 0.12);
     float diff = max((nl + 0.10) / (up + 0.10), 0.0);  // the lamp is metered on flat cloth, whatever its angle
     diff = diff * (1.0 + 0.10) / (1.0 + diff * 0.10);
-    diff += crease * 0.75;
+    diff += crease * 0.5;
     col = own * lampCol * 0.30 * max(diff, 0.0) * lit * fall;
     col += own * sky * open * (0.75 + 0.35 * hgt + 0.25 * N.y);
-    col *= 1.0 - 0.2 * dent;
-    col *= 1.0 - 0.82 * hole;
+    // At the bottom of the dimple the needle has parted the yarns.
+    float near_ = length(dp) / thread;
+    col *= 1.0 - max(dent, 0.0) * (0.42 + 0.5 * (1.0 - smoothstep(0.8, 2.4, near_)));
+    col *= 1.0 - root.z * 0.78 * (1.0 - smoothstep(0.6, 2.1, length((P.xy - root.xy) * vec2(1.0, 1.25)) / thread));
+    col *= 1.0 - 0.86 * hole;
     if (clear > 0.5) { alpha = clamp((1.0 - lit) * 0.42 + (1.0 - open) * 0.3 + hole * 0.5, 0.0, 1.0); col = vec3(0.0); }
   }
   o = vec4(max(col, 0.0), alpha);
@@ -2223,7 +2252,7 @@ uniform float focus, aperture, resY, fov, shadow, smear;
 out vec2 q;
 out vec3 P, T, S;
 out float part, soft, weight, fray;
-const vec2 shape[12] = vec2[12](vec2(0.0, 0.02), vec2(0.012, 0.13), vec2(0.035, 0.27), vec2(0.065, 0.39), vec2(0.1, 0.48), vec2(0.14, 0.48), vec2(0.3, 0.5), vec2(0.6, 0.53), vec2(0.76, 0.56), vec2(0.8, 0.9), vec2(0.985, 0.9), vec2(1.0, 0.75));
+const vec2 shape[12] = vec2[12](vec2(0.0, 0.0), vec2(0.02, 0.045), vec2(0.06, 0.12), vec2(0.115, 0.215), vec2(0.17, 0.32), vec2(0.21, 0.43), vec2(0.25, 0.46), vec2(0.3, 0.42), vec2(0.42, 0.44), vec2(0.7, 0.5), vec2(0.78, 0.86), vec2(1.0, 0.86));   // a long point, the eye, the blade, the shank
 void main() {
   vec3 p;
   float r = thread * 0.66, run;                  // under tension nothing hides it: drawn a little heavier than when sewn
@@ -2265,7 +2294,7 @@ void main() {
     float coc = aperture * abs(depth - focus) / depth * unit + smear;
     float edge = coc + unit * 0.75;
     soft = min(edge / (r + edge * 0.5), 1.0);
-    weight *= r / (r + coc * 0.5);
+    weight *= min(1.0, 2.0 * r / (r + edge * 0.5));                  // a soft edge takes nothing from the core until the core is gone
     r += edge * 0.5;
   }
   q = vec2(corner.y, run / thread);
@@ -2278,7 +2307,7 @@ in vec3 P, T, S;
 in float part, soft, weight, fray;
 out vec4 o;
 uniform vec3 eye, live;
-uniform float thread, steel, shadow, unit;
+uniform float thread, steel, shadow, unit, smear;
 ${stitchNoise}${stitchLight}
 void main() {
   // Both are round: the cloth cuts them along a curve, not a straight line.
@@ -2307,9 +2336,15 @@ void main() {
     float turn = dot(normalize(reflect(-V, N).xy + 1e-4), normalize(L.xy));
     vec3 room = vec3(0.016) + vec3(2.1) * smoothstep(0.80, 0.87, turn) + vec3(0.15, 0.147, 0.142) * smoothstep(-0.35, -0.95, turn);
     room *= 0.9 + 0.1 * vnoise(vec2(q.x * 9.0, part * 3.0));
-    float groove = smoothstep(0.34, 0.12, abs(x + 0.05)) * smoothstep(0.13, 0.2, part) * (1.0 - smoothstep(0.72, 0.8, part));
-    float eyeHole = 1.0 - smoothstep(0.75, 1.0, length(vec2(x * 1.9, (part - 0.105) / 0.022)));
-    col = room * (1.0 - 0.45 * groove) * (1.0 - 0.8 * eyeHole);
+    float groove = smoothstep(0.34, 0.12, abs(x + 0.05)) * smoothstep(0.27, 0.33, part) * (1.0 - smoothstep(0.7, 0.76, part));
+    // The eye: a slot with polished lips, dark inside, and the thread running through it.
+    float slot = length(vec2(x * 1.75, (part - 0.232) / 0.036));
+    float lip = smoothstep(1.35, 1.1, slot) * smoothstep(0.85, 1.0, slot), eyeHole = 1.0 - smoothstep(0.85, 1.0, slot);
+    float strand = 1.0 - smoothstep(0.7, 1.1, abs((part - 0.226) / 0.024 + x * 0.5));
+    float clearly = 1.0 - smoothstep(0.12, 0.6, smear / thread);   // details drown before the shape does
+    lip *= clearly; eyeHole *= clearly;
+    col = room * (1.0 - 0.45 * groove) + vec3(0.42) * lip;
+    col = mix(col, mix(vec3(0.012), live * lampCol * (0.30 - 0.22 * x), strand), eyeHole);
   } else {
     float px = fwidth(q.y) + fwidth(q.x) * 0.5;
     float fine = 1.0 - smoothstep(0.12, 0.42, px);
@@ -2319,6 +2354,8 @@ void main() {
     vec3 F = normalize(t + s * 0.25 * sqrt(1.0 - x * x));
     col = threadLight(live * ply.z * (1.0 - 0.45 * pow(abs(x), 3.0)), N, F, V, L, fall * mix(1.0, window(P.xy, unit), 0.8), 1.0);
   }
+  // Where it goes into the cloth, the walls of the hole keep the light off it.
+  col *= mix(0.16, 1.0, smoothstep(-0.2, 1.9, P.z / thread));
   o = vec4(max(col, 0.0) * w, w);
 }`;
 
@@ -2497,6 +2534,8 @@ interface StitchStroke {
   left: number[];
   right: number[];
   closed: boolean;
+  /** Does it end in the open, at the first point and at the last, or under a neighbour? */
+  open: [boolean, boolean];
   /** Strokes (by index) this one tucks an end under. They should be sewn later. */
   under: number[];
   /** Strokes that cross this one and should lie on top. */
@@ -2504,10 +2543,10 @@ interface StitchStroke {
 }
 interface StitchArm { a: number; b: number; pts: number[] }
 interface StitchNode { x: number; y: number; r: number; arms: StitchArm[] }
-/** tip: runs out to the edge of the ink. butt: slides under another stroke. */
-type StitchEnd = { kind: 'tip' | 'butt'; node: number };
+/** tip: runs out to the edge of the ink. butt: slides under another stroke. corner: runs square through a corner that another stroke slides under. */
+type StitchEnd = { kind: 'tip' | 'butt' | 'corner'; node: number };
 /** One column to be: raw centre line, how each end is finished, and which chain it came from. */
-interface StitchPiece { pts: number[]; from: StitchEnd; to: StitchEnd; chain: number; closed: boolean; own: number[]; wide: number; hosts: [number[], number[]]; beneath: number[] }
+interface StitchPiece { pts: number[]; from: StitchEnd; to: StitchEnd; chain: number; closed: boolean; own: number[]; wide: number; hosts: [number[], number[]]; beneath: number[]; dead?: boolean; straight?: boolean }
 interface StitchZone { x: number; y: number; r: number }
 type StitchDepth = (x: number, y: number) => number;
 
@@ -2550,14 +2589,15 @@ function findStrokes(data: Uint8ClampedArray, w: number, h: number): { strokes: 
       const more = k < cut.parts.length - 1;
       pieces.push({ pts: p, from: k || (cut.closed === false && closed) ? tipEnd : from, to: more || (cut.closed === false && closed) ? tipEnd : to, chain, closed: cut.closed, own: [], wide: stitchMedian(radiiAlong(p, depth)), hosts: [[], []], beneath: [] });
     });
-    // At a cut corner one column runs right through to the outer edge and the other slides under it.
+    // At a cut corner one column runs square through to the outer edge and the other slides under it: the heavier one, or else the upright.
     const n = cut.parts.length;
+    const rank = (i: number) => { const p = pieces[i].pts, dy = Math.abs(p[p.length - 1] - p[1]), dx = Math.abs(p[p.length - 2] - p[0]), len = armLength(p); return pieces[i].wide ** 1.5 * len * (Math.hypot(dx, dy) < len * 0.93 ? 0.3 : dy > dx * 1.5 ? 1.7 : 1); };
     for (let k = 0; k < (closed && !cut.closed ? n : n - 1); k++) {
       const a = first + k, b = first + ((k + 1) % n);
       const p = pieces[b].pts;
       zones.push({ x: p[0], y: p[1], r: Math.max(pieces[a].wide, pieces[b].wide) });
-      if (pieces[a].wide > pieces[b].wide * 1.35) { pieces[b].from = { kind: 'butt', node: -1 }; pieces[b].hosts[0].push(a); }
-      else { pieces[a].to = { kind: 'butt', node: -1 }; pieces[a].hosts[1].push(b); }
+      if (rank(a) > rank(b)) { pieces[a].to = { kind: 'corner', node: -1 }; pieces[b].from = { kind: 'butt', node: -1 }; pieces[b].hosts[0].push(a); }
+      else { pieces[b].from = { kind: 'corner', node: -1 }; pieces[a].to = { kind: 'butt', node: -1 }; pieces[a].hosts[1].push(b); }
     }
     chain++;
   };
@@ -2565,12 +2605,31 @@ function findStrokes(data: Uint8ClampedArray, w: number, h: number): { strokes: 
   for (const pts of loops) add(pts, tipEnd, tipEnd, true);
   for (const [x, y] of blobs) add(blobLine(x, y, sd, w, h), tipEnd, tipEnd);
 
+  /* ---- a stem that a bowl sets out from and comes back to is one stroke, though the graph saw a loop with a tail ---- */
+  nodes.forEach((n, id) => {
+    const ends: [number, 0 | 1][] = [];
+    pieces.forEach((p, i) => { if (p.from.node === id) ends.push([i, 0]); if (p.to.node === id) ends.push([i, 1]); });
+    for (const [i, si] of ends) for (const [j, sj] of ends) {
+      if (i >= j || pieces[i].dead || pieces[j].dead || nodes[id].arms.every((q) => q.a !== q.b)) continue;
+      const a = si ? pieces[i].pts : backwards(pieces[i].pts), b = sj ? backwards(pieces[j].pts) : pieces[j].pts;
+      const la = armLength(a), lb = armLength(b), ca = Math.min(n.r * 1.4, la * 0.44), cb = Math.min(n.r * 1.4, lb * 0.44);
+      const [ax, ay] = pointAlong(a, la - ca), [bx, by] = pointAlong(b, cb), [px, py] = pointAlong(a, Math.max(0, la - ca - n.r * 1.5)), [qx, qy] = pointAlong(b, Math.min(lb, cb + n.r * 1.5));
+      const ux = ax - px, uy = ay - py, vx = qx - bx, vy = qy - by;
+      if (ux * vx + uy * vy < 0.95 * Math.hypot(ux, uy) * Math.hypot(vx, vy) || Math.abs(Math.log(pieces[i].wide / pieces[j].wide)) > 0.35) continue;
+      const p = pieces[i], q = pieces[j];
+      const start = si ? [p.from, p.hosts[0]] as const : [p.to, p.hosts[1]] as const, stop = sj ? [q.from, q.hosts[0]] as const : [q.to, q.hosts[1]] as const;
+      pieces[i] = { ...p, pts: [...slicePath(a, 0, la - ca), ...slicePath(b, cb, lb)], from: start[0], to: stop[0], hosts: [[...start[1]], [...stop[1]]] };
+      q.dead = true;
+      for (const o of pieces) o.hosts = o.hosts.map((list) => list.map((k) => (k === j ? i : k))) as [number[], number[]];
+    }
+  });
+
   /* ---- who meets whom ---- */
   nodes.forEach((n, id) => {
     if (n.arms.length < 3) return;
     const ends: [number, 0 | 1][] = [];
-    pieces.forEach((p, i) => { if (p.from.node === id) ends.push([i, 0]); if (p.to.node === id) ends.push([i, 1]); });
-    let hosts = pieces.flatMap((p, i) => (ends.some(([e]) => e === i) || nearestOn(p.pts, n.x, n.y).d > Math.max(2, n.r * 0.6) ? [] : [i]));
+    pieces.forEach((p, i) => { if (p.dead) return; if (p.from.node === id) ends.push([i, 0]); if (p.to.node === id) ends.push([i, 1]); });
+    let hosts = pieces.flatMap((p, i) => (p.dead || ends.some(([e]) => e === i) || nearestOn(p.pts, n.x, n.y).d > Math.max(2, n.r * 0.6) ? [] : [i]));
     // The bar of an R comes back to the stem it set out from: that end goes under its own column.
     const own = ends.length === 1 ? pieces[ends[0][0]] : null, away = own ? Math.round(n.r * 3) * 2 : 0;
     if (!hosts.length && own && own.pts.length > away * 2 && nearestOn(ends[0][1] ? own.pts.slice(0, -away) : own.pts.slice(away), n.x, n.y).d < n.r * 0.6) own.hosts[ends[0][1]].push(ends[0][0]);
@@ -2585,13 +2644,18 @@ function findStrokes(data: Uint8ClampedArray, w: number, h: number): { strokes: 
 
   /* ---- each column's own width, blind to the bulges where others join ---- */
   for (const p of pieces) {
-    p.pts = p.closed ? p.pts : resamplePath(p.pts, STEP);
+    if (!p.closed) {
+      const pts = resamplePath(p.pts, STEP), line = ruled(pts, depth);
+      p.straight = line !== pts;
+      p.pts = line;
+    }
     p.own = ownWidth(p, zones, depth);
   }
   const claim = claims(pieces, w, h);
   const strokes: StitchStroke[] = [];
   const index = new Map<number, number>();
   pieces.forEach((p, i) => {
+    if (p.dead) return;
     const mid = p.closed ? closeLoop(p, depth) : finishEnds(p, pieces, depth);
     const s = mid && measure(mid, p, i, zones, claim, w, h, depth);
     if (!s) return;
@@ -2979,6 +3043,15 @@ function splitCorners(raw: number[], depth: StitchDepth, closed: boolean): { par
   for (let i = lo; i < hi; i++) {
     const wide = turnAt(i, a0, a1);
     if (wide < 0.7) continue;
+    // A square corner of the ink wants two columns lapped square; a round one wants the stitches to fan.
+    if (wide > 1.15) {
+      let ox = X(i - a0) - X(i - a1) - X(i + a1) + X(i + a0), oy = Y(i - a0) - Y(i - a1) - Y(i + a1) + Y(i + a0);
+      const ol = Math.hypot(ox, oy) || 1, own = radii[at(i)];
+      ox /= ol; oy /= ol;
+      let out = own * 0.8;
+      while (out < own * 3 && depth(X(i) + ox * out, Y(i) + oy * out) > 0) out += 0.5;
+      if (out > own * 1.27) { bend[i] = wide; continue; }
+    }
     // Thin into thick, or a turn sharper than a right angle, cannot be sewn in one go.
     const side = (d: number) => { const o: number[] = []; for (let q = a1; q <= a1 * 2.2; q++) o.push(radii[at(i + d * q)]); return stitchMedian(o); };
     const uneven = Math.abs(Math.log(side(1) / side(-1))) > 0.42;
@@ -3018,6 +3091,36 @@ function blobLine(x0: number, y0: number, sd: Float32Array, w: number, h: number
   return [mx - Math.cos(a) * l, my - Math.sin(a) * l, mx, my, mx + Math.cos(a) * l, my + Math.sin(a) * l];
 }
 
+/** Skeletons lean towards whatever joins them. A stroke that is straight wherever it is alone is straight all the way. */
+function ruled(p: number[], depth: StitchDepth): number[] {
+  const r = radiiAlong(p, depth), n = r.length;
+  if (n < 8) return p;
+  const thin = r.slice().sort((a, b) => a - b)[Math.floor(n * 0.3)], wide = stitchMedian(r);
+  let use = r.flatMap((v, i) => (v <= thin * 1.05 + 0.4 ? [i] : []));
+  if (use.length < n * 0.25) return p;
+  let mx = 0, my = 0, ux = 0, uy = 0;
+  const off = (i: number) => Math.abs((p[i * 2] - mx) * uy - (p[i * 2 + 1] - my) * ux);
+  for (let turn = 0; turn < 3; turn++) {
+    mx = 0; my = 0;
+    for (const i of use) { mx += p[i * 2] / use.length; my += p[i * 2 + 1] / use.length; }
+    let xx = 0, xy = 0, yy = 0;
+    for (const i of use) { const x = p[i * 2] - mx, y = p[i * 2 + 1] - my; xx += x * x; xy += x * y; yy += y * y; }
+    const a = 0.5 * Math.atan2(2 * xy, xx - yy);
+    ux = Math.cos(a); uy = Math.sin(a);
+    // Within a degree or so of upright or level, that is what was meant.
+    if (Math.abs(ux) < 0.022) { ux = 0; uy = 1; } else if (Math.abs(uy) < 0.022) { ux = 1; uy = 0; }
+    const near = use.filter((i) => off(i) < wide * 0.05 + 0.5);
+    if (near.length < use.length * 0.6 || near.length < n * 0.2) return p;
+    use = near;
+  }
+  const along = (i: number) => (p[i * 2] - mx) * ux + (p[i * 2 + 1] - my) * uy;
+  const a = along(0), b = along(n - 1);
+  if (Math.abs(along(use[use.length - 1]) - along(use[0])) < Math.abs(b - a) * 0.35) return p;
+  // Where it strays further, the straight way has to lie in the ink as well: a hook is not a leaning stem.
+  for (let i = 0; i < n; i++) if (off(i) > wide * 0.4 && depth(mx + ux * along(i), my + uy * along(i)) < thin * 0.8) return p;
+  return resamplePath([mx + ux * a, my + uy * a, mx + ux * b, my + uy * b], STEP);
+}
+
 /** Half width along a piece. Inside a meeting place the value is carried over from outside it. */
 function ownWidth(p: StitchPiece, zones: StitchZone[], depth: StitchDepth): number[] {
   const r = radiiAlong(p.pts, depth), n = r.length;
@@ -3035,19 +3138,21 @@ function ownWidth(p: StitchPiece, zones: StitchZone[], depth: StitchDepth): numb
   return out;
 }
 
-/** Which piece each ink pixel belongs to: the one whose brush covers it deepest. -1 where no brush went. */
-function claims(pieces: StitchPiece[], w: number, h: number): Int16Array {
-  const owner = new Int16Array(w * h).fill(-1), best = new Float32Array(w * h);
+/** Which piece each ink pixel belongs to, and where along it: the one whose brush covers it deepest. -1 where no brush went. */
+interface StitchClaim { owner: Int16Array; at: Int32Array }
+function claims(pieces: StitchPiece[], w: number, h: number): StitchClaim {
+  const owner = new Int16Array(w * h).fill(-1), at = new Int32Array(w * h), best = new Float32Array(w * h);
   pieces.forEach((p, id) => {
+    if (p.dead) return;
     for (let i = 0; i < p.own.length; i++) {
       const x = p.pts[i * 2], y = p.pts[i * 2 + 1], r = p.own[i];
       for (let v = Math.max(0, Math.ceil(y - r)); v <= Math.min(h - 1, y + r); v++) for (let u = Math.max(0, Math.ceil(x - r)); u <= Math.min(w - 1, x + r); u++) {
         const d = r - Math.hypot(u - x, v - y);
-        if (d > best[v * w + u]) { best[v * w + u] = d; owner[v * w + u] = id; }
+        if (d > best[v * w + u]) { best[v * w + u] = d; owner[v * w + u] = id; at[v * w + u] = i; }
       }
     }
   });
-  return owner;
+  return { owner, at };
 }
 
 /** Run a free end out to the edge of the ink, and a meeting end just far enough under its neighbour. */
@@ -3057,20 +3162,38 @@ function finishEnds(piece: StitchPiece, pieces: StitchPiece[], depth: StitchDept
     // q runs towards the end that is being finished.
     const len = armLength(q);
     const last = Math.max(0.6, depth(q[q.length - 2], q[q.length - 1]));
-    const trim = end.kind === 'butt' ? Math.min(len * 0.45, Math.max(last, r) * 1.1) : Math.min(len * 0.3, last * 0.3);
+    const lap = end.kind !== 'tip';
+    const trim = lap ? Math.min(len * 0.45, Math.max(last, r) * 1.1) : Math.min(len * 0.3, last * 0.3);
     q = slicePath(q, 0, len - trim);
     const rest = len - trim;
-    const a = pointAlong(q, Math.max(0, rest - Math.max(6, r * 2.2)));
+    const a = pointAlong(q, Math.max(0, rest - Math.max(6, r * (lap ? 1.3 : 2.2))));
     const x = q[q.length - 2], y = q[q.length - 1];
     let dx = x - a[0], dy = y - a[1];
     const d = Math.hypot(dx, dy) || 1;
     dx /= d; dy /= d;
     let go = 0;
-    const most = end.kind === 'butt' ? trim + Math.max(last, r) * 2.8 : 1e4;
-    const reached = () => hosts.some((i) => { const near = nearestOn(pieces[i].pts, x + dx * go, y + dy * go); return near.d < pieces[i].own[near.i] * 0.45; });
-    while (go < most && depth(x + dx * (go + 0.5), y + dy * (go + 0.5)) > 0.35 && !(end.kind === 'butt' && reached())) go += 0.5;
-    // An end is seldom square: go on beyond the edge and let measure() take what ink there is to either side.
-    if (end.kind === 'tip') go += Math.max(last, r) * 1.1;
+    if (end.kind === 'butt') {
+      // Slide under until the whole width of this column is hidden: at a slant that takes longer on one side.
+      const most = trim + Math.max(last, r) * 7;
+      const hidden = () => {
+        const cx = x + dx * go, cy = y + dy * go;
+        for (const i of hosts) {
+          const near = nearestOn(pieces[i].pts, cx, cy), p = pieces[i].pts, k = clamp(near.i, 1, p.length / 2 - 2) * 2;
+          const hx = p[k + 2] - p[k - 2], hy = p[k + 3] - p[k - 1];
+          if (near.d < pieces[i].own[near.i] * 0.3 && Math.abs(hx * dx + hy * dy) < 0.75 * Math.hypot(hx, hy)) return true;
+        }
+        for (let q = -r; q <= r; q += Math.max(1, r / 5)) {
+          const u = cx - dy * q, v = cy + dx * q;
+          if (depth(u, v) > 0 && !hosts.some((i) => { const near = nearestOn(pieces[i].pts, u, v); return near.d < pieces[i].own[near.i] * 0.85; })) return false;
+        }
+        return true;
+      };
+      while (go < most && !hidden()) go += 1;
+    } else {
+      while (depth(x + dx * (go + 0.5), y + dy * (go + 0.5)) > 0.35) go += 0.5;
+      // An end is seldom square: go on beyond the edge and let measure() take what ink there is to either side.
+      go += Math.max(last, r) * 1.1;
+    }
     return go > 0.2 ? [...q, x + dx * go, y + dy * go] : q;
   };
   let p = finish(piece.pts, piece.to, piece.hosts[1]);
@@ -3092,7 +3215,7 @@ function closeLoop(piece: StitchPiece, depth: StitchDepth): number[] {
 }
 
 /** Normals and widths along a finished centre line. */
-function measure(p: number[], piece: StitchPiece, id: number, zones: StitchZone[], claim: Int16Array, w: number, h: number, depth: StitchDepth): StitchStroke | null {
+function measure(p: number[], piece: StitchPiece, id: number, zones: StitchZone[], claim: StitchClaim, w: number, h: number, depth: StitchDepth): StitchStroke | null {
   const n = p.length / 2, closed = piece.closed;
   if (n < 3) return null;
   const get = (i: number) => (closed ? ((i % n) + n) % n : clamp(i, 0, n - 1));
@@ -3105,55 +3228,76 @@ function measure(p: number[], piece: StitchPiece, id: number, zones: StitchZone[
   }
   nor = smoothPath(nor, 2, piece.wide * 0.8, closed);
   for (let i = 0; i < n; i++) { const d = Math.hypot(nor[i * 2], nor[i * 2 + 1]) || 1; nor[i * 2] /= d; nor[i * 2 + 1] /= d; }
-  const left: number[] = [], right: number[] = [], past: boolean[] = [];
-  const free = (x: number, y: number) => {
-    const u = Math.round(x), v = Math.round(y);
-    if (u < 0 || v < 0 || u >= w || v >= h || depth(x, y) <= 0) return false;
-    const c = claim[v * w + u];
-    return c < 0 || c === id;
+  const past = new Array<boolean>(n).fill(false);
+  const lapped = [piece.from.kind !== 'tip', piece.to.kind !== 'tip'];
+  const seat = Array.from({ length: n }, (_, i) => nearestOn(piece.pts, p[i * 2], p[i * 2 + 1]).i), size = piece.pts.length / 2;
+  /** Is this spot another stroke's, or a far part of this one that comes back? */
+  const theirs = (x: number, y: number, i: number) => {
+    const u = Math.round(x), v = Math.round(y), k = v * w + u, c = u >= 0 && v >= 0 && u < w && v < h ? claim.owner[k] : -1;
+    if (c < 0) return false;
+    if (c !== id) return true;
+    const gap = Math.abs(claim.at[k] - seat[i]);
+    return Math.min(gap, closed ? size - gap : gap) > piece.wide * 5;
   };
+  /* Distance to the edge of the ink on one side, and whether that edge is this stroke's own. */
+  const far = [new Array<number>(n).fill(0), new Array<number>(n).fill(0)], mine = [new Array<boolean>(n).fill(false), new Array<boolean>(n).fill(false)], cap = [new Array<number>(n).fill(1e9), new Array<number>(n).fill(1e9)];
+  const own = seat.map((k) => piece.own[k]);
   for (let i = 0; i < n; i++) {
     const x = p[i * 2], y = p[i * 2 + 1];
-    const own = piece.own[nearestOn(piece.pts, x, y).i];
-    let most = 1e9;
-    for (const z of zones) if (Math.hypot(x - z.x, y - z.y) < z.r * 1.6 + own * 0.5) {
-      // Where strokes meet, an edge much further away than usual is somebody else's. A stroke that ends there may swell more.
-      const ends = !closed && Math.min(Math.hypot(p[0] - z.x, p[1] - z.y), Math.hypot(p[n * 2 - 2] - z.x, p[n * 2 - 1] - z.y)) < z.r * 1.6;
-      // A thin line may carry a serif's head there; its neighbours are kept out by their claims.
-      most = Math.min(most, own > z.r * 0.45 ? own * (ends ? 2 : 1.55) : z.r * 1.1);
-    }
+    if (!closed && depth(x, y) <= 0) { past[i] = true; continue; }
+    const meets = zones.some((z) => Math.hypot(x - z.x, y - z.y) < z.r * 1.6 + own[i] * 0.5);
     // How fast the stitches turn here, and to which side: on the inside they may not cross.
     const a = get(i - 2), b = get(i + 2);
     const turn = (nor[a * 2] * nor[b * 2 + 1] - nor[a * 2 + 1] * nor[b * 2]) / 4;
-    if (!closed && depth(x, y) <= 0) {
-      // Past the end of the line: the nearest run of ink across it, if any.
-      const nx = nor[i * 2], ny = nor[i * 2 + 1];
-      let from = Infinity;
-      const room = Math.max(own, piece.wide);
-      for (let s = 0; s < room * 1.5 && from === Infinity; s += 0.4) for (const q of [s, -s]) if (free(x + nx * q, y + ny * q)) from = q;
-      past.push(true);
-      let a = from === Infinity ? 1e6 : from, b = a;
-      while (from !== Infinity && b < room * 1.8 && free(x + nx * (b + 0.4), y + ny * (b + 0.4))) b += 0.4;
-      while (from !== Infinity && a > -room * 1.8 && free(x + nx * (a - 0.4), y + ny * (a - 0.4))) a -= 0.4;
-      left.push(b);
-      right.push(-a);
+    for (const c of [0, 1]) {
+      const side = c ? -1 : 1, nx = nor[i * 2] * side, ny = nor[i * 2 + 1] * side;
+      if (turn * side > 0.004) cap[c][i] = 1 / (turn * side);
+      let s = 0, met = false;
+      while (s < cap[c][i] && depth(x + nx * (s + 0.4), y + ny * (s + 0.4)) > 0) {
+        s += 0.4;
+        met ||= s > own[i] * 0.8 && theirs(x + nx * s, y + ny * s, i);
+      }
+      far[c][i] = s;
+      // Where strokes meet, an edge much further away than usual is somebody else's.
+      mine[c][i] = !met && !(meets && s > own[i] * 1.22);
+    }
+  }
+  // Edges run straight on through a meeting place, from where they are last seen before it to where they are seen again.
+  const edges = far.map((s, c) => {
+    const ok = mine[c].map((v, i) => v && [-3, -2, -1, 1, 2, 3].every((q) => { const j = closed ? get(i + q) : i + q; return j < 0 || j >= n || past[j] || mine[c][j]; }));
+    if (!ok.some(Boolean)) return own.slice();
+    if (piece.straight) {
+      // A straight stroke with parallel sides has one width, whatever leans on it.
+      const list = s.filter((_, i) => ok[i]), usual = stitchMedian(list);
+      if (list.filter((v) => Math.abs(v - usual) < usual * 0.06 + 0.6).length > list.length * 0.7) return s.map((v, i) => (ok[i] && Math.abs(v - usual) > usual * 0.2 + 0.6 ? v : usual));
+    }
+    const seen = (i: number, d: number) => { let sum = 0, k = 0; for (let q = 0; q < 6; q++) { const j = closed ? get(i + d * q) : i + d * q; if (j < 0 || j >= n || !ok[j]) break; sum += s[j]; k++; } return sum / k; };
+    return s.map((v, i) => {
+      if (ok[i]) return v;
+      let a = 1, b = 1;
+      while (a < n && (closed || i - a >= 0) && !ok[get(i - a)]) a++;
+      while (b < n && (closed || i + b < n) && !ok[get(i + b)]) b++;
+      const ha = a < n && (closed || i - a >= 0), hb = b < n && (closed || i + b < n);
+      const va = ha ? seen(get(i - a), -1) : 0, vb = hb ? seen(get(i + b), 1) : 0;
+      return ha && hb ? va + ((vb - va) * a) / (a + b) : ha ? va : vb;
+    });
+  });
+  const left: number[] = [], right: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!past[i]) {
+      left.push(Math.max(0.5, Math.min(edges[0][i], far[0][i], cap[0][i])));
+      right.push(Math.max(0.5, Math.min(edges[1][i], far[1][i], cap[1][i])));
       continue;
     }
-    past.push(false);
-    const cast = (side: number) => {
-      const nx = nor[i * 2] * side, ny = nor[i * 2 + 1] * side;
-      const limit = turn * side > 0.004 ? 1 / (turn * side) : 1e9;
-      let s = 0;
-      while (s < limit && depth(x + nx * (s + 0.4), y + ny * (s + 0.4)) > 0) {
-        const u = Math.round(x + nx * (s + 0.4)), v = Math.round(y + ny * (s + 0.4));
-        const c = u >= 0 && v >= 0 && u < w && v < h ? claim[v * w + u] : -1;
-        if (c >= 0 && c !== id && s > own * 0.8) break;
-        s += 0.4;
-      }
-            return Math.max(0.5, Math.min(s > most ? own * 1.06 : s, limit));
-    };
-    left.push(cast(1));
-    right.push(cast(-1));
+    // Past the end of the line: the nearest run of ink across it, if any, no wider than the stroke was.
+    const x = p[i * 2], y = p[i * 2 + 1], nx = nor[i * 2], ny = nor[i * 2 + 1], lap = lapped[i < n / 2 ? 0 : 1];
+    const free = (q: number) => q <= edges[0][i] + 1 && q >= -edges[1][i] - 1 && depth(x + nx * q, y + ny * q) > 0 && (lap || !theirs(x + nx * q, y + ny * q, i));
+    let from = Infinity;
+    for (let s = 0; s < Math.max(edges[0][i], edges[1][i]) && from === Infinity; s += 0.4) for (const q of [s, -s]) if (free(q)) from = q;
+    let a = from === Infinity ? 1e6 : from, b = a;
+    if (from !== Infinity) { while (free(b + 0.4)) b += 0.4; while (free(a - 0.4)) a -= 0.4; }
+    left.push(b);
+    right.push(-a);
   }
   // That ink has to hang together with the stroke, or the end would jump over to a neighbour.
   let a = n >> 1, b = a;
@@ -3166,11 +3310,12 @@ function measure(p: number[], piece: StitchPiece, id: number, zones: StitchZone[
   b++;
   if (b - a < 3) return null;
   const cut = (q: number[], size: number) => (closed ? q : q.slice(a * size, b * size));
-  return { mid: cut(p, 2), nor: cut(nor, 2), left: smoothPath(cut(left, 1), 1, 1.2, closed), right: smoothPath(cut(right, 1), 1, 1.2, closed), closed, under: [], beneath: [] };
+  return { mid: cut(p, 2), nor: cut(nor, 2), left: smoothPath(cut(left, 1), 1, 1.2, closed), right: smoothPath(cut(right, 1), 1, 1.2, closed), closed, open: [piece.from.kind !== 'butt', piece.to.kind !== 'butt'], under: [], beneath: [] };
 }
 
 /* ========================================================================== pieces/stitch/plan */
 
+interface StitchBox { x0: number; y0: number; x1: number; y1: number }
 /**
  * The digitiser: decides where every stitch goes and in which order one thread can sew them all.
  * World units are CSS pixels, origin at the centre of the stage, y up.
@@ -3181,14 +3326,17 @@ interface StitchPlan {
   ends: Float32Array;
   /** Bed height under start, middle, end (in threads), and thread width. */
   bed: Float32Array;
-  /** Random, loft (0 flat … 1 domed). */
+  /** Random, loft (0 flat … 1 domed), and how wide a hole each end leaves, in threads (0 = the cloth closes over it). */
   tag: Float32Array;
+  /** When each stitch is sewn, counted in stitches of even work: letters are phrases, their strokes the beats. */
+  pace: Float64Array;
   /** What it takes to pull each stitch out, added up: long ones and turns in direction hold on harder. */
   toil: Float64Array;
   /** Thread width. */
   thread: number;
-  /** Everything sewn, in world units. */
-  box: { x0: number; y0: number; x1: number; y1: number };
+  /** Everything sewn, in world units, and the same line by line. */
+  box: StitchBox;
+  lines: StitchBox[];
   /** Slowly varying ground data: r and b the slope of how densely it is sewn round about, x and y;
    *  g when (0..1 of the order), a the first stitch anywhere near (0..1 of the order; 2 = none ever). */
   field: { data: Float32Array; width: number; height: number };
@@ -3206,17 +3354,20 @@ const RASTER = 210; // em of the bitmap a glyph is analysed at
 const MOST = 14000; // stitches; thicker thread is used beyond this
 const SLIP = 0.35; // how unevenly the machine lays its stitches, 0..1
 
-const SIX = 6; // numbers per stitch in the sewing list
+const LAP = 2.4; // how far a column slides under its neighbour, in pitches
 
-/** Stitches in bitmap pixels, five numbers each: ax, ay, bx, by, loft. */
+const EACH = 9; // numbers per stitch in the sewing list
+const RUN = 6; // and in a draft
+
+/** Stitches in bitmap pixels, six numbers each: ax, ay, bx, by, loft, which ends lie on the outline (1 first, 2 second). */
 interface Draft { runs: number[][]; w: number; h: number; ox: number; oy: number }
 
 function planStitches(b: StitchBrief): StitchPlan {
   const portrait = b.height > b.width * 1.15;
-  const block = setLines(b, b.width * (portrait ? 0.84 : 0.88), b.height * 0.84);
+  const block = fillFrame(setLines(b, b.width * (portrait ? 0.84 : 0.88), b.height * 0.84), b, b.height * (b.height > b.width ? 0.94 : 0.84)); // seen at a slant, height shrinks
   let pitch = Math.max(b.thread, 1.7 / block.size);
   let sewn = sew(block, b, pitch);
-  if (sewn.length / SIX > MOST) { pitch *= (sewn.length / SIX / MOST) * 1.05; sewn = sew(block, b, pitch); }
+  if (sewn.length / EACH > MOST) { pitch *= (sewn.length / EACH / MOST) * 1.05; sewn = sew(block, b, pitch); }
   return pack(sewn, b, block, pitch * block.size);
 }
 
@@ -3273,7 +3424,31 @@ function wordStarts(text: string): Set<number> {
   return out;
 }
 
-function inkBox(block: TextBlock, font: string) {
+interface Setting { size: number; glyphs: { ch: string; x: number; y: number; grow: number; line: number }[] }
+/** Lines the writer ended on purpose are set as on a poster: short ones grow into whatever height the frame has left. */
+function fillFrame(block: TextBlock, b: StitchBrief, tall: number): Setting {
+  const lines = block.lines.map((l) => ({ glyphs: block.glyphs.slice(l.from, l.to), ink: inkBox({ ...block, glyphs: block.glyphs.slice(l.from, l.to) }, b.font) })).filter((l) => l.ink);
+  const wide = Math.max(...lines.map((l) => l.ink!.x1 - l.ink!.x0));
+  const free = lines.length > 1 && lines.length === b.text.split('\n').filter((l) => l.trim()).length;
+  const grow = (l: (typeof lines)[number], cap: number) => Math.min(cap, wide / (l.ink!.x1 - l.ink!.x0));
+  const gaps = lines.slice(1).map((l, i) => l.ink!.y0 - lines[i].ink!.y1);
+  const height = (cap: number) => lines.reduce((sum, l) => sum + (l.ink!.y1 - l.ink!.y0) * grow(l, cap), 0) + gaps.reduce((p, q) => p + q, 0);
+  let cap = 1;
+  if (free) for (let step = 0.5; step > 0.004; step /= 2) while (cap + step <= 2 && height(cap + step) <= tall) cap += step;
+  if (cap < 1.25) cap = 1; // nearly the same size would look like a mistake
+  let top = -height(cap) / 2;
+  const middle = lines.length ? (Math.min(...lines.map((l) => l.ink!.x0)) + Math.max(...lines.map((l) => l.ink!.x1))) / 2 : 0;
+  return {
+    size: block.size,
+    glyphs: lines.flatMap((l, i) => {
+      const k = grow(l, cap), own = (l.ink!.x0 + l.ink!.x1) / 2, centre = k > 1 ? 0 : own - middle, y = top - l.ink!.y0 * k;
+      top += (l.ink!.y1 - l.ink!.y0) * k + (gaps[i] ?? 0);
+      return l.glyphs.map((g) => ({ ch: g.ch, x: centre + (g.x - own) * k, y: y + g.y * k, grow: k, line: i }));
+    }),
+  };
+}
+
+function inkBox(block: TextBlock, font: string): StitchBox | null {
   const pen = measurer(font, block.size);
   const o = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   for (const g of block.glyphs) {
@@ -3284,25 +3459,18 @@ function inkBox(block: TextBlock, font: string) {
   return o.x1 - o.x0 > 1 && o.y1 - o.y0 > 1 ? o : null;
 }
 
-/** Every stitch of the text in sewing order: ax, ay, bx, by, loft, column. */
-function sew(block: TextBlock, b: StitchBrief, pitch: number): number[] {
+/** Every stitch of the text in sewing order: ax, ay, bx, by, loft, outline ends, column, letter, line. */
+function sew(block: Setting, b: StitchBrief, pitch: number): number[] {
   const out: number[] = [];
   const cache = new Map<string, Draft>();
-  const drafts = block.glyphs.map((g, i) => {
-    if (i === 0) return digitise(g.ch, b, pitch * RASTER, true);
-    if (!cache.has(g.ch)) cache.set(g.ch, digitise(g.ch, b, pitch * RASTER, false));
-    return cache.get(g.ch)!;
-  });
-  const k = block.size / RASTER;
-  // The ink, not the advance box, sits in the middle of the stage.
-  const ink = inkBox(block, b.font);
-  const cx = ink ? (ink.x0 + ink.x1) / 2 : 0, cy = ink ? (ink.y0 + ink.y1) / 2 : 0;
   let column = 0;
   block.glyphs.forEach((g, i) => {
-    const d = drafts[i];
+    const key = g.ch + (i ? g.grow.toFixed(3) : ' first');
+    if (!cache.has(key)) cache.set(key, digitise(g.ch, b, (pitch * RASTER) / g.grow, i === 0));
+    const d = cache.get(key)!, k = (block.size / RASTER) * g.grow;
     for (const run of d.runs) {
       column++;
-      for (let q = 0; q < run.length; q += 5) out.push(g.x + (run[q] - d.ox) * k - cx, cy - g.y - (run[q + 1] - d.oy) * k, g.x + (run[q + 2] - d.ox) * k - cx, cy - g.y - (run[q + 3] - d.oy) * k, run[q + 4], column);
+      for (let q = 0; q < run.length; q += RUN) out.push(g.x + (run[q] - d.ox) * k, -g.y - (run[q + 1] - d.oy) * k, g.x + (run[q + 2] - d.ox) * k, -g.y - (run[q + 3] - d.oy) * k, run[q + 4], run[q + 5], column, i, g.line);
     }
   });
   return out;
@@ -3320,13 +3488,18 @@ function digitise(ch: string, b: StitchBrief, pitch: number, opening: boolean): 
   const rand = stream(b.seed * 131 + ch.codePointAt(0)!);
   const order = writingOrder(strokes, sd, W, opening);
   const covered = new Uint8Array(W * r.height);
-  const columns = order.map((i, k) => {
-    let s = facing(strokes[i]);
-    // A column that should have gone under one already sewn stops at its edge instead.
-    for (const host of strokes[i].under) if (order.indexOf(host) < k) s = shorten(s, strokes[host], pitch);
-    cover(s, covered, W, r.height, pitch * 0.1);
-    return s;
+  const columns = order.map((i) => facing(strokes[i]));
+  // No thread is laid where another column will lie on top: one under it is cut back to its edge, less a short lap.
+  const lids = columns.map((_, k) => {
+    const lid = new Uint8Array(W * r.height), me = strokes[order[k]];
+    order.forEach((j, q) => {
+      if (q === k) return;
+      const over = me.under.includes(j) || me.beneath.includes(j), below = strokes[j].under.includes(order[k]) || strokes[j].beneath.includes(order[k]);
+      if (q > k ? !below || over : over && !below) cover(columns[q], lid, W, r.height, q > k ? -2 * (LAP * pitch + 1) : -2 * (0.8 * pitch + 0.5));
+    });
+    return lid;
   });
+  columns.forEach((s, k) => cover(s, covered, W, r.height, pitch * 0.1, lids[k]));
   // Slivers beside a column are taken in by its own stitches: longer ones look better than a patch.
   const slack = new Uint8Array(W * r.height);
   for (const patch of bare(covered, sd, W, r.height, pitch)) for (const i of patch) slack[i] = 1;
@@ -3340,6 +3513,9 @@ function digitise(ch: string, b: StitchBrief, pitch: number, opening: boolean): 
     // One stitch must not stay short between two long ones.
     const grown = edge.slice();
     for (let i = 2; i < edge.length - 2; i++) if (edge[i] === raw[i]) edge[i] = Math.max(raw[i], Math.min(Math.max(grown[i - 1], grown[i - 2]), Math.max(grown[i + 1], grown[i + 2])));
+    // And the bulge has to swell and fade, not jump.
+    const full = edge.slice();
+    for (let i = 0; i < edge.length; i++) for (let q = 1; q < 14; q++) for (const j of [i - q, i + q]) if (full[j] > raw[j] + 0.5) edge[i] = Math.max(edge[i], raw[i] + (full[j] - raw[j]) * (1 - q / 14) ** 2);
     }
     cover(s, covered, W, r.height, pitch * 0.1);
     for (let i = 0; i < slack.length; i++) if (covered[i]) slack[i] = 0;
@@ -3359,13 +3535,16 @@ function digitise(ch: string, b: StitchBrief, pitch: number, opening: boolean): 
     if (!bareSatin) runs.push(...under);
     // Running stitches lead to the far end and the satin follows in the direction of writing.
     const run = bareSatin ? [] : travel(x, y, s.mid[m - 2], s.mid[m - 1], (i) => sd[i] < -pitch && !done[i], W, pitch);
-    run.push(...satin(s, pitch, b, rand, !bareSatin));
+    run.push(...satin(s, pitch, b, rand, !bareSatin, (x, y) => lids[k][Math.round(y) * W + Math.round(x)] > 0));
     cover(s, done, W, r.height, 0);
     runs.push(run);
     if (bareSatin) runs.push(...under);
-    x = run[run.length - 3];
-    y = run[run.length - 2];
+    x = run[run.length - RUN + 2];
+    y = run[run.length - RUN + 3];
   });
+  // The needle's holes stay open along the outline only; inside, the yarns close up again.
+  const rim = (px: number, py: number) => sd[Math.round(py) * W + Math.round(px)] > -pitch * 1.3;
+  for (const run of runs) for (let q = 0; q < run.length; q += RUN) if (run[q + 4] > 0) run[q + 5] = (rim(run[q], run[q + 1]) ? 1 : 0) + (rim(run[q + 2], run[q + 3]) ? 2 : 0);
   return { runs: runs.filter((q) => q.length), w: W, h: r.height, ox: r.ox, oy: r.oy };
 }
 
@@ -3435,27 +3614,13 @@ function writingOrder(strokes: StitchStroke[], sd: Float32Array, w: number, open
   return order;
 }
 
-/** Take back the ends of a column that lie on another one, up to a sliver that closes the joint. */
-function shorten(s: StitchStroke, host: StitchStroke, pitch: number): StitchStroke {
-  const n = s.left.length;
-  const on = (i: number) => {
-    let d = Infinity, k = 0;
-    for (let q = 0; q < host.left.length; q++) { const e = Math.hypot(host.mid[q * 2] - s.mid[i * 2], host.mid[q * 2 + 1] - s.mid[i * 2 + 1]); if (e < d) { d = e; k = q; } }
-    return d < Math.min(host.left[k], host.right[k]) - pitch * 0.6;
-  };
-  let a = 0, b = n;
-  while (a < n * 0.45 && on(a)) a++;
-  while (b > n * 0.55 && on(b - 1)) b--;
-  return { ...s, mid: s.mid.slice(a * 2, b * 2), nor: s.nor.slice(a * 2, b * 2), left: s.left.slice(a, b), right: s.right.slice(a, b) };
-}
-
 const reverseStroke = (s: StitchStroke): StitchStroke => {
   const pairs = (p: number[], sign: number) => { const o: number[] = []; for (let i = p.length - 2; i >= 0; i -= 2) o.push(p[i] * sign, p[i + 1] * sign); return o; };
-  return { ...s, mid: pairs(s.mid, 1), nor: pairs(s.nor, -1), left: s.right.slice().reverse(), right: s.left.slice().reverse() };
+  return { ...s, mid: pairs(s.mid, 1), nor: pairs(s.nor, -1), left: s.right.slice().reverse(), right: s.left.slice().reverse(), open: [s.open[1], s.open[0]] };
 };
 
 /** A satin column: running stitches out along the spine, then satin back over them. */
-function satin(s: StitchStroke, pitch: number, b: StitchBrief, rand: () => number, underlay: boolean): number[] {
+function satin(s: StitchStroke, pitch: number, b: StitchBrief, rand: () => number, underlay: boolean, lid: (x: number, y: number) => boolean): number[] {
   const n = s.left.length;
   const out: number[] = [];
   const at = (a: number[], i: number, size = 1, c = 0) => {
@@ -3467,9 +3632,11 @@ function satin(s: StitchStroke, pitch: number, b: StitchBrief, rand: () => numbe
     const leg = Math.max(pitch * 3.6, 4);
     const legs = Math.max(1, Math.round((n - 1) / leg));
     const tuck = Math.min(last * 0.2, pitch * 1.8); // kept clear of the ends, or it would peep out
+    const within = (i: number) => at(s.left, i) > pitch * 1.5 && at(s.right, i) > pitch * 1.5 && !lid(at(s.mid, i, 2), at(s.mid, i, 2, 1));
     for (let i = legs; i > 0; i--) {
       const p = mix(tuck, last - tuck, i / legs), q = mix(tuck, last - tuck, (i - 1) / legs);
-      out.push(at(s.mid, p, 2), at(s.mid, p, 2, 1), at(s.mid, q, 2), at(s.mid, q, 2, 1), 0);
+      if (!within(p) || !within(q)) continue;
+      out.push(at(s.mid, p, 2), at(s.mid, p, 2, 1), at(s.mid, q, 2), at(s.mid, q, 2, 1), 0, 0);
     }
   }
   const comp = pitch * 0.12; // thread pulls the cloth in; sew a touch wide
@@ -3494,10 +3661,30 @@ function satin(s: StitchStroke, pitch: number, b: StitchBrief, rand: () => numbe
     const from = -r - (r1 - 0.35) * wild * 0.7, to = l + (r2 - 0.35) * wild * 0.7;
     const s1 = (r3 - 0.5) * wild * 0.42, s2 = (r4 - 0.5) * wild * 0.42;
     const a = [cx + nx * from - ny * s1, cy + ny * from + nx * s1], z = [cx + nx * to - ny * s2, cy + ny * to + nx * s2];
-    if (row & 1) split(z[0], z[1], a[0], a[1], row, pitch, longest, 1, out); else split(a[0], a[1], z[0], z[1], row, pitch, longest, 1, out);
+    const bits = openRuns(a, z, lid, pitch);
+    // The last rows of a column come down to the cloth, or its end would float.
+    const rows = Math.min(s.open[0] ? i : 1e9, s.open[1] ? last - i : 1e9) / pitch, loft = s.closed ? 1 : [0.22, 0.6, 0.85][Math.floor(rows + 0.3)] ?? 1;
+    if (row & 1) bits.reverse();
+    for (const [u, v] of bits) {
+      const p = [mix(a[0], z[0], u), mix(a[1], z[1], u)], q = [mix(a[0], z[0], v), mix(a[1], z[1], v)];
+      if (row & 1) split(q[0], q[1], p[0], p[1], row, pitch, longest, loft, out); else split(p[0], p[1], q[0], q[1], row, pitch, longest, loft, out);
+    }
     row++;
     // Bends need closer stitches at the spine so the outer edge still closes.
     i += Math.max(pitch * 0.4, (pitch * (1 + (rand() - 0.5) * 0.22 * SLIP)) / (1 + Math.max(-turn * l, turn * r, 0) * 0.85));
+  }
+  return out;
+}
+
+/** The parts of a stitch that no other column will hide, as fractions of its length. */
+function openRuns(a: number[], z: number[], lid: (x: number, y: number) => boolean, pitch: number): [number, number][] {
+  const len = Math.hypot(z[0] - a[0], z[1] - a[1]), n = Math.max(1, Math.ceil(len * 2));
+  const out: [number, number][] = [];
+  let from = -1;
+  for (let i = 0; i <= n + 1; i++) {
+    const open = i <= n && !lid(mix(a[0], z[0], i / n), mix(a[1], z[1], i / n));
+    if (open && from < 0) from = i;
+    if (!open && from >= 0) { if (((i - 1 - from) / n) * len > pitch * 1.2) out.push([from / n, (i - 1) / n]); from = -1; }
   }
   return out;
 }
@@ -3507,20 +3694,20 @@ function split(ax: number, ay: number, bx: number, by: number, row: number, pitc
   const len = Math.hypot(bx - ax, by - ay);
   if (len < pitch * 0.4) return;
   const k = Math.ceil(len / longest);
-  if (k === 1) { out.push(ax, ay, bx, by, loft); return; }
+  if (k === 1) { out.push(ax, ay, bx, by, loft, 0); return; }
   let from = 0;
   const shift = ((row % 4) / 4 - 0.375) / k;
   for (let i = 1; i <= k; i++) {
     const to = i === k ? 1 : i / k + shift * 0.8;
-    out.push(mix(ax, bx, from), mix(ay, by, from), mix(ax, bx, to), mix(ay, by, to), loft * 0.45);
+    out.push(mix(ax, bx, from), mix(ay, by, from), mix(ax, bx, to), mix(ay, by, to), loft * 0.45, 0);
     from = to;
   }
 }
 
-function cover(s: StitchStroke, m: Uint8Array, w: number, h: number, pitch: number) {
+function cover(s: StitchStroke, m: Uint8Array, w: number, h: number, pitch: number, lid?: Uint8Array) {
   for (let i = 0; i < s.left.length; i++) for (let q = -s.right[i] - pitch * 0.5; q <= s.left[i] + pitch * 0.5; q += 0.5) {
     const x = Math.round(s.mid[i * 2] + s.nor[i * 2] * q), y = Math.round(s.mid[i * 2 + 1] + s.nor[i * 2 + 1] * q);
-    for (let v = 0; v < 2; v++) for (let u = 0; u < 2; u++) if (x + u < w && y + v < h && x >= 0 && y >= 0) m[(y + v) * w + x + u] = 1;
+    for (let v = 0; v < 2; v++) for (let u = 0; u < 2; u++) if (x + u < w && y + v < h && x >= 0 && y >= 0 && !lid?.[y * w + x]) m[(y + v) * w + x + u] = 1;
   }
 }
 
@@ -3531,7 +3718,7 @@ function travel(ax: number, ay: number, bx: number, by: number, hidden: (i: numb
   for (let s = pitch * 2; s < len; s += 1) if (!hidden(Math.round(mix(ay, by, s / len)) * w + Math.round(mix(ax, bx, s / len)))) return [];
   const legs = Math.max(1, Math.round(len / (pitch * 3.6)));
   const out: number[] = [];
-  for (let i = 0; i < legs; i++) out.push(mix(ax, bx, i / legs), mix(ay, by, i / legs), mix(ax, bx, (i + 1) / legs), mix(ay, by, (i + 1) / legs), 0);
+  for (let i = 0; i < legs; i++) out.push(mix(ax, bx, i / legs), mix(ay, by, i / legs), mix(ax, bx, (i + 1) / legs), mix(ay, by, (i + 1) / legs), 0, 0);
   return out;
 }
 
@@ -3583,12 +3770,21 @@ function tatami(patch: number[], w: number, pitch: number, b: StitchBrief, rand:
 }
 
 /** Turn the sewing list into GPU buffers, stacking stitches on whatever is already there. */
-function pack(s: number[], b: StitchBrief, block: TextBlock, pitch: number): StitchPlan {
-  const n = s.length / SIX;
-  const ends = new Float32Array(Math.max(1, n) * 4), bed = new Float32Array(Math.max(1, n) * 4), tag = new Float32Array(Math.max(1, n) * 2);
+function pack(s: number[], b: StitchBrief, block: Setting, pitch: number): StitchPlan {
+  const n = s.length / EACH;
+  const ends = new Float32Array(Math.max(1, n) * 4), bed = new Float32Array(Math.max(1, n) * 4), tag = new Float32Array(Math.max(1, n) * 4);
   const toil = new Float64Array(n + 1);
   const thread = pitch * 1.22;
-  const box = { x0: -10, y0: -10, x1: 10, y1: 10 };
+  const lines: StitchBox[] = [];
+  const pricked = new Map<number, [number, number][]>(), apart = thread * 2.5;
+  /** Two holes never touch: the nearest yarns are only pushed aside once. */
+  const prick = (x: number, y: number, r: number) => {
+    const i = Math.floor(x / apart), j = Math.floor(y / apart), key = (u: number, v: number) => (u + 5000) * 10000 + v + 5000;
+    for (let v = -1; v < 2; v++) for (let u = -1; u < 2; u++) for (const q of pricked.get(key(i + u, j + v)) ?? []) if (Math.hypot(q[0] - x, q[1] - y) < apart * (0.8 + 0.7 * r * r)) return 0;
+    const k = key(i, j);
+    pricked.set(k, [...(pricked.get(k) ?? []), [x, y]]);
+    return 0.35 + 0.42 * r;
+  };
   // How many layers lie at each spot, on a grid as fine as the thread. A column only sees earlier columns.
   const cell = Math.max(1, thread * 0.7);
   const gw = Math.ceil(b.width / cell) + 2, gh = Math.ceil(b.height / cell) + 2;
@@ -3607,8 +3803,8 @@ function pack(s: number[], b: StitchBrief, block: TextBlock, pitch: number): Sti
   const fw = 160, fh = Math.max(8, Math.round((fw * b.height) / b.width));
   const mass = new Float32Array(fw * fh), when = new Float32Array(fw * fh), soon = new Float32Array(fw * fh).fill(2);
   for (let i = 0; i < n; i++) {
-    const [ax, ay, bx, by, loft, column] = s.slice(i * SIX, i * SIX + SIX);
-    if (i && column !== s[i * SIX - 1]) { shut(i); touched.fill(-1e6); } else shut(i - wait);
+    const [ax, ay, bx, by, loft, ends_, column, , line] = s.slice(i * EACH, i * EACH + EACH);
+    if (i && column !== s[(i - 1) * EACH + 6]) { shut(i); touched.fill(-1e6); } else shut(i - wait);
     const len = Math.hypot(bx - ax, by - ay);
     const steps = Math.max(2, Math.ceil(len / cell));
     const probe = (u: number) => pile[cellOf(mix(ax, bx, u), mix(ay, by, u))];
@@ -3621,12 +3817,13 @@ function pack(s: number[], b: StitchBrief, block: TextBlock, pitch: number): Sti
     ends.set([ax, ay, bx, by], i * 4);
     const rnd = hash(i, b.seed, 3);
     bed.set([h0, h1, h2, thread * (1 + (rnd - 0.5) * 0.2 * SLIP) * (loft === 0 ? 0.8 : 1)], i * 4);
-    tag.set([rnd, loft], i * 2);
+    tag.set([rnd, loft, ends_ & 1 ? prick(ax, ay, hash(i, 1, 9)) : 0, ends_ & 2 ? prick(bx, by, hash(i, 2, 9)) : 0], i * 4);
     // Zigzag folds back on itself for free; where a column turns or ends, the thread snags.
     const q = i ? (i - 1) * 4 : 0, ex = ends[q + 2] - ends[q], ey = ends[q + 3] - ends[q + 1], el = Math.hypot(ex, ey) || 1;
     const turn = 1 - Math.abs((ex * (bx - ax) + ey * (by - ay)) / (el * len || 1));
     const hop = i ? Math.hypot(ax - ends[q + 2], ay - ends[q + 3]) / thread : 0;
     toil[i + 1] = toil[i] + 0.55 + (0.45 * len) / (thread * 16) + Math.min(1, turn * 1.5) * 9 + Math.min(14, Math.max(0, hop - 2) * 1.4);
+    const box = (lines[line] ??= { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
     box.x0 = Math.min(box.x0, ax, bx); box.x1 = Math.max(box.x1, ax, bx); box.y0 = Math.min(box.y0, ay, by); box.y1 = Math.max(box.y1, ay, by);
     for (const [x, y] of [[ax, ay], [(ax + bx) / 2, (ay + by) / 2], [bx, by]]) {
       const fx = Math.round((x / b.width + 0.5) * fw - 0.5), fy = Math.round((y / b.height + 0.5) * fh - 0.5);
@@ -3661,7 +3858,40 @@ function pack(s: number[], b: StitchBrief, block: TextBlock, pitch: number): Sti
     data[i] = dense[y * fw + Math.min(fw - 1, x + 2)] - dense[y * fw + Math.max(0, x - 2)];
     data[i + 2] = dense[Math.min(fh - 1, y + 2) * fw + x] - dense[Math.max(0, y - 2) * fw + x];
   }
-  return { count: n, ends, bed, tag, toil, thread, box, field: { data, width: fw, height: fh } };
+  const sewnLines = lines.filter(Boolean);
+  const box = sewnLines.reduce((p, q) => ({ x0: Math.min(p.x0, q.x0), y0: Math.min(p.y0, q.y0), x1: Math.max(p.x1, q.x1), y1: Math.max(p.y1, q.y1) }), { x0: -10, y0: -10, x1: 10, y1: 10 });
+  return { count: n, ends, bed, tag, toil, pace: phrase(s, n), thread, box, lines: sewnLines, field: { data, width: fw, height: fh } };
+}
+
+const EVEN = 6; // the first stitches are struck one by one
+
+/** Rhythm: every letter is a phrase that starts with a breath, every column in it swells and slows; the first letter is given the most time. */
+function phrase(s: number[], n: number): Float64Array {
+  const pace = new Float64Array(n + 1), first = Math.min(EVEN, n), cost = new Float64Array(n);
+  const of = (i: number, c: number) => s[i * EACH + c];
+  for (let i = first, letter = 0; i < n;) {
+    let j = i;
+    while (j < n && of(j, 7) === of(i, 7)) j++;
+    let sum = 0;
+    for (let k = i; k < j;) {
+      let m = k;
+      while (m < j && of(m, 6) === of(k, 6)) m++;
+      const share = (m - k) ** 0.75;
+      let all = 0;
+      for (let q = k; q < m; q++) { const x = (q - k + 0.5) / (m - k); all += cost[q] = 1 / (0.12 + Math.sqrt(x * (1 - x))); }
+      for (let q = k; q < m; q++) cost[q] *= share / all;
+      sum += share;
+      k = m;
+    }
+    const time = Math.sqrt(j - i) * (1 + 1.5 * Math.exp(-letter * 1.1));
+    for (let q = i; q < j; q++) cost[q] *= time / sum;
+    if (letter++) cost[i] += time * 0.1;
+    i = j;
+  }
+  const whole = cost.reduce((p, q) => p + q, 0) || 1;
+  for (let i = 0; i < n; i++) pace[i + 1] = i < first ? i + 1 : pace[i] + (cost[i] / whole) * (n - first);
+  if (n) pace[n] = n;
+  return pace;
 }
 
 function blurField(src: Float32Array, w: number, h: number, sigma: number): Float32Array {
@@ -3721,7 +3951,7 @@ const params = {
   yarn: color('#0a0a0a', '繡線顏色'),
   live: color('#f0240a', '動線顏色', { hint: '正在走針或被抽走的那一段線' }),
   thread: num(9.5, '線粗', { min: 6, max: 24, step: 0.5, unit: '‰', hint: '相對於字級；越細針數越多' }),
-  longest: num(26, '最長針', { min: 4, max: 34, step: 1, unit: '線寬', hint: '筆畫比這更寬時，改用磚形接針' }),
+  longest: num(40, '最長針', { min: 4, max: 48, step: 1, unit: '線寬', hint: '筆畫比這更寬時，改用磚形接針' }),
   gloss: num(1, '線的光澤', { min: 0, max: 2, hint: '0 像棉線，2 像人造絲' }),
   weave: num(1.25, '布紋粗細', { min: 0.5, max: 2.5, step: 0.05, unit: '線寬', hint: '一根紗的寬度，以繡線為準' }),
   pucker: num(1, '布面皺縮', { min: 0, max: 2, hint: '繡線把布拉緊的程度' }),
@@ -3733,27 +3963,29 @@ const params = {
 type Options = Values<typeof params> & CommonOptions;
 
 function score(_: Options, n: number): Score {
-  // Seven strikes in time, then the machine opens up.
-  const slow = Math.min(7, n * 0.3), away: [number, number, number, number] = [0.5, 0, 0.9, 0.55];
+  // Five strikes in time, then the machine opens up. The plan gives the sewing its phrases: letters, and the strokes in them.
+  const slow = Math.min(5, n * 0.3);
   return {
     tracks: {
-      feed: { label: '走針', unit: '針', keys: [{ t: 0, v: -0.22, e: [0.4, 0, 0.8, 0.6] }, { t: 0.3, v: 0, e: 'linear' }, { t: 1.88, v: slow, e: away }, { t: 2.5, v: slow + (n - slow) * 0.07, e: [0.35, 0.3, 0.62, 0.92] }, { t: 4, v: n, e: [0.3, 0, 0.8, 0.6] }, { t: 4.6, v: n + 1 }] },
-      zoom: { label: '鏡頭拉遠', keys: [{ t: 0, v: 0, e: 'linear' }, { t: 1.9, v: 0.035, e: [0.5, 0, 0.16, 1] }, { t: 4.15, v: 1, e: 'linear' }, { t: 8, v: 1.03, e: [0.7, 0, 0.2, 1] }, { t: 9, v: 0 }] },
-      tilt: { label: '俯仰', unit: '°', keys: [{ t: 0, v: 50, e: 'linear' }, { t: 1.9, v: 46, e: [0.5, 0, 0.2, 1] }, { t: 4.3, v: 30, e: 'linear' }, { t: 8, v: 26, e: curves.swing }, { t: 9, v: 50 }] },
-      yaw: { label: '側角', unit: '°', keys: [{ t: 0, v: 24, e: 'linear' }, { t: 1.9, v: 20, e: [0.5, 0, 0.2, 1] }, { t: 4.4, v: -25, e: 'linear' }, { t: 8, v: -21, e: curves.swing }, { t: 9, v: 24 }] },
-      sun: { label: '光的方位', unit: '°', keys: [{ t: 0, v: 132, e: 'linear' }, { t: 2.4, v: 138, e: [0.4, 0, 0.6, 1] }, { t: 4, v: 128, e: [0.3, 0, 0.6, 1] }, { t: 6, v: 66, e: 'linear' }, { t: 8, v: 58, e: curves.swing }, { t: 9, v: 132 }] },
-      tug: { label: '拉線頭', unit: '×', keys: [{ t: 5.6, v: 0, e: [0.6, 0, 0.15, 1] }, { t: 6.05, v: 1, e: 'linear' }, { t: 7.6, v: 1, e: [0.5, 0, 0.8, 0.5] }, { t: 8, v: 3 }] },
-      pull: { label: '抽線', keys: [{ t: 5.95, v: 0, e: [0.62, 0, 0.72, 0.62] }, { t: 7.65, v: 1 }] },
-      heal: { label: '布面復原', keys: [{ t: 8.15, v: 0, e: [0.5, 0, 0.6, 1] }, { t: 8.92, v: 1 }] },
+      feed: { label: '走針', unit: '針', keys: [{ t: 0, v: -0.24, e: [0.4, 0, 0.8, 0.6] }, { t: 0.26, v: 0, e: 'linear' }, { t: 0.98, v: slow * 0.44, e: 'linear' }, { t: 1.38, v: slow, e: [0.55, 0, 0.8, 0.7] }, { t: 1.8, v: slow + (n - slow) * 0.07, e: [0.33, 0.33, 0.72, 0.86] }, { t: 4.65, v: n, e: [0.3, 0, 0.8, 0.6] }, { t: 5.2, v: n + 1 }] },
+      zoom: { label: '鏡頭拉遠', keys: [{ t: 0, v: 0, e: 'linear' }, { t: 1.3, v: 0.035, e: [0.5, 0, 0.7, 0.8] }, { t: 2.4, v: 0.54, e: [0.3, 0.3, 0.2, 1] }, { t: 4.75, v: 1, e: 'linear' }, { t: 8.4, v: 1.03, e: [0.7, 0, 0.2, 1] }, { t: 9.5, v: 0 }] },
+      tilt: { label: '俯仰', unit: '°', keys: [{ t: 0, v: 50, e: 'linear' }, { t: 1.4, v: 46, e: [0.5, 0, 0.2, 1] }, { t: 4.9, v: 30, e: 'linear' }, { t: 8.4, v: 26, e: curves.swing }, { t: 9.5, v: 50 }] },
+      yaw: { label: '側角', unit: '°', keys: [{ t: 0, v: 24, e: 'linear' }, { t: 1.4, v: 20, e: [0.5, 0, 0.2, 1] }, { t: 5, v: -25, e: 'linear' }, { t: 8.4, v: -21, e: curves.swing }, { t: 9.5, v: 24 }] },
+      sun: { label: '光的方位', unit: '°', keys: [{ t: 0, v: 132, e: 'linear' }, { t: 2, v: 138, e: [0.4, 0, 0.6, 1] }, { t: 4.6, v: 128, e: [0.3, 0, 0.6, 1] }, { t: 6.4, v: 66, e: 'linear' }, { t: 8.4, v: 58, e: curves.swing }, { t: 9.5, v: 132 }] },
+      tug: { label: '拉線頭', unit: '×', keys: [{ t: 6, v: 0, e: [0.6, 0, 0.15, 1] }, { t: 6.45, v: 1, e: 'linear' }, { t: 8, v: 1, e: [0.5, 0, 0.8, 0.5] }, { t: 8.4, v: 3 }] },
+      pull: { label: '抽線', keys: [{ t: 6.35, v: 0, e: [0.62, 0, 0.72, 0.62] }, { t: 8.05, v: 1 }] },
+      heal: { label: '布面復原', keys: [{ t: 8.6, v: 0, e: [0.5, 0, 0.6, 1] }, { t: 9.42, v: 1 }] },
     },
-    marks: [{ t: 0.3, label: '第一針' }, { t: 1.88, label: '加速' }, { t: 4, label: '繡完' }, { t: 5.6, label: '拉緊' }, { t: 6.05, label: '開始抽線' }, { t: 7.65, label: '全部拆完' }],
-    hold: 5.6,
-    end: 9,
+    marks: [{ t: 0.26, label: '第一針' }, { t: 1.38, label: '加速' }, { t: 4.65, label: '繡完' }, { t: 6, label: '拉緊' }, { t: 6.45, label: '開始抽線' }, { t: 8.05, label: '全部拆完' }],
+    hold: 6,
+    end: 9.5,
   };
 }
 
 const LENS = Math.tan((13.5 * Math.PI) / 180); // half the vertical angle of view
 const CUT = 0.38; // the thread is cut this far into the needle's way out
+const EYE = 0.232; // how far up the needle its eye is
+const DIVE = 4.6; // how deep the point goes, in threads: the eye stays in sight
 const NODES = 52; // points along any loose thread
 const LOW = 26; // of the working thread's points, this many lie between cloth and needle eye
 const FINER = 3; // drawn points per simulated one
@@ -3944,7 +4176,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const E = (i: number, c: number) => plan!.ends[clamp(i, 0, Math.max(0, plan!.count - 1)) * 4 + c];
   const axis: Point = [0.05, 0.06, 0.9969];
   const needleLength = () => plan!.thread * 34;
-  const needleAt = (t: number) => Math.min(at(host.score, 'feed', t), plan!.count + 1);
+  /** Which stitch is being sewn. The track runs evenly; the plan's phrasing says how much work each stitch is. */
+  const needleAt = (t: number) => {
+    const { pace, count: n } = plan!, v = at(host.score, 'feed', t);
+    if (v <= 0 || v >= n) return Math.min(v, n + 1);
+    let a = 0, b = n;
+    while (b - a > 1) { const m = (a + b) >> 1; if (pace[m] <= v) a = m; else b = m; }
+    return a + clamp((v - pace[a]) / (pace[a + 1] - pace[a] || 1));
+  };
   /** Stitches left while the thread is pulled. The hand pulls evenly; the cloth lets go in fits, corner by corner. */
   const leftAt = (t: number) => {
     const { toil, count: n } = plan!, want = toil[n] * (1 - at(host.score, 'pull', t));
@@ -3968,14 +4207,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const n = plan!.count, w = plan!.thread;
     if (f < 0 || f >= n) {
       const away = f < 0 ? -f : f - n;
-      const lift = w * 150 * away ** 1.6 - w * 7 * (1 - smooth(0, 0.07, away));
+      const lift = w * 150 * away ** 1.6 - w * DIVE * (1 - smooth(0, 0.07, away));
       for (let c = 0; c < 3; c++) out[c] = (c < 2 ? E(f < 0 ? 0 : n - 1, f < 0 ? c : c + 2) : 0) + axis[c] * lift;
       return;
     }
     const i = Math.floor(f), u = f - i, go = smooth(0.2, 0.7, u);
     for (let c = 0; c < 2; c++) out[c] = mix(i ? E(i - 1, c + 2) : E(0, c), E(i, c + 2), go);
     const len = Math.hypot(E(i, 2) - E(i, 0), E(i, 3) - E(i, 1));
-    out[2] = -w * 7 + smooth(0.07, 0.42, u) * (1 - smooth(0.68, 0.93, u)) * (w * 12 + len * 0.12);
+    out[2] = -w * DIVE + smooth(0.07, 0.42, u) * (1 - smooth(0.68, 0.93, u)) * (w * (DIVE + 5) + len * 0.12);
   };
   const tip: Point = [0, 0, 0];
   const work = new Float64Array(NODES * 3);
@@ -3985,7 +4224,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const n = plan!.count, w = plan!.thread, L = needleLength();
     tipAt(f, tip);
     const i = clamp(Math.floor(f), 0, n - 1);
-    const eye: Point = [tip[0] + axis[0] * L * 0.105, tip[1] + axis[1] * L * 0.105, tip[2] + axis[2] * L * 0.105];
+    const eye: Point = [tip[0] + axis[0] * L * EYE, tip[1] + axis[1] * L * EYE, tip[2] + axis[2] * L * EYE];
     // Until the needle has arrived there is no thread in the cloth, only the end it carries.
     const sunk = f < 0 ? smooth(-0.12, 0, f) : 1, c0 = f >= n ? 2 : 0;
     const from: Point = [mix(eye[0], E(i, c0), sunk), mix(eye[1], E(i, c0 + 1), sunk), mix(eye[2], -w * 1.4, sunk)];
@@ -4120,14 +4359,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let framing: { x: number; y: number; span: number; wide: number } | null = null;
   /** Where to stand so that the word, seen from the angle of the hold, fills the frame as asked. */
   const frameWord = () => {
-    const { box } = plan!, a = host.width / host.height, wide = smooth(0.7, 2.6, (box.x1 - box.x0) / (box.y1 - box.y0));
+    const { box, lines } = plan!, a = host.width / host.height, wide = smooth(0.7, 2.6, (box.x1 - box.x0) / (box.y1 - box.y0));
     if (!plan!.count) return { x: 0, y: 0, span: host.height, wide };
     const { F, R, U } = pose(host.score.hold, wide);
     let x = (box.x0 + box.x1) / 2, y = (box.y0 + box.y1) / 2, span = host.height;
     for (let turn = 0; turn < 24; turn++) {
       const d = span / 2 / LENS, eye = [x - F[0] * d, y - F[1] * d, -F[2] * d];
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      for (const px of [box.x0, box.x1]) for (const py of [box.y0, box.y1]) {
+      for (const line of lines) for (const px of [line.x0, line.x1]) for (const py of [line.y0, line.y1]) {
         const v = [px - eye[0], py - eye[1], -eye[2]], dot = (q: number[]) => v[0] * q[0] + v[1] * q[1] + v[2] * q[2];
         const z = Math.max(d * 0.2, dot(F)), sx = dot(R) / z / LENS / a, sy = dot(U) / z / LENS;
         x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
@@ -4144,10 +4383,12 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   };
   const aim = (t: number): Aim => {
     const { count: N, thread: w } = plan!, whole = (framing ??= frameWord()), zoom = at(host.score, 'zoom', t);
-    const near = w * 22 * Math.max(1, (host.height / host.width) * 0.9);
+    // Close enough to count fibres, but the first stitches have to be in the picture from end to end.
+    const lead = N ? Math.hypot(E(2, 2) - E(2, 0), E(2, 3) - E(2, 1)) : 0;
+    const near = Math.max(w * 22 * Math.max(1, (host.height / host.width) * 0.9), (lead * 1.4 * host.height) / host.width);
     const span = near * Math.pow(whole.span / near, zoom);
     // Close up, the picture stays with the place where thread is going in, or coming out.
-    const keep = N ? clamp(1 - zoom * Math.abs(zoom)) : 0, seen = Math.min(clamp(needleAt(t), 0, N), leftAt(t));
+    const keep = N ? clamp(1 - Math.abs(zoom) ** 1.4) : 0, seen = Math.min(clamp(needleAt(t), 0, N), leftAt(t));
     const look = [mix(whole.x, front(seen, 0), keep) + noise1(t * 0.35, 8) * span * 0.01 * alive(t), mix(whole.y, front(seen, 1) + w * 3, keep) + noise1(t * 0.31, 9) * span * 0.01 * alive(t)];
     const dist = span / 2 / LENS, { F, R, U } = pose(t, whole.wide);
     return { eye: [look[0] - F[0] * dist, look[1] - F[1] * dist, -F[2] * dist], F, R, U, span, dist, look };
@@ -4206,7 +4447,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         coarse?.dispose();
         pricks?.dispose();
         if (field) gl.deleteTexture(field.tex);
-        const list = { ends: { size: 4, data: plan.ends, instanced: true }, bed: { size: 4, data: plan.bed, instanced: true }, tag: { size: 2, data: plan.tag, instanced: true } };
+        const list = { ends: { size: 4, data: plan.ends, instanced: true }, bed: { size: 4, data: plan.bed, instanced: true }, tag: { size: 4, data: plan.tag, instanced: true } };
         const names = ['corner', 'ends', 'bed', 'tag'];
         const arcs = (stations: number[]) => {
           const corner: number[] = [], index: number[] = [];
@@ -4325,7 +4566,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           gl.enable(gl.BLEND);
           gl.blendEquation(gl.MAX);
           gl.blendFunc(gl.ONE, gl.ONE);
-          holes.use({ vp, heal, left });
+          holes.use({ vp, heal, left, weave: w * o.weave });
           g.draw(pricks!, undefined, N);
           gl.blendEquation(gl.FUNC_ADD);
           gl.disable(gl.BLEND);
@@ -4344,17 +4585,22 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         const fi1 = Math.floor(clamp(f1, 0, Math.max(0, N - 1))), stride = Math.hypot(E(fi1, 2) - E(fi1, 0), E(fi1, 3) - E(fi1, 1));
         const smear = Math.max((Math.hypot(tip[0] - sx, tip[1] - sy) / copies) * 1.5, Math.min(((f1 - f0) * 2.5) / copies, 0.45) * stride);
         let flutter = smear;
+        // Many strikes in one exposure: thread and needle are everywhere and nowhere, and spread too thin to count.
+        const thin = 1 - 0.68 * smooth(0.3, 2, f1 - f0), rush = smooth(0.07, 0.28, f1 - f0);
         for (let m = 0; m < COPIES; m++) {
           const tm = m < copies ? now + (copies > 1 ? m / (copies - 1) - 0.5 : 0) * open : now;
           const weight = m < copies && N ? 1 / copies : 0;
           const fm = needleAt(tm);
           tipAt(clamp(fm, -1, N + 1), tip);
-          const there = fm > -0.999 && fm < N + 0.999 ? weight : 0;
+          const there = fm > -0.999 && fm < N + 0.999 ? weight * thin : 0;
           tips.set(tip, m * 4);
           tips[m * 4 + 3] = there;
           if (tm < cutAt) {
             workingThread(clamp(fm, -1, N + 1), tm, work);
             layRope(m, work, 0, NODES, there);
+            // Thread bunched up between hole and eye, or folded round the eye, would add up to sparks in a blur.
+            const e = LOW * 3 - 3, room = smooth(w * 2, w * 7, Math.hypot(work[e] - work[0], work[e + 1] - work[1], work[e + 2] - work[2]));
+            if (rush > 0) for (let k = 0; k < LOW + 14; k++) ropeData[((m + COPIES * 2) * NODES + k) * 4] *= 1 - rush * (1 - smooth(3, 13, Math.abs(k - LOW + 0.5)) * (k < LOW ? room : 1));
             ropeData.fill(0, (m + COPIES * 3) * NODES * 4, (m + COPIES * 3 + 1) * NODES * 4);
           } else {
             workingThread(clamp(fm, -1, N + 1), tm, work);
@@ -4403,11 +4649,16 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
         /* 3. light */
         tipAt(clamp(feed, -1, N + 1), tip);
-        const push = feed > 0 && feed < N ? smooth(w * 6, 0, Math.abs(tip[2] + w * 3)) * (feed % 1 > 0.5 ? 1 : -0.55) : 0;
+        // While the needle is in, the cloth goes down with it; on the way out it clings and is lifted a little.
+        const sunk = feed > 0 && feed < N ? smooth(w * 2.5, -w * 1.5, tip[2]) : 0, push = sunk * (feed % 1 > 0.5 ? 1 : mix(1, -0.5, smooth(0.05, 0.2, feed % 1)));
+        const down = tip[2] / axis[2];
+        // Where the working thread comes out it holds the cloth down until the next strike.
+        const seat = clamp(Math.floor(feed), 0, N - 1), grip = feed > 0 && left > 0 ? 0.85 * smooth(0.12, 0.3, feed % 1) * (1 - smooth(0.5, 0.68, feed % 1)) : 0;
+        const poke = grip > sunk ? [E(seat, 0), E(seat, 1), grip * (1 - rush)] : [tip[0] - axis[0] * down, tip[1] - axis[1] * down, push * (1 - rush)]; // at speed the cloth has no time to give
         g.begin(lit);
         shade.use({
           g0, g1, canvas, drape, field: field!, brush, shadows: cast, res: [cw, ch], jitter: [jx, jy], stage: [W, H], vp, eye, camR: R, camU: U, camF: F, fov: LENS,
-          thread: w, head, sewn, total: Math.max(N, 1), clear, press: heal, weave: w * o.weave, pucker: o.pucker, unit: small, touched: leaning ? 1 : 0, cloth, poke: [tip[0], tip[1], push],
+          thread: w, head, sewn, total: Math.max(N, 1), clear, press: heal, weave: w * o.weave, pucker: o.pucker, unit: small, touched: leaning ? 1 : 0, cloth, poke, root: [E(seat, feed >= N ? 2 : 0), E(seat, feed >= N ? 3 : 1), feed > -0.05 && left > 0 ? 1 - smooth(0.2, 0.6, zoom) : 0],
           yarn, live, lamp, lampRef, lampCol: lampOn, sky, pane, gloss: o.gloss,
           steps: still ? 8 : 5,
         });

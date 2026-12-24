@@ -8,14 +8,14 @@
    "webgl2": true,
    "ts": {
     "file": "ambiform.ts",
-    "bytes": 127630,
+    "bytes": 127629,
     "gzip": 44664,
     "lines": 2726
    },
    "js": {
     "file": "ambiform.js",
-    "bytes": 111792,
-    "gzip": 39738,
+    "bytes": 111791,
+    "gzip": 39739,
     "lines": 2428
    },
    "core": [
@@ -39,19 +39,19 @@
    "export": "bokeh",
    "name": "散景",
    "latin": "Bokeh",
-   "line": "兩個字掛在一前一後，燈都沒動，只有焦點走過去。",
+   "line": "兩塊燈泡招牌一前一後，什麼都沒動，只有焦點走過去。",
    "webgl2": true,
    "ts": {
     "file": "bokeh.ts",
-    "bytes": 123716,
-    "gzip": 43035,
-    "lines": 2786
+    "bytes": 132283,
+    "gzip": 45435,
+    "lines": 2963
    },
    "js": {
     "file": "bokeh.js",
-    "bytes": 106417,
-    "gzip": 37625,
-    "lines": 2441
+    "bytes": 114563,
+    "gzip": 39898,
+    "lines": 2608
    },
    "core": [
     "params",
@@ -79,14 +79,14 @@
    "webgl2": true,
    "ts": {
     "file": "carry.ts",
-    "bytes": 139092,
-    "gzip": 49192,
+    "bytes": 139133,
+    "gzip": 49205,
     "lines": 2960
    },
    "js": {
     "file": "carry.js",
-    "bytes": 121675,
-    "gzip": 43786,
+    "bytes": 121716,
+    "gzip": 43800,
     "lines": 2627
    },
    "core": [
@@ -113,15 +113,15 @@
    "webgl2": true,
    "ts": {
     "file": "press.ts",
-    "bytes": 180734,
-    "gzip": 60636,
-    "lines": 3971
+    "bytes": 186121,
+    "gzip": 62355,
+    "lines": 4050
    },
    "js": {
     "file": "press.js",
-    "bytes": 159501,
-    "gzip": 54310,
-    "lines": 3564
+    "bytes": 164888,
+    "gzip": 56162,
+    "lines": 3643
    },
    "core": [
     "params",
@@ -149,15 +149,15 @@
    "webgl2": true,
    "ts": {
     "file": "redline.ts",
-    "bytes": 207115,
-    "gzip": 70867,
-    "lines": 4466
+    "bytes": 224097,
+    "gzip": 77137,
+    "lines": 4751
    },
    "js": {
     "file": "redline.js",
-    "bytes": 180868,
-    "gzip": 62902,
-    "lines": 3981
+    "bytes": 196560,
+    "gzip": 68860,
+    "lines": 4253
    },
    "core": [
     "params",
@@ -184,15 +184,15 @@
    "webgl2": true,
    "ts": {
     "file": "slitscan.ts",
-    "bytes": 107716,
-    "gzip": 38462,
-    "lines": 2404
+    "bytes": 115569,
+    "gzip": 41208,
+    "lines": 2562
    },
    "js": {
     "file": "slitscan.js",
-    "bytes": 91276,
-    "gzip": 33200,
-    "lines": 2068
+    "bytes": 98559,
+    "gzip": 35751,
+    "lines": 2216
    },
    "core": [
     "params",
@@ -218,15 +218,15 @@
    "webgl2": true,
    "ts": {
     "file": "stitch.ts",
-    "bytes": 218655,
-    "gzip": 73817,
-    "lines": 4452
+    "bytes": 237944,
+    "gzip": 80139,
+    "lines": 4703
    },
    "js": {
     "file": "stitch.js",
-    "bytes": 195732,
-    "gzip": 66950,
-    "lines": 4069
+    "bytes": 213424,
+    "gzip": 72727,
+    "lines": 4304
    },
    "core": [
     "params",
@@ -253,14 +253,14 @@
    "webgl2": false,
    "ts": {
     "file": "stretch.ts",
-    "bytes": 183215,
-    "gzip": 60064,
+    "bytes": 183229,
+    "gzip": 60066,
     "lines": 3698
    },
    "js": {
     "file": "stretch.js",
-    "bytes": 160693,
-    "gzip": 53187,
+    "bytes": 160707,
+    "gzip": 53188,
     "lines": 3299
    },
    "core": [

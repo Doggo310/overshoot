@@ -106,7 +106,7 @@ export function planStretch({ text, perRow, contrast, seed }: StretchPlanSpec): 
     for (const [k, i] of more.entries()) { star[r] = i; hit((at += k ? 0.75 : 0.5), now(k ? 0.42 : 1)); } // the last one leaves the others some room: a breath
     at = R > 3 ? at + 0.5 : Math.floor(at) + 1;
   });
-  // Third bar: back to the top row, and the ground turns over. Then nothing, for a bar's worth of nerve.
+  // Third bar: back to the top row, and the ground turns over. A breath, not a rest: this pose is the hardest to read.
   band = 0;
   star[0] = Math.max(0, n0 - 2);
   hit((at = Math.ceil(at)));
@@ -124,14 +124,14 @@ export function planStretch({ text, perRow, contrast, seed }: StretchPlanSpec): 
     star: first[tall] + wide[tall],
     calm,
   });
-  hit((at += 2.5), settle(1.22, false)); // too far
+  hit((at += 1.5), settle(1.22, false)); // too far
   const lock = beats.length - 1;
   hit((at += 0.75), settle(1)); // and back into the pose that stays
   const after = beats.length - 1;
 
   // The way out: the first letter wants the stage back, asks once, and gets it.
   rows.forEach((_, r) => { star[r] = r ? wide[r] : 0; });
-  hit((at += 4.25));
+  hit((at += 4.75));
   const leave = beats.length - 1;
   hit(at + 0.75, { ...alone, cols: cells.map((_, i) => (i ? 0 : 1)) });
   return { rows, first, cells, states, beats, flip, lock, after, leave };

@@ -31,7 +31,8 @@
  * · 校對符號由兩句的差異決定：插入、刪除、對調、大小寫。改動二到五處、全句 30 字以內最好看。
  * · 英文逐詞比對，中文逐字比對；拼錯一兩個字母的詞只改那幾個字母。
  * · 定稿以真的文字疊在畫面上，可以選取複製，報讀器只唸定稿一次。
- * · 手寫字體只用來取骨架，任何楷體、硬筆體都可以換上。
+ * · 英文字母與數字是內建的編輯手寫；中文從手寫字體取骨架，任何楷體、硬筆體都可以換上。
+ * · 鉛筆自己找不擋住句子的握法，換字、換版面都一樣。
  * · 打開「含退場」和循環：校樣抽走，下面是還沒改的那一張，正好接回開頭。
  *
  * 選項
@@ -41,7 +42,7 @@
  *                'Front page    Headline    2nd proof'
  *   font         字重與字體名稱                                  標題字體
  *                '800 "Source Serif 4", "Source Serif Pro", Charter, "Iowan Old Style", Georgia, "Noto Serif TC", "Songti TC", "PMingLiU", serif'
- *   hand         字重與字體名稱                                  手寫字體：只取骨架，實際筆畫由鉛筆重畫
+ *   hand         字重與字體名稱                                  手寫字體：中文取這個字體的骨架；英文字母與數字是內建的編輯手寫
  *                '"Iansui", "Klee One", "Bradley Hand", "Segoe Print", "Kaiti TC", "BiauKai", "DFKai-SB", cursive'
  *   paper        '#f4f4f2'             顏色                      紙色
  *   ink          '#0a0a0a'             顏色                      油墨顏色
@@ -51,7 +52,7 @@
  *   pressure     0.65                  0–1                       下筆力道：越重，線越粗、紙紋越淺
  *   view         0.62                  0–1                       視角：0 = 正上方，1 = 貼近桌面從側面看
  *   focus        0.5                   0–1                       景深：越高，前後越模糊；焦點跟著筆尖
- *   lamp         -125                  -180–180 °                燈的方位：−90 = 紙的上方，0 = 右邊
+ *   lamp         -165                  -180–180 °                燈的方位：−90 = 紙的上方，0 = 右邊
  *
  * 每件作品都有的選項
  *   speed        1                     0.1–3 ×                   速度：播放速率，不影響曲線形狀
@@ -2224,11 +2225,13 @@ function redlineStroke(pts: readonly number[], hand: RedlineHand, o: {
   weight?: number;
   /** Pace, 1 = normal. */
   haste?: number;
+  /** How much heavier it gets when pulled down than when pushed up: little for a mark, a lot for a letter. */
+  swell?: number;
   glyph?: number;
   /** Size of what is being drawn, px: sets the pace, since hands take about as long for big shapes as for small. */
   scale: number;
 }): RedlineStroke {
-  const { stride = 2, gap = 0.05, flick = 0.3, weight = 1, haste = 1, glyph = -1, scale } = o;
+  const { stride = 2, gap = 0.05, flick = 0.3, weight = 1, haste = 1, swell = 0.3, glyph = -1, scale } = o;
   const step = Math.max(0.9, hand.width * 0.3);
   const c = redlineCurve(pts, stride, step);
   const n = c.x.length;
@@ -2258,10 +2261,13 @@ function redlineStroke(pts: readonly number[], hand: RedlineHand, o: {
     const s = i / Math.max(1, n - 1);
     const fast = speed[i] / top;
     const land = 0.5 + 0.5 * smooth(0, Math.min(0.5, (hand.width * 1.3) / Math.max(1, length)), s);
+    // A sharpened pencil held at a slant: heavy when it is pulled down, a hairline when it is pushed up.
+    const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2);
+    const heavy = (y[b] - y[a]) / Math.max(1e-6, Math.hypot(x[b] - x[a], y[b] - y[a]));
     const lift = 1 - flick * 0.85 * smooth(1 - Math.min(0.55, (hand.width * 7) / Math.max(1, length)), 1, s);
     const breath = 1 + noise1(s * length * 0.035 / Math.max(1, hand.width * 0.2) + 9, hand.seed + 0.2) * 0.13;
-    p[i] = clamp((0.5 + 0.5 * hand.pressure) * weight * land * lift * breath * (1.12 - 0.28 * fast));
-    w[i] = hand.width * 0.5 * c.k[i] * (0.52 + 0.62 * p[i]) * (0.35 + 0.65 * lift);
+    p[i] = clamp((0.5 + 0.5 * hand.pressure) * weight * land * lift * breath * (1.12 - 0.28 * fast) * (1 + 0.16 * swell * heavy));
+    w[i] = hand.width * 0.5 * c.k[i] * (0.52 + 0.62 * p[i]) * (0.35 + 0.65 * lift) * (1.03 + 0.38 * swell * heavy);
   }
   return { n, x, y, w, p, at, dur, gap, from: 0, to: 1, glyph };
 }
@@ -2385,8 +2391,8 @@ function redlineInk(ctx: CanvasRenderingContext2D, s: RedlineStroke, wax: Redlin
     };
     if (rich) layer(1.12, 0, pat[clamp(l - 3, 0, REDLINE_LEVELS - 1)], 1);
     layer(0.86, 0.06, pat[clamp(l, 0, REDLINE_LEVELS - 1)], 1);
-    if (rich) layer(0.46, 0.16, pat[clamp(l + 1, 0, REDLINE_LEVELS - 1)], 0.8);
-    layer(0.8, 0, wax.color, 0.34 * clamp(s.p[i]) * (1 - fade));
+    layer(0.66, 0.06, pat[clamp(l + 2, 0, REDLINE_LEVELS - 1)], 0.95); // the core is dense, the grain shows at the edge
+    layer(0.74, 0, wax.color, 0.46 * clamp(s.p[i]) * (1 - fade));
     i = j;
   }
   ctx.globalAlpha = 1;
@@ -2432,8 +2438,8 @@ const redlineJit = (seed: number, k: number) => hash(seed, k, 3.7) * 2 - 1;
  * The photograph: a pile of proofs on a dark desk, one lamp, one pencil, a lens with a real aperture.
  *
  * World units are those of the sheet: x to the right, y down the page, z up towards the lamp.
- * Every sample of a pixel starts at another point of the lens and at another moment of the shutter, so
- * depth of field, motion blur and smooth edges all come out of the same few rays.
+ * Everything but the pencil is flat, so the blur of lens and shutter is known beforehand at every point:
+ * print is averaged over that blur before it is lit, and edges are drawn as wide as the blur makes them.
  */
 type Vec3 = [number, number, number];
 interface RedlineCamera { eye: Vec3; fwd: Vec3; right: Vec3; up: Vec3; /** Tangent of half the height of the picture. */ tan: number; aspect: number }
@@ -2477,144 +2483,53 @@ function redlineCamera(box: [number, number, number, number], aspect: number, vi
   return c;
 }
 
-const redlineFrag = `#version 300 es
+/** What both programs know: the camera, the lamp and where the pencil is. */
+const redlineCommon = `#version 300 es
 precision highp float;
 in vec2 uv;
 out vec4 o;
-uniform sampler2D print, wax, under, grit, stamp;
 uniform vec2 res;
 uniform vec3 eye, fwd, right, up;
-uniform float tanY, lens, focus, samples, settle;
-uniform vec2 sheet;             // size of a proof
-uniform float texel, gritScale; // texels per unit
-uniform vec3 pullA, pullB, next, pile; // where a sheet lies: shift and turn
+uniform float tanY;
 uniform vec3 lamp, aim;
-uniform float lampSize, power;
-uniform vec3 paper, desk, red;
-uniform vec3 tipA, tipB, dirA, dirB;
-uniform vec4 zone;              // the pencil's place in the picture: from, to
-uniform vec2 zoneWide;          // and half its width at both ends, blur included
+uniform float power;
+uniform vec3 paper, red;
+uniform vec3 tip, dir;
 uniform float girth, reach;     // radius and length of the pencil; no girth, no pencil
 ${glslKit}
 const vec3 WARM = vec3(1.0, 0.905, 0.79);
 const vec3 FILL = vec3(0.052, 0.056, 0.062);
 const float SHARP = 0.205;      // how steeply the pencil is sharpened
 
-float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-
-/* Page coordinates of a point of the desk, for a sheet that was moved and turned about its middle. */
-vec2 page(vec2 p, vec3 pose) {
-  vec2 q = p - pose.xy - sheet * 0.5;
-  float c = cos(pose.z), s = sin(pose.z);
-  return vec2(c * q.x + s * q.y, c * q.y - s * q.x) + sheet * 0.5;
-}
-float rim(vec2 q) { vec2 d = abs(q - sheet * 0.5) - sheet * 0.5; return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0); }
-
 /* Light of the lamp at a point, before the surface has its say. */
 vec3 shine(vec3 p, vec3 n, float wrap) {
-  vec3 l = lamp - p;
-  float d2 = dot(l, l);
+  vec3 l = lamp - p, axis = lamp - aim;
+  float d2 = dot(l, l), a2 = dot(axis, axis);
   l *= inversesqrt(d2);
-  float cone = smoothstep(0.70, 0.985, dot(l, normalize(lamp - aim)));
-  return WARM * (power * (0.10 + 0.90 * cone) * dot(lamp - aim, lamp - aim) / max(d2, 0.55 * dot(lamp - aim, lamp - aim)) * max((dot(n, l) + wrap) / (1.0 + wrap), 0.0));
+  float cone = smoothstep(0.70, 0.985, dot(l, axis) * inversesqrt(a2));
+  return WARM * (power * (0.10 + 0.90 * cone) * a2 / max(d2, 0.55 * a2) * max((dot(n, l) + wrap) / (1.0 + wrap), 0.0));
 }
+`;
 
-/* How much of the lamp the pencil hides from a point on the paper. */
-float shade(vec3 p, vec3 tip, vec3 dir) {
-  if (girth <= 0.0) return 0.0;
-  vec3 l = lamp - p, w = tip - p;
-  float far = length(l);
-  l /= far;
-  float b = dot(dir, l), d = dot(dir, w), e = dot(l, w);
-  float q = clamp((b * e - d) / max(1.0 - b * b, 1e-4), 0.0, reach);
-  vec3 a = tip + dir * q;
-  float s = max(dot(a - p, l), 0.0);
-  float gap = length(a - p - l * s);
-  float r = min(girth * 0.95, 0.06 * girth + q * SHARP);
-  float soft = lampSize * s / far + 0.6;
-  return smoothstep(r + soft, r - soft, gap) * min(1.0, r / soft);
-}
-
-vec3 sheetLight(vec3 p, vec2 q, vec3 tooth, vec3 tip, vec3 dir) {
-  // A sheet is never quite flat: it bellies, and its corners rise.
-  vec2 u = q / sheet;
-  vec2 belly = vec2(cos(u.x * 5.1 + u.y * 2.3), cos(u.y * 4.3 - u.x * 1.7)) * 0.016;
-  vec3 n = normalize(vec3(tooth.xy * 0.22 + belly, 1.0));
-  return shine(p, n, 0.0) * (1.0 - 0.93 * shade(p, tip, dir)) + FILL;
-}
-
-/* What is printed and written at one spot of a sheet, on paper of this tooth. a: how much of it is ink. */
-vec4 stuff(vec4 ink, vec4 mark, float lod, float tooth) {
-  // Ink spreads a little and misses the deepest pits. A blurred letter has no edge to spread.
-  float crisp = 1.0 - clamp(lod - 0.6, 0.0, 1.0);
-  float cover = mix(ink.a, smoothstep(0.26, 0.70, ink.a + (tooth - 0.5) * 0.2), crisp);
-  vec3 base = mix(paper * (0.985 + 0.03 * tooth), toLinear(ink.rgb / max(ink.a, 0.004)), cover * (0.998 - 0.012 * smoothstep(0.75, 1.0, tooth)));
-  return vec4(mix(base, toLinear(mark.rgb / max(mark.a, 0.004)), pow(mark.a, 0.75) * (1.0 - 0.35 * cover)), cover);
-}
-/* Wet black and wax catch a trace of the lamp. */
-vec3 gloss(vec3 p, vec3 tooth) {
-  vec3 h = normalize(normalize(lamp - p) + normalize(eye - p));
-  return WARM * power * pow(max(dot(h, normalize(vec3(tooth.xy * 0.25, 1.0))), 0.0), 40.0) * 0.008;
-}
-
-vec3 ground(vec2 at, float lod, float fine, vec3 tip, vec3 dir, vec3 pull) {
-  vec3 p = vec3(at, 0.0);
-  vec2 q = page(at, pull), q2 = page(at, next), q3 = page(at, pile);
-  float d = rim(q), d2 = rim(q2), d3 = rim(q3);
-  vec3 g = textureLod(grit, at * gritScale, fine).xyz;
-  vec3 tooth = vec3(g.xy * 2.0 - 1.0, g.z);
-  vec3 toLamp = lamp - p;
-  vec2 lean = toLamp.xy / toLamp.z;
-
-  bool first = d < 0.0, second = d2 < 0.0;
-  if (first || second || d3 < 0.0) {
-    vec2 s = first ? q : second ? q2 : q3;
-    float e = first ? d : second ? d2 : d3;
-    vec4 ink = first ? textureLod(print, s / sheet, lod) : second ? textureLod(under, s / sheet, lod) : vec4(0.0);
-    vec4 top = stuff(ink, first ? textureLod(wax, s / sheet, lod) : vec4(0.0), lod, tooth.z);
-    vec3 base = top.rgb;
-    vec3 light = sheetLight(p, s, tooth, tip, dir);
-    if (!first) {
-      // The sheet above throws its shadow on this one, wider while it is being pulled away.
-      float h = 5.0 + 0.05 * length(pull.xy);
-      float w = 3.0 + h * 0.55;
-      light = mix(light, FILL * 0.8, 0.8 * smoothstep(w, -w, rim(page(at + lean * h * 0.8, pull))));
-    }
-    // The cut edge: bright where it faces the lamp.
-    vec2 off = s - sheet * 0.5, near = sheet * 0.5 - abs(off);
-    vec2 face = near.x < near.y ? vec2(off.x > 0.0 ? 1.0 : -1.0, 0.0) : vec2(0.0, off.y > 0.0 ? 1.0 : -1.0);
-    base *= 1.0 + smoothstep(-1.8, -0.6, e) * (dot(face, normalize(lean)) > 0.0 ? 0.16 : -0.42);
-    return base * light + gloss(p, tooth) * top.a;
-  }
-
-  // The desk: dark linoleum, a broad dull sheen where the lamp stands.
-  vec3 broad = textureLod(grit, at * gritScale * 0.31, max(fine - 1.5, 0.0)).xyz;
-  vec3 n = normalize(vec3((g.xy + broad.xy - 1.0) * 0.08, 1.0));
-  vec3 l = normalize(toLamp), v = normalize(eye - p), h = normalize(l + v);
-  float corner = smoothstep(0.55, 1.0, abs(q3.x / sheet.x * 2.0 - 1.0)) * smoothstep(0.55, 1.0, abs(q3.y / sheet.y * 2.0 - 1.0));
-  float rise = 9.0 + 30.0 * corner, wide = 4.0 + rise * 0.5;
-  float under1 = smoothstep(wide, -wide, min(rim(page(at + lean * rise, pile)), rim(page(at + lean * rise, next))));
-  float lifted = 9.0 + 0.05 * length(pull.xy);
-  float above = smoothstep(lifted, -lifted, rim(page(at + lean * lifted, pull)));
-  float dark = max(under1, above) * 0.9;
-  float hidden = max(dark, 0.95 * shade(p, tip, dir));
-  vec3 e = shine(p, n, 0.0) * (1.0 - hidden);
-  float sheen = pow(max(dot(n, h), 0.0), 22.0) * 0.16 + pow(max(dot(n, h), 0.0), 4.0) * 0.02;
-  return desk * (0.9 + 0.25 * broad.z) * (e + FILL * (1.0 - 0.6 * under1)) + e * sheen * 0.45;
-}
+/**
+ * The pencil by itself, sharp and standing still, on a clear ground. It is the only solid thing in the
+ * picture; the second program blurs it as the lens and the shutter would.
+ */
+const redlinePencilFrag = `${redlineCommon}
+uniform sampler2D stamp;
+uniform float finer;            // size of a pixel in the stamp's texels, where the tip is
 
 /* What shiny things see: the lamp, the dark room, the lit paper below. */
 vec3 room(vec3 p, vec3 r, float rough) {
   vec3 l = normalize(lamp - p);
   float c = dot(r, l);
   vec3 sky = vec3(0.018) + WARM * power * (smoothstep(1.0 - 0.035 - rough * 0.25, 1.0 - 0.012, c) * mix(3.2, 0.7, rough) + 0.05 * pow(max(c, 0.0), 6.0));
-  return mix(sky, paper * WARM * power * 0.42, smoothstep(0.05, -0.25, r.z));
+  return mix(sky, paper * WARM * power * 0.42, 1.0 - smoothstep(-0.25, 0.05, r.z));
 }
 
 /* A hexagonal prism cut by a cone: both are convex, so one entry and one exit are all there is to find.
    The scallops where lacquer meets wood come out by themselves. */
-bool pencil(vec3 ro, vec3 rd, vec3 tip, vec3 dir, out float hitAt, out vec3 color) {
-  hitAt = 1e9;
+bool pencil(vec3 ro, vec3 rd, out vec3 color) {
   color = vec3(0.0);
   vec3 bx = normalize(cross(dir, vec3(0.0, 0.0, 1.0)) + vec3(1e-5, 0.0, 0.0)), by = cross(bx, dir);
   vec3 q = ro - tip;
@@ -2649,7 +2564,6 @@ bool pencil(vec3 ro, vec3 rd, vec3 tip, vec3 dir, out float hitAt, out vec3 colo
     else t1 = min(t1, lo);
   }
   if (t0 >= t1 || t0 <= 0.0) return false;
-  hitAt = t0;
   vec3 p = a + d * t0, world = ro + rd * t0;
   vec2 out2 = p.xy / max(length(p.xy), 1e-4);
   vec3 n, base;
@@ -2678,7 +2592,7 @@ bool pencil(vec3 ro, vec3 rd, vec3 tip, vec3 dir, out float hitAt, out vec3 colo
     base = red * 0.60;
     if (side == 1) {
       vec2 st = vec2((p.z - girth * 9.0) / (girth * 13.0), 0.5 + 0.5 * across * (dot(p.xy, f) < 0.0 ? -1.0 : 1.0));
-      if (st.x > 0.0 && st.x < 1.0) base = mix(base, vec3(0.86, 0.84, 0.80), textureLod(stamp, st, 1.0).a * 0.92);
+      if (st.x > 0.0 && st.x < 1.0) base = mix(base, vec3(0.86, 0.84, 0.80), textureLod(stamp, st, finer).a * 0.92);
     }
   }
   vec3 wn = normalize(bx * n.x + by * n.y + dir * n.z);
@@ -2691,78 +2605,201 @@ bool pencil(vec3 ro, vec3 rd, vec3 tip, vec3 dir, out float hitAt, out vec3 colo
   return true;
 }
 
-/* A ray from somewhere on the lens through a point of the picture. */
-void aimRay(vec2 s, vec2 disc, out vec3 from, out vec3 rd) {
-  vec3 ray = fwd + right * (s.x * tanY) + up * (s.y * tanY);
-  from = eye + (right * disc.x + up * disc.y) * lens;
-  rd = normalize(eye + ray * focus - from);
-}
-/* Order in which the first few points already cover the lens. */
-vec2 iris(float i, float seed) {
-  float w = 6.2831853 * (seed + i * 0.6180340);
-  return vec2(cos(w), sin(w)) * sqrt(fract(0.37 + seed + i * 0.7548777));
-}
-vec2 spot(float i) { return ((gl_FragCoord.xy + fract(vec2(0.7548777, 0.5698403) * (i + 0.5)) - 0.5) * 2.0 - res) / res.y; }
+void main() {
+  vec4 sum = vec4(0.0);
+  for (int i = 0; i < 4; i++) {
+    // Four points of a turned square: enough for a clean edge.
+    vec2 at = i == 0 ? vec2(-0.125, -0.375) : i == 1 ? vec2(0.375, -0.125) : i == 2 ? vec2(0.125, 0.375) : vec2(-0.375, 0.125);
+    vec2 s = ((gl_FragCoord.xy + at) * 2.0 - res) / res.y;
+    vec3 c;
+    if (pencil(eye, normalize(fwd + right * (s.x * tanY) + up * (s.y * tanY)), c)) sum += vec4(min(c, vec3(3.0)), 1.0);
+  }
+  o = sum * 0.25;
+}`;
 
-/* The desk and everything lying flat on it. */
-vec3 flatWorld(vec2 s, float seed) {
-  vec3 ray = fwd + right * (s.x * tanY) + up * (s.y * tanY);
-  vec3 p = eye - ray * (eye.z / ray.z);
-  float deep = dot(p - eye, fwd), foot = deep * tanY * 2.0 / res.y * 0.8, blot = lens * abs(deep - focus) / focus;
-  vec2 q = page(p.xy, pullA);
-  float d = rim(q), clear = blot * 1.5 + 4.0;
-  float fine = max(log2(max(foot, blot * 1.2) * gritScale * 256.0), 0.0);
-  vec3 tip = mix(tipA, tipB, 0.5), dir = normalize(dirA + dirB);
-  // Most of the picture is one plain surface, and its light changes slowly: ask once, and spend the taps on the print.
-  if (pullA == pullB && d < -clear) {
-    vec3 g = textureLod(grit, p.xy * gritScale, fine).xyz, tooth = vec3(g.xy * 2.0 - 1.0, g.z);
-    float taps = blot < foot ? 2.0 : max(3.0, floor(samples * 0.36));
-    float wide = blot < foot ? foot * 0.75 : max(foot, blot * 2.2 / sqrt(taps)), lod = max(log2(wide * texel), 0.0);
-    vec4 all = vec4(0.0);
+/** The desk, the paper and what is on it; then the pencil in front, out of focus where it leaves the page. */
+const redlineFrag = `${redlineCommon}
+uniform sampler2D print, wax, under, grit, layer;
+uniform float lens, focus, taps, pencilTaps;
+uniform vec2 sheet;             // size of a proof
+uniform float texel, gritScale; // texels per unit
+uniform float waxed;            // is there any wax on the page?
+uniform vec3 pull, rush, next, pile; // where a sheet lies: shift and turn; and how far the top one goes while the shutter is open
+uniform float lift;             // how high the top sheet is above the pile
+uniform float lampSize;
+uniform vec3 desk;
+uniform vec4 zone;              // the pencil's place in the picture: from, to
+uniform vec4 haze;              // blur of the lens at both ends, signed, and half the pencil's width there
+uniform vec4 smear;             // way of both ends while the shutter is open
+
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+
+/* Page coordinates of a point of the desk, for a sheet that was moved and turned about its middle. */
+vec2 page(vec2 p, vec3 pose) {
+  vec2 q = p - pose.xy - sheet * 0.5;
+  float c = cos(pose.z), s = sin(pose.z);
+  return vec2(c * q.x + s * q.y, c * q.y - s * q.x) + sheet * 0.5;
+}
+float rim(vec2 q) { vec2 d = abs(q - sheet * 0.5) - sheet * 0.5; return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0); }
+
+/* Share of a spot of size w that lies inside an edge at distance e. */
+float inside(float e, float w) { return 1.0 - smoothstep(-w, w, e); }
+
+/* How much of the lamp the pencil hides from a point on the paper. */
+float shade(vec3 p) {
+  if (girth <= 0.0) return 0.0;
+  vec3 l = lamp - p, w = tip - p;
+  float far = length(l);
+  l /= far;
+  float b = dot(dir, l), d = dot(dir, w), e = dot(l, w);
+  float q = clamp((b * e - d) / max(1.0 - b * b, 1e-4), 0.0, reach);
+  vec3 a = tip + dir * q;
+  float s = max(dot(a - p, l), 0.0);
+  float gap = length(a - p - l * s);
+  float r = min(girth * 0.95, 0.06 * girth + q * SHARP);
+  float soft = lampSize * s / far + 0.6;
+  return (1.0 - smoothstep(r - soft, r + soft, gap)) * min(1.0, r / soft);
+}
+
+/*
+ One sheet at one pixel. ex, ey: the pixel's own footprint on it; blot: radius of the lens blur; way: motion.
+ Print and wax are averaged over all three before any light falls on them. That is what keeps edges clean.
+*/
+vec3 sheetAt(vec3 p, vec2 q, vec2 ex, vec2 ey, float blot, vec2 way, float foot, float top, float bend) {
+  vec3 g = textureLod(grit, q * gritScale, max(log2(max(foot, blot) * gritScale * 256.0), 0.0)).xyz;
+  vec2 slope = g.xy * 2.0 - 1.0;
+  vec4 ink = vec4(0.0), mark = vec4(0.0);
+  float fast = length(way);
+  // Sharp pixels need few looks, blurred ones more.
+  float n = min(fast > foot * 2.0 ? min(taps * 2.0, 20.0) : blot > foot * 0.9 ? taps : max(4.0, floor(taps * 0.5)), 24.0);
+  float size = 0.62 * foot + blot, lod = max(log2(max(1.25 * size / sqrt(n), 1.7 * fast / n) * texel), 0.0);
+  q += slope * 0.7 * (1.0 - smoothstep(0.35, 1.3, foot)); // ink creeps along the fibres
+  // One look at a small copy tells whether there is anything here at all. Most of a page is white, and most of a letter black.
+  float far = max(log2((size + fast * 0.5) * 2.6 * texel) + 1.0, 0.0);
+  vec2 spot = q / sheet;
+  if (top > 0.5) { ink = textureLod(print, spot, far); if (waxed > 0.5) mark = textureLod(wax, spot, far); }
+  else ink = textureLod(under, spot, far);
+  if ((ink.a > 0.002 && ink.a < 0.998) || mark.a > 0.002) {
+    vec2 d = vec2(1.0, 0.0);
+    bool marked = mark.a > 0.002;
+    ink = mark = vec4(0.0);
     for (float i = 0.0; i < 24.0; i++) {
-      if (i >= taps) break;
-      vec2 at = (q + iris(i, seed) * max(blot, foot * 0.5)) / sheet;
-      all += stuff(textureLod(print, at, lod), textureLod(wax, at, lod), lod, tooth.z);
+      if (i >= n) break;
+      d = vec2(-0.7373688 * d.x - 0.6754903 * d.y, 0.6754903 * d.x - 0.7373688 * d.y); // the golden angle
+      vec2 k = d * sqrt((i + 0.5) / n);
+      vec2 at = (q + (ex * k.x + ey * k.y) * 0.62 + k * blot + way * ((i + 0.5) / n - 0.5)) / sheet;
+      if (top > 0.5) { ink += textureLod(print, at, lod); if (marked) mark += textureLod(wax, at, lod); }
+      else ink += textureLod(under, at, lod);
     }
-    all /= taps;
-    return all.rgb * sheetLight(p, q, tooth, tip, dir) + gloss(p, tooth) * all.a;
+    ink /= n;
+    mark /= n;
   }
-  if (min(d, min(rim(page(p.xy, next)), rim(page(p.xy, pile)))) > clear) return ground(p.xy, 0.0, fine, tip, dir, pullA);
-  // Edges, and anything that moves.
-  vec3 sum = vec3(0.0), lo = vec3(9.0), hi = vec3(-9.0);
-  float n = 0.0, spread = 1.5 / sqrt(samples);
-  for (float i = 0.0; i < 48.0; i++) {
-    if (i >= samples || (i == settle && pullA == pullB && all(lessThan(hi - lo, vec3(0.012) + lo * 0.06)))) break;
-    vec3 from, rd;
-    aimRay(spot(i), iris(i, seed), from, rd);
-    vec3 at = from - rd * (from.z / rd.z);
-    float w = max(foot, 2.0 * blot * spread);
-    vec3 c = ground(at.xy, max(log2(w * texel), 0.0), max(log2(w * gritScale * 256.0), 0.0), tip, dir, mix(pullA, pullB, fract(seed + i * 0.5436890)));
-    lo = min(lo, c); hi = max(hi, c); sum += c; n++;
+  vec3 base = paper * (0.985 + 0.03 * g.z);
+  if (ink.a > 0.002) base = mix(base, toLinear(ink.rgb / ink.a), ink.a * (0.998 - 0.012 * smoothstep(0.75, 1.0, g.z)));
+  if (mark.a > 0.002) base = mix(base, toLinear(mark.rgb / mark.a), pow(mark.a, 0.8) * (1.0 - 0.35 * ink.a));
+  // A sheet is never quite flat: it bellies, and its corners rise.
+  vec2 u = q / sheet;
+  vec2 belly = vec2(cos(u.x * 5.1 + u.y * 2.3) + bend, cos(u.y * 4.3 - u.x * 1.7)) * 0.016;
+  vec3 light = shine(p, normalize(vec3(slope * 0.22 + belly, 1.0)), 0.0) * (1.0 - 0.93 * shade(p)) + FILL;
+  vec3 c = base * light;
+  if (ink.a > 0.01) {
+    // Wet black catches a trace of the lamp.
+    vec3 h = normalize(normalize(lamp - p) + normalize(eye - p));
+    c += WARM * power * pow(max(dot(h, normalize(vec3(slope * 0.25, 1.0))), 0.0), 40.0) * 0.008 * ink.a;
   }
-  return sum / n;
+  return c;
+}
+/* The cut edge: bright where it faces the lamp. */
+float cut(vec2 q, float e, float foot) {
+  vec2 off = q - sheet * 0.5, near = sheet * 0.5 - abs(off), lean = lamp.xy - aim.xy;
+  float face = near.x < near.y ? sign(off.x) * lean.x : sign(off.y) * lean.y;
+  return 1.0 + smoothstep(-1.8 - foot, -0.6, e) * (face > 0.0 ? 0.16 : -0.42);
+}
+
+/* The desk: dark linoleum, a broad dull sheen where the lamp stands. */
+vec3 deskAt(vec3 p, vec2 lean, float foot) {
+  float fine = max(log2(foot * gritScale * 256.0), 0.0);
+  vec3 g = textureLod(grit, p.xy * gritScale, fine).xyz, broad = textureLod(grit, p.xy * gritScale * 0.31, max(fine - 1.5, 0.0)).xyz;
+  vec3 n = normalize(vec3((g.xy + broad.xy - 1.0) * 0.08, 1.0));
+  vec3 h = normalize(normalize(lamp - p) + normalize(eye - p));
+  vec2 q = page(p.xy, pile);
+  float corner = smoothstep(0.55, 1.0, abs(q.x / sheet.x * 2.0 - 1.0)) * smoothstep(0.55, 1.0, abs(q.y / sheet.y * 2.0 - 1.0));
+  float rise = 9.0 + 30.0 * corner, wide = 4.0 + rise * 0.5, high = 9.0 + lift;
+  float low = inside(min(rim(page(p.xy + lean * rise, pile)), rim(page(p.xy + lean * rise, next))), wide);
+  float hidden = max(max(low, inside(rim(page(p.xy + lean * high, pull)), high)) * 0.9, 0.95 * shade(p));
+  vec3 e = shine(p, n, 0.0) * (1.0 - hidden);
+  float gleam = max(dot(n, h), 0.0);
+  return desk * (0.9 + 0.25 * broad.z) * (e + FILL * (1.0 - 0.6 * low)) + e * (pow(gleam, 22.0) * 0.072 + pow(gleam, 4.0) * 0.009);
+}
+
+vec3 flatWorld(vec2 s, vec3 ray, vec2 at, vec2 ex, vec2 ey) {
+  float deep = eye.z / -ray.z, foot = max(length(ex), length(ey)), blot = lens * abs(deep - focus) / focus;
+  float w = 0.75 * foot + blot;
+  // The top sheet is a little nearer to the lens while it is being taken away.
+  vec3 p = vec3(eye.xy - ray.xy * ((eye.z - lift) / ray.z), lift);
+  bool still = lift == 0.0;
+  vec2 q = still ? p.xy : page(p.xy, pull);
+  float d = rim(q);
+  // Its edge stays an edge, however fast it goes: a blurred one would look like glass.
+  float w1 = still ? w : w + 1.5;
+  vec3 c = vec3(0.0);
+  float over = inside(d, w1);
+  if (over < 1.0) {
+    vec3 g = vec3(at, 0.0);
+    vec2 lean = (lamp.xy - at) / lamp.z, q2 = page(at, next);
+    float d2 = rim(q2), d3 = rim(page(at, pile)), paperHere = inside(min(d2, d3), w);
+    if (paperHere < 1.0) c = deskAt(g, lean, foot);
+    if (paperHere > 0.0) {
+      vec3 b = sheetAt(g, q2, ex, ey, blot, vec2(0.0), foot, 0.0, 0.0);
+      // The sheet above throws its shadow on this one, wider and softer the higher it is: a tight dark line and a broad veil.
+      float high = 5.0 + lift, soft = 3.0 + high * 0.6;
+      float dark = inside(rim(page(at + lean * high, pull)), soft);
+      if (!still) dark = max(dark, 0.75 * inside(d - 4.0, 16.0));
+      b *= mix(vec3(1.0), vec3(0.16, 0.165, 0.18), dark * 0.92) * cut(d2 < d3 ? q2 : page(at, pile), min(d2, d3), foot);
+      c = mix(c, b, paperHere);
+    }
+  }
+  if (over > 0.0) {
+    vec2 way = still ? vec2(0.0) : page(p.xy, pull + rush * 0.5) - page(p.xy, pull - rush * 0.5);
+    float tail = still ? 0.0 : 1.0 - smoothstep(0.0, 260.0, sheet.x - q.x); // the end that drags curls up a little
+    vec3 t = sheetAt(p, q, ex, ey, blot, way, foot, 1.0, -9.0 * tail);
+    if (d > -9.0) t *= cut(q, d, foot);
+    c = mix(c, t, over);
+  }
+  return c;
 }
 
 void main() {
-  float seed = ign(gl_FragCoord.xy);
   vec2 s = (gl_FragCoord.xy * 2.0 - res) / res.y;
-  vec3 sum = vec3(0.0);
-  float n = 0.0, met = 0.0;
-  vec2 along = zone.zw - zone.xy;
-  float u = clamp(dot(s - zone.xy, along) / max(dot(along, along), 1e-6), 0.0, 1.0);
-  if (girth > 0.0 && length(s - zone.xy - along * u) < mix(zoneWide.x, zoneWide.y, u)) {
-    for (float i = 0.0; i < 48.0; i++) {
-      if (i >= samples || (i == settle * 2.0 && met == 0.0)) break;
-      float shut = fract(seed + i * 0.5436890);
-      vec3 from, rd, c;
-      float t;
-      aimRay(spot(i), iris(i, seed), from, rd);
-      if (pencil(from, rd, mix(tipA, tipB, shut), normalize(mix(dirA, dirB, shut)), t, c)) { sum += min(c, vec3(3.0)); met++; }
-      n++;
+  vec3 ray = fwd + right * (s.x * tanY) + up * (s.y * tanY);
+  vec2 at = eye.xy - ray.xy * (eye.z / ray.z);
+  vec2 ex = dFdx(at), ey = dFdy(at);
+  vec4 front = vec4(0.0);
+  if (girth > 0.0) {
+    vec2 along = zone.zw - zone.xy;
+    float u = clamp(dot(s - zone.xy, along) / max(dot(along, along), 1e-6), 0.0, 1.0);
+    float blur = abs(mix(haze.x, haze.y, u));
+    vec2 way = mix(smear.xy, smear.zw, u);
+    if (length(s - zone.xy - along * u) < blur + mix(haze.z, haze.w, u) + length(way) + 6.0 / res.y) {
+      float half1 = res.y * 0.5, size = blur * half1 + 0.5 * length(way) * half1;
+      if (size < 0.6) front = textureLod(layer, uv, 0.0);
+      else {
+        // Each look covers its share of the lens through the smaller copies of the layer, so none stands out.
+        float n = min(pencilTaps, 32.0), lod = max(log2(2.3 * size / sqrt(n)), 0.0);
+        float turn = 0.9 * ign(gl_FragCoord.xy); // one step of the spiral is enough to break it up
+        vec2 d = vec2(cos(turn), sin(turn));
+        for (float i = 0.0; i < 32.0; i++) {
+          if (i >= n) break;
+          d = vec2(-0.7373688 * d.x - 0.6754903 * d.y, 0.6754903 * d.x - 0.7373688 * d.y);
+          vec2 k = d * (sqrt((i + 0.5) / n) * blur) + way * (fract(i * 0.6180340 + 0.5) - 0.5);
+          front += textureLod(layer, uv + k * half1 / res, lod);
+        }
+        front /= n;
+      }
     }
   }
-  vec3 c = met > 0.0 ? sum / met : vec3(0.0);
-  if (met < n || n == 0.0) c = mix(flatWorld(s, seed), c, n > 0.0 ? met / n : 0.0);
+  vec3 c = front.rgb;
+  if (front.a < 0.996) c += flatWorld(s, ray, at, ex, ey) * (1.0 - front.a);
   c = c * (1.0 + c * 0.05) / (1.0 + c * 0.17); // a soft shoulder, so the brightest paper keeps its tooth
   o = vec4(toSrgb(c) + dither(gl_FragCoord.xy), 1.0);
 }`;
@@ -2777,13 +2814,21 @@ class RedlinePlate implements Tex {
     this.gl = gl;
     this.tex = gl.createTexture()!;
   }
-  send(c: HTMLCanvasElement) {
+  /** Send the whole canvas, or only a box of it: x, y, width, height. */
+  send(c: HTMLCanvasElement, box?: readonly number[]) {
     const { gl } = this;
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    if (c.width === this.width && c.height === this.height) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    const same = c.width === this.width && c.height === this.height;
+    if (same && box) {
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, box[0]);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, box[1]);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, box[0], box[1], box[2], box[3], gl.RGBA, gl.UNSIGNED_BYTE, c);
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    } else if (same) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, c);
     else {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c);
       this.width = c.width;
@@ -2803,13 +2848,19 @@ interface RedlineShot {
   /** Point the lens is focused on. */
   sharp: Vec3;
   lens: number;
-  pull: [Vec3, Vec3];
+  /** Where the top sheet is, how far it goes while the shutter is open, and its height above the pile. */
+  pull: Vec3;
+  rush: Vec3;
+  lift: number;
   next: Vec3;
+  /** Is there any wax on the page? */
+  waxed: boolean;
   lamp: Vec3;
   aim: Vec3;
   paper: string;
   desk: string;
   red: string;
+  /** Point and direction of the pencil when the shutter opens and when it closes. */
   tip: [Vec3, Vec3];
   dir: [Vec3, Vec3];
   girth: number;
@@ -2820,6 +2871,7 @@ interface RedlineShot {
 }
 
 const REDLINE_PILE: Vec3 = [9, 13, 0.012]; // how the next proof lies under the first
+const REDLINE_GRAIN = 0.8; // units per texel of the paper's tooth, the same for wax and scene
 
 class RedlineScene {
   readonly print: RedlinePlate;
@@ -2827,15 +2879,19 @@ class RedlineScene {
   readonly under: RedlinePlate;
   private stamp: RedlinePlate;
   private g: GL;
-  private program;
+  private pencil;
+  private picture;
   private grit: Tex;
+  private layer: Target;
   constructor(canvas: HTMLCanvasElement) {
     const g = (this.g = new GL(canvas));
-    this.program = g.program(quadVert, redlineFrag);
+    this.pencil = g.program(quadVert, redlinePencilFrag);
+    this.picture = g.program(quadVert, redlineFrag);
     this.print = new RedlinePlate(g.gl);
     this.wax = new RedlinePlate(g.gl);
     this.under = new RedlinePlate(g.gl);
     this.stamp = new RedlinePlate(g.gl);
+    this.layer = g.target(4, 4, { float: true });
     this.grit = g.texture({ data: redlineGrit(), width: 256, height: 256, channels: 4 }, { repeat: true, mipmap: true });
     // Foil on the barrel.
     const c = document.createElement('canvas');
@@ -2851,30 +2907,53 @@ class RedlineScene {
   }
   draw(s: RedlineShot, sheet: [number, number]) {
     const { g } = this;
-    const { camera: c } = s;
+    const { gl } = g;
+    const { camera: c, reach, girth } = s;
+    const { width: W, height: H } = g.canvas;
     const rgb = (css: string) => linear(css).slice(0, 3);
-    const n = s.still ? 32 : s.quality > 0.8 ? 12 : s.quality > 0.5 ? 9 : 6;
+    const mid = (a: Vec3, b: Vec3): Vec3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
     const focus = redlineProject(c, s.sharp)[2];
-    // Which part of the picture the pencil can touch, however much it is out of focus.
-    const { reach } = s;
-    const ends = s.girth ? [0, 1].map((i) => {
-      const at = s.tip.map((p, j) => redlineProject(c, add3(p, s.dir[j], i * reach)));
-      const [x, y, z] = [0, 1, 2].map((a) => (at[0][a] + at[1][a]) / 2);
-      const wide = (s.girth * 1.15 + (s.lens * Math.abs(z - focus)) / focus) / (z * c.tan) + Math.hypot((at[0][0] - at[1][0]) * c.aspect, at[0][1] - at[1][1]) / 2;
-      return { x: x * c.aspect, y, wide: wide + 8 / g.canvas.height };
-    }) : [{ x: 9, y: 9, wide: 0 }, { x: 9, y: 9, wide: 0 }];
+    const tip = mid(...s.tip), dir = unit3(mid(...s.dir));
+    const common = {
+      res: [W, H], eye: c.eye, fwd: c.fwd, right: c.right, up: c.up, tanY: c.tan,
+      lamp: s.lamp, aim: s.aim, power: 1.22, paper: rgb(s.paper), red: rgb(s.red), tip, dir, girth, reach,
+    };
     g.blend('off');
+    // Both ends of the pencil in the picture: where, how wide, how blurred, how far they move. All of it is linear in between.
+    const ends = [0, reach].map((far) => {
+      const at = [0, 1].map((i) => redlineProject(c, add3(s.tip[i], s.dir[i], far)));
+      const [x, y, z] = redlineProject(c, add3(tip, dir, far));
+      return { x: x * c.aspect, y, half: (girth * 1.15) / (z * c.tan), haze: (s.lens / c.tan) * (1 / focus - 1 / z), dx: (at[1][0] - at[0][0]) * c.aspect, dy: at[1][1] - at[0][1] };
+    });
+    if (girth) {
+      g.resize(this.layer, W, H);
+      g.begin(this.layer);
+      const edge = (k: 'x' | 'y', by: 1 | -1, size: number, off: number) => {
+        const v = by * Math.max(...ends.map((e) => by * e[k] + e.half));
+        return clamp(Math.round((v * H + off) / 2) + by * 2, 0, size);
+      };
+      const x0 = edge('x', -1, W, W), x1 = edge('x', 1, W, W), y0 = edge('y', -1, H, H), y1 = edge('y', 1, H, H);
+      if (x1 > x0 && y1 > y0) {
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(x0, y0, x1 - x0, y1 - y0);
+        const near = redlineProject(c, add3(tip, dir, girth * 15))[2];
+        this.pencil.use({ ...common, stamp: this.stamp, finer: Math.max(0, Math.log2(((2 * near * c.tan) / H / (girth * 13)) * 1024)) });
+        g.draw();
+        gl.disable(gl.SCISSOR_TEST);
+      }
+      gl.bindTexture(gl.TEXTURE_2D, this.layer.tex);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    }
     g.begin(null);
-    this.program.use({
-      print: this.print, wax: this.wax, under: this.under, grit: this.grit, stamp: this.stamp,
-      res: [g.canvas.width, g.canvas.height], eye: c.eye, fwd: c.fwd, right: c.right, up: c.up, tanY: c.tan,
-      lens: s.lens, focus, samples: n, settle: s.still ? 7 : 4,
-      sheet, texel: this.print.width / sheet[0], gritScale: 1 / (256 * 0.6),
-      pullA: s.pull[0], pullB: s.pull[1], next: s.next, pile: REDLINE_PILE,
-      lamp: s.lamp, aim: s.aim, lampSize: 85, power: 1.22,
-      paper: rgb(s.paper), desk: rgb(s.desk), red: rgb(s.red),
-      tipA: s.tip[0], tipB: s.tip[1], dirA: s.dir[0], dirB: s.dir[1], girth: s.girth, reach,
-      zone: [ends[0].x, ends[0].y, ends[1].x, ends[1].y], zoneWide: [ends[0].wide, ends[1].wide],
+    const [a, b] = ends;
+    this.picture.use({
+      ...common, print: this.print, wax: this.wax, under: this.under, grit: this.grit, layer: this.layer,
+      lens: s.lens, focus, taps: s.still ? 16 : s.quality > 0.8 ? 9 : s.quality > 0.5 ? 7 : 5, pencilTaps: s.still ? 32 : s.quality > 0.8 ? 16 : s.quality > 0.5 ? 12 : 9,
+      sheet, texel: this.print.width / sheet[0], gritScale: 1 / (256 * REDLINE_GRAIN), waxed: s.waxed ? 1 : 0,
+      pull: s.pull, rush: s.rush, lift: s.lift, next: s.next, pile: REDLINE_PILE,
+      lampSize: 85, desk: rgb(s.desk),
+      zone: [a.x, a.y, b.x, b.y], haze: [a.haze, b.haze, a.half, b.half], smear: [a.dx, a.dy, b.dx, b.dy],
     });
     g.draw();
   }
@@ -2899,6 +2978,86 @@ function redlineGrit(): Uint8Array {
     }
   }
   return out;
+}
+
+/* ====================================================================== pieces/redline/letters */
+
+/**
+ * An editor's own hand for Latin letters and figures: each one as the pencil makes it, fast and in as few
+ * strokes as it takes. Advance first, then the strokes; points are x,y in hundredths of an em, y up from the
+ * baseline. Two points close together make a corner. The slant is added when they are written.
+ */
+const redlineScript: Record<string, string> = {
+  a: '43|36,40 24,46 9,34 6,14 14,0 27,10 37,40 37.5,39 35,14 40,0 52,10',
+  b: '42|11,80 8,40 7,2 7.5,6 14,34 28,44 38,30 34,8 22,-2 9,8',
+  c: '38|35,37 25,46 10,36 6,16 14,0 28,1 42,14',
+  d: '45|36,38 22,45 8,32 7,9 19,-1 32,14 42,82 41.5,78 37,30 37,4 44,-1 54,10',
+  e: '38|8,20 26,25 35,37 26,46 11,36 6,16 14,0 28,0 43,14',
+  f: '28|42,70 34,81 25,68 20,30 13,-26|0,40 20,43 44,47',
+  g: '42|36,38 22,45 8,32 8,11 19,2 32,16 39,43 38.5,41 35,-2 24,-26 8,-24 2,-12',
+  h: '44|11,80 8,40 5,0 5.5,2 14,32 26,45 35,36 33,10 39,-1 50,10',
+  i: '22|10,44 7,14 12,-1 25,10|15,63 16,60 17,56',
+  j: '22|17,44 14,0 4,-26 -10,-18|21,63 22,60 23,56',
+  k: '42|11,80 8,40 5,0|39,46 20,29 9,22 9.5,21.5 24,10 46,-3',
+  l: '22|13,80 8,36 9,5 17,-1 28,10',
+  m: '64|5,43 6,22 3,0 3.5,2 12,34 21,45 27,34 25,0 25.5,2 34,34 45,45 51,34 49,8 55,-1 66,10',
+  n: '44|5,43 6,22 3,0 3.5,2 12,32 24,45 34,36 32,10 38,-1 50,10',
+  o: '41|33,41 21,46 8,32 7,11 18,-1 33,9 37,30 28,44 19,41 26,33 46,38',
+  p: '42|7,45 6,10 1,-30 2,-26 8,20 18,42 31,44 37,27 29,5 16,0 7,8',
+  q: '42|36,38 22,45 8,32 8,9 19,0 31,14 39,45 38.5,42 35,0 33,-30 47,-14',
+  r: '33|5,43 6,22 3,0 3.5,2 10,28 21,44 37,41',
+  s: '34|33,40 22,47 11,39 15,27 28,17 26,3 13,-2 0,7',
+  t: '32|21,76 14,38 13,9 21,-1 36,10|-5,45 16,48 52,56',
+  u: '44|7,44 5,14 13,0 26,10 36,45 35.5,42 33,10 39,-1 50,10',
+  v: '38|3,44 11,16 17,0 17.5,0.5 28,26 42,50',
+  w: '58|3,44 7,14 13,0 13.5,0.5 24,22 28,38 28.5,37 31,12 37,0 37.5,0.5 50,26 60,50',
+  x: '40|3,44 18,22 42,-2|40,47 20,22 -2,-3',
+  y: '42|5,44 7,18 19,9 31,22 39,46 38.5,43 33,2 20,-27 0,-20',
+  z: '42|5,42 21,45 38,42 37.5,41 20,20 3,1 3.5,0.5 20,2 48,0',
+  A: '58|0,-2 20,40 35,78 35.5,77 42,38 54,-3|6,26 28,29 62,34',
+  B: '52|12,75 9,36 7,0|2,68 26,79 43,65 32,44 14,40 14.5,39.5 42,36 49,17 32,-1 3,2',
+  C: '54|52,63 39,77 18,63 6,32 14,4 33,-2 56,14',
+  D: '58|13,75 9,36 7,0|0,69 28,77 54,57 54,25 33,1 2,1',
+  E: '50|48,74 20,73 19.5,72 13,36 9,1 9.5,0.5 30,0 56,5|11,38 28,39 48,43',
+  F: '48|14,73 11,36 7,-3|5,71 30,73 60,79|12,39 26,40 48,44',
+  G: '58|52,63 38,77 18,63 6,32 14,4 34,-1 50,13 53,34 52.5,33 44,33 32,31',
+  H: '60|13,76 9,36 5,-2|56,80 50,38 48,-3|3,35 30,38 62,43',
+  I: '24|17,77 13,36 9,-2',
+  J: '42|39,77 36,30 27,2 12,-2 0,14',
+  K: '54|13,76 9,36 5,-2|54,78 28,47 10,34 10.5,33.5 30,18 62,-5',
+  L: '46|13,78 9,36 7,1 7.5,0.5 26,0 54,5',
+  M: '70|1,-3 8,36 15,76 15.5,75 24,38 32,17 32.5,18 46,46 61,78 60.5,76 61,36 66,-3',
+  N: '60|1,-4 8,34 14,75 14.5,74 28,38 47,0 47.5,1 55,40 70,86',
+  O: '60|35,76 16,66 5,34 14,4 32,-2 52,18 56,50 43,75 25,73',
+  P: '48|13,76 9,36 5,-3|0,67 26,79 47,66 41,44 24,34 9,36',
+  Q: '60|35,76 16,66 5,34 14,4 32,-2 52,18 56,50 43,75 25,73|32,17 48,0 68,-12',
+  R: '52|13,76 9,36 5,-2|0,67 26,79 45,66 39,46 12,37 12.5,36.5 34,16 60,-6',
+  S: '46|46,65 32,77 14,67 16,49 36,35 43,16 29,-2 10,0 -2,14',
+  T: '54|29,75 25,36 21,-3|-3,70 28,74 68,81',
+  U: '58|8,75 6,26 18,0 36,6 48,36 55,78',
+  V: '54|3,75 16,34 26,-2 26.5,-1 42,40 62,84',
+  W: '78|3,75 12,30 20,-2 20.5,-1 32,28 38,52 38.5,51 44,22 52,-2 52.5,-1 66,40 82,84',
+  X: '54|5,75 28,36 58,-3|56,79 28,36 -3,-3',
+  Y: '52|3,75 14,52 28,37|56,80 36,46 16,-4',
+  Z: '56|3,71 28,74 53,73 52.5,72 28,36 2,1 2.5,0.5 28,0 62,4',
+  0: '48|31,73 14,61 6,32 14,4 28,-1 42,20 44,50 32,72 19,69',
+  1: '30|5,55 23,76 22.5,74 18,36 13,-3',
+  2: '48|6,57 20,75 38,65 32,38 3,1 3.5,0.5 22,2 52,0',
+  3: '46|7,67 26,76 38,61 17,41 17.5,40.5 42,30 36,6 18,-2 -2,8',
+  4: '50|31,76 18,46 3,25 3.5,24.5 26,26 52,31|39,52 34,20 31,-8',
+  5: '48|48,77 16,73 15.5,72 10,42 10.5,42.5 32,46 42,26 30,2 12,-2 -2,8',
+  6: '44|39,75 18,52 6,22 16,0 34,4 38,24 24,37 9,22',
+  7: '46|3,70 24,73 46,74 45.5,73 26,36 13,-5',
+  8: '46|36,63 22,76 10,61 24,42 38,22 24,-1 6,14 18,36 37,56 32,69',
+  9: '44|38,61 24,75 8,59 18,40 34,50 39,66 38.5,64 34,30 25,-5',
+};
+
+/** Strokes as x, y, thickness in em, y down; undefined for anything this hand does not know. */
+function redlineLetter(ch: string): { strokes: number[][]; w: number } | undefined {
+  const s = Object.hasOwn(redlineScript, ch) ? redlineScript[ch] : '';
+  if (!s) return undefined;
+  const [w, ...strokes] = s.split('|');
+  return { w: +w / 100, strokes: strokes.map((q) => q.split(' ').flatMap((p) => { const [x, y] = p.split(','); return [+x / 100, -y / 100, 1]; })) };
 }
 
 /* ==================================================================================== core/sdf */
@@ -3087,6 +3246,8 @@ interface RedlineGlyph {
   strokes: number[][];
   /** Advance width in em. */
   w: number;
+  /** Written by the built-in hand, which leans and joins its letters. */
+  own?: boolean;
 }
 
 const REDLINE_EM = 84; // raster size used for thinning
@@ -3370,11 +3531,13 @@ function redlineOrder(list: number[][]): number[][] {
   return sort(items).map((q) => q.p);
 }
 
-/** Strokes for one grapheme in a pen-like font. */
+/** Strokes for one grapheme: Latin letters as the editor writes them, the rest from a pen-like font. */
 function redlineGlyph(ch: string, font: string): RedlineGlyph {
   const id = `${font}\u0000${ch}`;
   const known = redlineGlyphs.get(id);
   if (known) return known;
+  const letter = redlineLetter(ch);
+  if (letter) { redlineGlyphs.set(id, { ...letter, own: true }); return redlineGlyphs.get(id)!; }
   const r = rasterize(ch, font, REDLINE_EM, 3);
   const { width: w, height: h, data } = r;
   const field = distanceField(r);
@@ -3474,6 +3637,8 @@ function redlinePace(d: RedlineDiff, neat: number): RedlinePace {
 interface RedlineNoteGlyph { a: number; x: number; y: number; size: number; turn: number }
 interface RedlineMark { strokes: RedlineStroke[]; notes: RedlineNoteGlyph[] }
 
+const REDLINE_NOTE = 0.86; // size of written Latin letters, in ems of the headline
+
 /** What may not begin a line, or a piece of a handwritten line. */
 const REDLINE_NOT_FIRST = /^[、。，．・：；？！）〕］｝〉》」』】’”…‥—～ー々!),.:;?\]}%]$/;
 const REDLINE_DOT = /^[，、。．；：]$/;
@@ -3513,7 +3678,7 @@ function redlineWrite(chars: string[], spaced: boolean[], x: number, y: number, 
     const wide = isCjk(ch);
     // No two glyphs sit, lean or measure quite the same.
     const s = size * (1 + J(1) * (0.03 + 0.09 * loose));
-    const lean = -0.06 + J(2) * (0.03 + 0.09 * loose);
+    const lean = (g.own ? 0.2 : -0.06) + J(2) * (0.03 + 0.09 * loose);
     const turn = -0.035 + J(3) * (0.02 + 0.07 * loose);
     const by = y + J(4) * size * (0.02 + 0.07 * loose);
     const cos = Math.cos(turn), sin = Math.sin(turn);
@@ -3554,7 +3719,7 @@ function redlineWrite(chars: string[], spaced: boolean[], x: number, y: number, 
           strokes.push(redlineStroke([last[0], last[1], (last[0] + pts[0]) / 2 + dy * 0.12, (last[1] + pts[1]) / 2 - dx * 0.12, pts[0], pts[1]], { ...hand, width: hand.width * 0.5, seed: seed + n }, { gap: 0, flick: 0.1, weight: 0.36, haste: 2, scale: s, glyph: notes.length }));
         }
       }
-      strokes.push(redlineStroke(pts, { ...hand, seed: seed + n }, { stride: 3, gap: n ? 0.035 : 0.07, flick: down && end > 0.3 ? 0.75 : 0.25, scale: s, glyph: notes.length }));
+      strokes.push(redlineStroke(pts, { ...hand, seed: seed + n }, { stride: 3, gap: n ? 0.035 : 0.07, flick: down && end > 0.3 && !g.own ? 0.75 : 0.25, swell: g.own ? 1 : 0.5, scale: s, glyph: notes.length }));
       last = pts.slice(-3);
     });
     notes.push({ a: first + k, x: pen, y: by, size: s, turn });
@@ -3594,7 +3759,7 @@ function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace): Redli
     const chars = d.after.slice(e.a0, e.a1);
     const spaced = d.spaced.slice(e.a0, e.a1);
     const ring = chars.length === 1 && redlineIsPunct(chars[0]);
-    const size = S * (isCjk(chars[0]) ? 0.66 : 0.64) * (ring ? 1.15 : 1) * (d.before.length ? 1 : 1.3);
+    const size = S * (isCjk(chars[0]) ? 0.7 : REDLINE_NOTE) * (ring ? 1.15 : 1) * (d.before.length ? 1 : 1.3);
     let spans: RedlineSpan[];
     if (e.kind === 'insert') {
       const prev: Glyph | undefined = block.glyphs[e.b0 - 1];
@@ -3730,9 +3895,9 @@ function redlineMarks(d: RedlineDiff, block: TextBlock, sp: RedlineSpace): Redli
       const s = slips.find((v) => v.edit === k)!;
       if (d.before.length) {
         // A wedge driven between two letters, holding the new words up.
-        const tip = q.y - S * (q.wide ? 0.6 : 0.42), top = s.y + S * 0.07;
+        const tip = q.y - S * (q.wide ? 0.6 : 0.42), top = s.y + S * (q.wide ? 0.07 : 0.13);
         const reach = Math.min(S * 0.3, s.w * 0.5 + S * 0.06);
-        pull([q.x - reach * 0.8 + J(1, S * 0.03), top - S * 0.02, q.x - reach * 0.3, (top + tip) / 2, q.x + J(2, S * 0.015), tip, q.x + reach * 0.35, (top + tip) / 2 - S * 0.03, q.x + reach + J(3, S * 0.05), top - S * 0.09], { flick: 0.8, haste: 0.9 });
+        pull([q.x - reach * (q.wide ? 0.8 : 0.5) + J(1, S * 0.03), top - S * 0.02, q.x - reach * (q.wide ? 0.3 : 0.2), (top + tip) / 2, q.x + J(2, S * 0.015), tip, q.x + reach * 0.35, (top + tip) / 2 - S * 0.03, q.x + reach + J(3, S * 0.05), top - S * 0.09], { flick: 0.8, haste: 0.9 });
       }
     }
 
@@ -3895,6 +4060,46 @@ function redlineSetting(before: string, after: string, o: RedlineBox): [TextBloc
   return blocks;
 }
 
+/* ========================================================================= pieces/redline/grip */
+
+/** How the pencil is held: the way its barrel goes on the page (0 = to the right, π/2 = towards the reader), and how steeply. */
+interface RedlineGrip { turn: number; rise: number }
+
+/**
+ * An editor does not cover the sentence being corrected. Try a handful of grips and keep the one whose
+ * barrel hides the fewest letters from the camera, all along the way the point has to go.
+ */
+function redlineGrip(c: RedlineCamera, way: { x: number; y: number }[], letters: [number, number, number, number][], lamp: Vec3, girth: number, last?: RedlineGrip): RedlineGrip {
+  let best: RedlineGrip = { turn: 0.5, rise: 0.5 };
+  let least = Infinity;
+  const stops = way.length > 7 ? Array.from({ length: 7 }, (_, i) => way[Math.round((i * (way.length - 1)) / 6)]) : way;
+  const covered = (x: number, y: number, r: number) => letters.some((b) => x > b[0] - r && x < b[2] + r && y > b[1] - r && y < b[3] + r);
+  for (const rise of [0.36, 0.5, 0.66]) {
+    for (let k = -5; k <= 5; k++) {
+      const turn = 0.2 + k * 0.24;
+      const d: Vec3 = [Math.cos(rise) * Math.cos(turn), Math.cos(rise) * Math.sin(turn), Math.sin(rise)];
+      const facing = clamp(-(d[0] * c.fwd[0] + d[1] * c.fwd[1] + d[2] * c.fwd[2]));
+      let cost = facing ** 2 * 5 + Math.abs(turn - 0.1) * 1.2 + (last ? Math.abs(turn - last.turn) * 0.7 : 0);
+      for (const q of stops) {
+        let seen = 0;
+        for (let far = girth * 3; far < 1600; far += girth * 1.5) {
+          const p: Vec3 = [q.x + d[0] * far, q.y + d[1] * far, d[2] * far];
+          const [x, y] = redlineProject(c, p);
+          if (Math.abs(x) > 1 || Math.abs(y) > 1) break;
+          seen++;
+          // What the camera would see there, and where the shadow falls.
+          const hide = c.eye[2] / (c.eye[2] - p[2]), dark = lamp[2] / Math.max(1, lamp[2] - p[2]);
+          if (covered(c.eye[0] + (p[0] - c.eye[0]) * hide, c.eye[1] + (p[1] - c.eye[1]) * hide, girth)) cost += 1.6 / stops.length;
+          if (covered(lamp[0] + (p[0] - lamp[0]) * dark, lamp[1] + (p[1] - lamp[1]) * dark, 0)) cost += 0.2 / stops.length;
+        }
+        cost += Math.max(0, 9 - seen) * 0.5 / stops.length; // a stub is no pencil
+      }
+      if (cost < least) { least = cost; best = { turn, rise }; }
+    }
+  }
+  return best;
+}
+
 /* ============================================================================== pieces/redline */
 
 /**
@@ -3909,7 +4114,7 @@ const params = {
   after: text('Not the\nfinal draft.', '定稿', { multiline: true, max: REDLINE_MAX, hint: '校對符號由兩句的差異決定' }),
   slug: text('Front page    Headline    2nd proof', '頁眉', { max: 60, hint: '印在版面上緣的稿名與校次' }),
   font: font('800 "Source Serif 4", "Source Serif Pro", Charter, "Iowan Old Style", Georgia, "Noto Serif TC", "Songti TC", "PMingLiU", serif', '標題字體'),
-  hand: font('"Iansui", "Klee One", "Bradley Hand", "Segoe Print", "Kaiti TC", "BiauKai", "DFKai-SB", cursive', '手寫字體', { hint: '只取骨架，實際筆畫由鉛筆重畫' }),
+  hand: font('"Iansui", "Klee One", "Bradley Hand", "Segoe Print", "Kaiti TC", "BiauKai", "DFKai-SB", cursive', '手寫字體', { hint: '中文取這個字體的骨架；英文字母與數字是內建的編輯手寫' }),
   paper: color('#f4f4f2', '紙色'),
   ink: color('#0a0a0a', '油墨顏色'),
   pencil: color('#f0240a', '紅筆顏色'),
@@ -3918,10 +4123,11 @@ const params = {
   pressure: num(0.65, '下筆力道', { min: 0, max: 1, hint: '越重，線越粗、紙紋越淺' }),
   view: num(0.62, '視角', { min: 0, max: 1, hint: '0 = 正上方，1 = 貼近桌面從側面看' }),
   focus: num(0.5, '景深', { min: 0, max: 1, hint: '越高，前後越模糊；焦點跟著筆尖' }),
-  lamp: num(-125, '燈的方位', { min: -180, max: 180, step: 5, unit: '°', hint: '−90 = 紙的上方，0 = 右邊' }),
+  lamp: num(-165, '燈的方位', { min: -180, max: 180, step: 5, unit: '°', hint: '−90 = 紙的上方，0 = 右邊' }),
 };
 type Options = Values<typeof params> & CommonOptions;
 
+const REDLINE_READ = 1.25; // the sentence is read before anyone touches it
 const REDLINE_WIDE = 1000; // the type area is this many units wide, whatever the stage
 
 /** Timing. Each correction takes as long as its handwriting needs; everything after follows from that. */
@@ -3931,7 +4137,7 @@ function score(o: Options, n: number): Score {
   const pace = redlinePace(d, o.neat);
   const crowd = Math.min(1, 6 / Math.max(1, E)); // many corrections: shorter ways between them
   const pen: Key[] = [];
-  let t = E ? 0.95 : 0.9;
+  let t = REDLINE_READ;
   d.edits.forEach((_, k) => {
     // The second one takes a thought; after that the hand knows where it is going.
     if (k) t += (k === 1 ? 0.52 : 0.36) * Math.max(0.4, crowd);
@@ -3939,17 +4145,17 @@ function score(o: Options, n: number): Score {
   });
   const done = t;
   if (E) t += 0.12;
-  pen.push({ t, v: E, e: 'linear' }, { t: (t += 0.95), v: E + 1 });
-  const tap = t - 0.95 * (1 - REDLINE_TAPS[1]); // the second tap sets the type moving
+  pen.push({ t, v: E, e: 'linear' }, { t: (t += 0.85), v: E + 1 });
+  const tap = t - 0.85 * (1 - REDLINE_TAPS[1]); // the second tap sets the type moving
   const drops = Math.max(1, d.edits.reduce((s, e) => s + (e.kind === 'swap' ? 0 : e.a1 - e.a0), 0));
   const rush = Math.min(1, 14 / Math.max(1, n)); // long sentences share the same second
   const fall = Math.min(0.06, 0.4 / drops);
   const gone = E ? tap : t;
-  const hold = gone + (E ? 2.65 : 2);
+  const hold = gone + (E ? 2.45 : 2);
   return {
     tracks: {
       pen: { label: '校對', unit: '處', count: 1, keys: pen },
-      hand: { label: '鉛筆進出', count: 1, keys: [{ t: 0.1, v: 0, e: [0.2, 0.6, 0.25, 1] }, { t: 0.85, v: 1, e: 'hold' }, { t: hold, v: 1, e: [0.55, 0, 0.85, 0.5] }, { t: hold + 0.42, v: 0 }] },
+      hand: { label: '鉛筆進出', count: 1, keys: [{ t: 0.62, v: 0, e: [0.2, 0.6, 0.25, 1] }, { t: REDLINE_READ - 0.05, v: 1, e: 'hold' }, { t: hold, v: 1, e: [0.55, 0, 0.85, 0.5] }, { t: hold + 0.42, v: 0 }] },
       clear: { label: '收去筆跡', each: Math.min(0.07, 0.4 / Math.max(1, E)), count: Math.max(1, E), keys: [{ t: gone, v: 0, e: [0.5, 0, 0.3, 1] }, { t: gone + 0.4, v: 1 }] },
       reflow: { label: '重排', unit: '字', each: 0.016 * rush, keys: [{ t: gone + 0.1, v: 0, e: [0.5, -0.12, 0.2, 1.06] }, { t: gone + 0.82, v: 1 }] },
       drop: { label: '補字落位、上墨', unit: '字', each: fall, count: drops, keys: [{ t: gone + 0.08, v: 0, e: [0.45, -0.3, 0.7, 0.7] }, { t: gone + 0.6, v: 1, e: 'linear' }, { t: gone + 0.74, v: 1, e: [0.3, 0, 0.5, 1] }, { t: gone + 1.35, v: 2 }] },
@@ -3957,7 +4163,7 @@ function score(o: Options, n: number): Score {
       camera: { label: '鏡頭', count: 1, keys: [{ t: 0, v: 0, e: [0.3, 0.2, 0.7, 0.9] }, { t: hold, v: 1, e: curves.swing }, { t: hold + 0.95, v: 0 }] },
       pull: { label: '抽換校樣', count: 1, keys: [{ t: hold + 0.1, v: 0, e: [0.5, 0, 0.6, 0.3] }, { t: hold + 0.24, v: -0.012, e: [0.6, 0, 0.5, 0.95] }, { t: hold + 0.86, v: 1 }] },
     },
-    marks: E ? [{ t: 0.95, label: '下筆' }, { t: done, label: '改完' }, { t: tap, label: '敲兩下' }, { t: gone + 0.6, label: '補字落定' }] : [{ t: tap, label: '敲兩下' }],
+    marks: E ? [{ t: REDLINE_READ, label: '下筆' }, { t: done, label: '改完' }, { t: tap, label: '敲兩下' }, { t: gone + 0.6, label: '補字落定' }] : [{ t: tap, label: '敲兩下' }],
     hold,
     end: hold + 0.95,
   };
@@ -4000,8 +4206,23 @@ function redlineLayer(): RedlineLayer {
   return { canvas, ctx: canvas.getContext('2d')! };
 }
 
+/**
+ * Hairlines and small print need pixels more than they need samples. A slow graphics card is given a coarser
+ * picture, but this one never goes below 0.8 pixels per CSS pixel on a small stage.
+ * The size is therefore set here, where the quality of the frame is known, and not from outside.
+ */
+function redlineOwnSize(c: HTMLCanvasElement): (w: number, h: number) => void {
+  const real = (['width', 'height'] as const).map((k) => {
+    const own = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, k)!;
+    Object.defineProperty(c, k, { configurable: true, get: () => own.get!.call(c), set: () => {} });
+    return (v: number) => { const n = Math.max(1, Math.round(v)); if (c[k] !== n) own.set!.call(c, n); };
+  });
+  return (w, h) => { real[0](w); real[1](h); };
+}
+
 function mount(host: Host<Values<typeof params>>): Renderer {
   const view = host.canvas();
+  const resize = redlineOwnSize(view);
   const scene = new RedlineScene(view);
   // Rules the page has for p or span must not reach this text, hence the plain element and inline styles.
   const copy = document.createElement('div');
@@ -4016,6 +4237,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let dryKey = '';
   let typeKey = '';
   let waxKey = '';
+  let liveKey = '';
 
   let d: RedlineDiff = redlineDiff('', '');
   let A!: TextBlock;
@@ -4024,6 +4246,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let grown = 1; // size of the corrected version, relative to S
   let sheet: [number, number] = [1400, 1100];
   let k = 1; // canvas pixels per unit
+  let headY = 0; // baseline of the running head
   let ox = 0;
   let oy = 0;
   let frame: [number, number, number, number] = [0, 0, 1, 1]; // what the picture must show
@@ -4032,6 +4255,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let queue: { s: RedlineStroke; mark: number }[] = [];
   let taps: { x: number; y: number } = { x: 0, y: 0 };
   let rest: { x: number; y: number; turn: number } = { x: 0, y: 0, turn: 0 };
+  let grips: RedlineGrip[] = []; // how the pencil is held for each correction, and for the taps
   let girth = 20;
   let red!: RedlineWax;
   let version = 0;
@@ -4039,7 +4263,6 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let rgbRed = [0, 0, 0];
   let notesOf = new Map<number, { x: number; y: number; size: number; turn: number }>();
   let byAfter = new Map<number, RedlineType>();
-  const grain = 0.6; // units per texel of the paper's tooth, the same for wax and scene
 
   /* ---- building ---- */
   function set() {
@@ -4069,21 +4292,24 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.strokeStyle = ctx.fillStyle = o.ink;
-    const left = ox, right = W - ox, y = oy - 74;
-    ctx.fillRect(left, y - 34, right - left, 2.4);
-    let px = 27;
+    const left = ox, right = W - ox;
+    const css = (frame[2] - frame[0]) / (host.width * 0.86); // units per CSS pixel
+    let px = Math.max(29, 16 * css); // small stage, larger print
+    const line = Math.max(2.4, 1.1 * css), y = headY;
+    ctx.fillRect(left, y - px * 1.25, right - left, line);
     const plainFont = o.font.replace(/^((?:(?:normal|italic|oblique|bold|[1-9]\d\d)\s+)*)/, '');
     const slug = redlineCrop(o.slug, 60);
     ctx.font = fontAt(`600 ${plainFont}`, px);
     const wide = ctx.measureText(slug).width;
     if (wide > (right - left) * 0.8) { px *= ((right - left) * 0.8) / wide; ctx.font = fontAt(`600 ${plainFont}`, px); }
+    if (px < 8 * css) return; // nobody could read it
     // Spread over the measure, as a running head is.
     const parts = slug.split(/\s{2,}/).filter(Boolean);
     parts.forEach((s, i) => {
       const w = ctx.measureText(s).width;
       ctx.fillText(s, parts.length < 2 ? left : left + (right - left - w) * (i / (parts.length - 1)), y);
     });
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = Math.max(1.5, 0.9 * css);
     const m = 30, l = 34;
     ctx.beginPath();
     for (const [x, q, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) {
@@ -4138,25 +4364,43 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       // The sheet runs out of the picture on the right; its left edge stays in sight.
       sheet = [Math.max(REDLINE_WIDE, (height * slant * aspect) / 0.8) + ox * 2, Math.max(tall + 500, height * 1.16)];
       oy = 250 + (sheet[1] - tall - 500) * 0.36;
-      const pen: RedlineHand = { width: S * (0.05 + 0.03 * o.pressure + 0.012 * (1 - o.neat)), pressure: o.pressure, neat: o.neat, seed: o.seed };
+      // Room for the running head above anything written over the first line.
+      const extra = Math.max(0, S * 0.8 + 170 - oy);
+      oy += extra;
+      sheet[1] += extra;
+      const pen: RedlineHand = { width: S * (0.062 + 0.05 * o.pressure + 0.012 * (1 - o.neat)), pressure: o.pressure, neat: o.neat, seed: o.seed };
       marks = redlineMarks(d, B, { S, x: ox, y: oy, left: ox * 0.5, right: sheet[0] - ox * 0.5, hand: pen, handFont: o.hand, pace: redlinePace(d, o.neat) });
       queue = marks.flatMap((q, i) => q.strokes.map((s) => ({ s, mark: i })));
       girth = clamp(S * 0.115, 13, 30);
 
       const top = Math.min(...[A, B].map((b) => (b.lines[0]?.y ?? S) - b.size * 0.74));
       const foot = Math.max(...[A, B].map((b) => (b.lines[b.lines.length - 1]?.y ?? S) + b.size * 0.22));
-      const head = d.edits.some((e) => e.kind !== 'delete' && e.kind !== 'swap') ? S * (B.glyphs.some((g) => g.cjk) ? 0.72 : 0.34) : S * 0.1;
+      const notes = marks.flatMap((m) => m.notes);
+      const head = Math.max(S * 0.1, oy + top - Math.min(1e6, ...notes.map((q) => q.y - q.size * 0.8)));
       frame = [ox, oy + top - head, ox + inkRight, oy + foot + S * 0.12];
+      headY = Math.min(oy - 74, frame[1] - 26);
       const tail = B.lines[B.lines.length - 1];
-      taps = { x: Math.min(ox + (tail ? tail.x + tail.w : 0) + S * 0.32, sheet[0] - 60), y: oy + (tail?.y ?? S) - S * 0.1 };
+      const foothold = oy + (tail?.y ?? S), beside = ox + (tail ? tail.x + tail.w : 0) + S * 0.32;
+      // Beside the last line, or below it where that line fills the picture.
+      taps = beside < frame[2] ? { x: Math.min(beside, sheet[0] - 60), y: foothold - S * 0.1 } : { x: frame[2] - S * 0.5, y: foothold + S * 0.3 };
       const end = A.lines[A.lines.length - 1];
       const low = oy + (end?.y ?? S) + A.size * 0.2;
       rest = { x: ox + REDLINE_WIDE * 0.42, y: Math.max(low + girth * 3, Math.min(frame[3] - S * 0.1, low + S * 0.55)), turn: -0.09 };
       set();
       version++;
     }
+    if (planned || has('lamp')) {
+      const eye = redlineCamera(frame, W / H, o.view, 0.89);
+      const boxes = B.glyphs.map((g): [number, number, number, number] => [ox + g.x, oy + g.y - S * (g.cjk ? 0.86 : 0.7), ox + g.x + g.w, oy + g.y + S * 0.04]);
+      grips = [];
+      for (const m of [...marks.map((q) => q.strokes), []]) {
+        const way = m.length ? m.flatMap((q) => [0, 0.5, 1].map((u) => { const i = Math.round(u * (q.n - 1)); return { x: q.x[i], y: q.y[i] }; })) : [taps];
+        grips.push(redlineGrip(eye, way, boxes, lampAt().lamp, girth, grips[grips.length - 1]));
+      }
+    }
     // As many pixels as the picture will show, and no more.
-    const want = Math.min(2048 / Math.max(...sheet), (host.width * host.dpr * 1.15) / (frame[2] - frame[0]));
+    // The quality of the moment has no say in it: it changes without a new layout.
+    const want = Math.min(2048 / Math.max(...sheet), (host.width * Math.max(host.dpr, Math.min(1.6, window.devicePixelRatio || 1)) * 1.15) / (frame[2] - frame[0]));
     if (planned || Math.abs(want - k) > 1e-6 || has('ink', 'slug')) {
       k = want;
       for (const l of [plain, type, live, dry]) { l.canvas.width = Math.max(1, Math.round(sheet[0] * k)); l.canvas.height = Math.max(1, Math.round(sheet[1] * k)); }
@@ -4167,7 +4411,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       type.ctx.setTransform(k, 0, 0, k, 0, 0);
       drawLetters(type.ctx, B);
       scene.under.send(type.canvas); // the next proof still has all the mistakes
-      typeKey = waxKey = dryKey = '';
+      typeKey = waxKey = dryKey = liveKey = '';
     }
     if (planned) {
       const m = measurer(o.font, A.size).measureText('國x');
@@ -4208,6 +4452,13 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     return { x: mix(n.x - ox, r.x, lead), y: mix(n.y - oy, r.y, u), size: mix(n.size, A.size, u), flat: 1, turn: mix(n.turn, 0, clamp(u)), seen: smooth(0.42, 0.86, u) };
   }
 
+  /** The part of the sheet where letters and marks can be, in canvas pixels. The rest never changes. */
+  function field(): [number, number, number, number] {
+    const m = S * 0.7, { width, height } = live.canvas;
+    const l = clamp(Math.floor((Math.min(frame[0], ox * 0.5) - m) * k), 0, width - 1), u = clamp(Math.floor((frame[1] - m) * k), 0, height - 1);
+    return [l, u, clamp(Math.ceil((frame[2] + m) * k), l + 1, width) - l, clamp(Math.ceil((frame[3] + m) * k), u + 1, height) - u];
+  }
+
   /** Draw the headline only when a letter has moved since the last time. */
   function setType(t: number, still: boolean) {
     const s = host.score;
@@ -4222,12 +4473,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       return { q, p, dx, dy, wet };
     });
     if (key === typeKey) return;
+    const box = typeKey ? field() : undefined;
     typeKey = key;
     const { ctx, canvas } = type;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(plain.canvas, 0, 0);
+    const [l, u, w, h] = box ?? [0, 0, canvas.width, canvas.height];
+    ctx.clearRect(l, u, w, h);
+    ctx.drawImage(plain.canvas, l, u, w, h, l, u, w, h);
     ctx.font = fontAt(host.opts.font, 100);
     ctx.fontKerning = 'none';
     for (const { q, p, dx, dy, wet } of list) {
@@ -4236,7 +4489,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const n = far < S * 0.012 ? 1 : clamp(Math.ceil(far / (still ? 1.6 : 4)), 3, still ? 24 : 9);
       ctx.fillStyle = `rgb(${rgbInk.map((v, i) => Math.round(mix(v, rgbRed[i], wet))).join(',')})`;
       // Dense enough to stay black where all exposures overlap, thin where the letter only passed by.
-      ctx.globalAlpha = n > 1 ? (1 - 0.1 ** (1 / n)) * p.seen : p.seen;
+      ctx.globalAlpha = n > 1 ? (1 - 0.004 ** (1 / n)) * p.seen : p.seen;
       const f = p.size / 100;
       const c = Math.cos(p.turn) * f * k, z = Math.sin(p.turn) * f * k;
       const cx = p.x + q.half * p.size, cy = p.y - q.mid * p.size;
@@ -4247,7 +4500,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       }
     }
     ctx.globalAlpha = 1;
-    scene.print.send(canvas);
+    scene.print.send(canvas, box);
   }
 
   /** A stroke at progress `u` of its mark. */
@@ -4265,8 +4518,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     if (key === waxKey) return;
     waxKey = key;
     const { ctx, canvas } = live;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let box: number[] | undefined;
     if (!cleared) {
       let full = 0;
       while (full < queue.length && P >= queue[full].mark + queue[full].s.to - 1e-9) full++;
@@ -4278,12 +4530,32 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         dried = 0;
       }
       dry.ctx.setTransform(k, 0, 0, k, 0, 0);
-      while (dried < full) redlineInk(dry.ctx, queue[dried++].s, red, grain);
-      if (full) ctx.drawImage(dry.canvas, 0, 0);
-      ctx.setTransform(k, 0, 0, k, 0, 0);
+      while (dried < full) redlineInk(dry.ctx, queue[dried++].s, red, REDLINE_GRAIN);
       const last = queue[full];
-      if (last && P > last.mark + last.s.from) redlineInk(ctx, last.s, red, grain, { to: strokeEnd(last.s, P - last.mark) });
-    } else if (!over) {
+      // Between two frames of one stroke nothing changes outside it.
+      const same = `${now}|${full}`;
+      if (same === liveKey && last) {
+        let x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0;
+        for (let i = 0; i < last.s.n; i++) { x0 = Math.min(x0, last.s.x[i]); x1 = Math.max(x1, last.s.x[i]); y0 = Math.min(y0, last.s.y[i]); y1 = Math.max(y1, last.s.y[i]); }
+        const rim = girth * 2;
+        const l = clamp(Math.floor((x0 - rim) * k), 0, canvas.width), u = clamp(Math.floor((y0 - rim) * k), 0, canvas.height);
+        const w = clamp(Math.ceil((x1 + rim) * k), 0, canvas.width) - l, h = clamp(Math.ceil((y1 + rim) * k), 0, canvas.height) - u;
+        if (w > 0 && h > 0) box = [l, u, w, h];
+      }
+      liveKey = same;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const [l, u, w, h] = box ?? [0, 0, canvas.width, canvas.height];
+      ctx.clearRect(l, u, w, h);
+      if (full) ctx.drawImage(dry.canvas, l, u, w, h, l, u, w, h);
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      if (last && P > last.mark + last.s.from) redlineInk(ctx, last.s, red, REDLINE_GRAIN, { to: strokeEnd(last.s, P - last.mark) });
+    } else {
+      if (liveKey === 'cleared') box = field();
+      liveKey = 'cleared';
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(...(box ?? [0, 0, canvas.width, canvas.height]) as [number, number, number, number]);
+    }
+    if (cleared && !over) {
       ctx.setTransform(k, 0, 0, k, 0, 0);
       const rich = quality > 0.6;
       marks.forEach((m, i) => {
@@ -4291,7 +4563,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         for (const q of m.strokes) {
           if (q.glyph < 0) {
             // Pulled out from the tail, like a thread.
-            redlineInk(ctx, q, red, grain, { from: smooth(0.1, 1, c) * (q.n - 1), fade: smooth(0.5, 1, c) * 0.6, rich });
+            redlineInk(ctx, q, red, REDLINE_GRAIN, { from: smooth(0.1, 1, c) * (q.n - 1), fade: smooth(0.5, 1, c) * 0.6, rich });
             continue;
           }
           const n = m.notes[q.glyph];
@@ -4307,13 +4579,13 @@ function mount(host: Host<Values<typeof params>>): Renderer {
             ctx.rotate(p.turn - n.turn);
             ctx.scale(g, g);
             ctx.translate(-n.x, -n.y);
-            redlineInk(ctx, q, red, grain, { fade, rich });
+            redlineInk(ctx, q, red, REDLINE_GRAIN, { fade, rich });
             ctx.restore();
-          } else redlineInk(ctx, q, red, grain, { fade, rich });
+          } else redlineInk(ctx, q, red, REDLINE_GRAIN, { fade, rich });
         }
       });
     }
-    scene.wax.send(canvas);
+    scene.wax.send(canvas, box);
   }
 
   /** Where the point is: on the paper while it draws, in the air between marks. `lift` counts in ems. */
@@ -4359,13 +4631,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     }
     const [t0, t1] = redlineWhen(keys, i);
     const to = start(list[0]);
-    if (i === 0) {
-      // Reading: the pencil runs along under the first line, slows down at the mistake and comes down on it.
-      const v = clamp(t / Math.max(0.01, t1));
-      const x0 = ox + S * 0.6, y0 = oy + (B.glyphs[0]?.y ?? S) + S * 0.2;
-      const e = smooth(0.3, 1, v);
-      return { x: mix(x0, to.x, e), y: mix(y0, to.y, smooth(0.62, 1, v)), lift: 0.34 * (1 - smooth(0.8, 1, v)) + 0.03 * Math.sin(v * 19) * (1 - v) };
-    }
+    // The first time it comes straight in along its own barrel, waits a moment above the place, and goes down.
+    if (i === 0) return { ...to, lift: 0.22 * (1 - smooth(t1 - 0.2, t1, t)) };
     const from = lastOf(i - 1);
     const a = from.length ? stop(from[from.length - 1]) : to;
     const span = t1 - t0;
@@ -4379,30 +4646,46 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     return fly(a, to, v, 0.7);
   }
 
+  /** The way the pencil is held; it changes on the way from one correction to the next. */
+  function grip(t: number): RedlineGrip {
+    const E = marks.length;
+    const P = at(host.score, 'pen', t);
+    const i = Math.min(E, Math.floor(P + 1e-9)), u = P - i;
+    const b = grips[i], a = grips[i - 1] ?? b;
+    let v = 1;
+    if (i >= E) v = u / 0.45;
+    else if (u <= 1e-6) { const [t0, t1] = redlineWhen(host.score.tracks.pen.keys, i); v = (t - t0) / Math.max(1e-6, (t1 - t0) * 0.8); }
+    const e = redlineEase(v);
+    return { turn: mix(a.turn, b.turn, e), rise: mix(a.rise, b.rise, e) };
+  }
+
   /** The pencil in space: its point, and the way its barrel goes from there. */
   function hold(t: number): { p: Vec3; dir: Vec3 } {
     const s = host.score, o = host.opts;
     const q = tip(t);
     // Fingers move the point; the barrel rests in the hand, which follows more slowly.
-    const arm = S * 3.2;
     let px = 0, py = 0, w = 0;
     for (let i = -3; i <= 3; i++) { const h = tip(t + i * 0.055), f = 4 - Math.abs(i); px += h.x * f; py += h.y * f; w += f; }
-    px /= w;
-    py /= w;
-    const upright = host.width < host.height; // on a narrow picture a steep barrel would end in mid-air
-    const lean = (upright ? 1.02 : 0.92) - Math.max(0, o.view - 0.6) * 1.8 - (px / sheet[0] - 0.5) * 0.42 + noise1(t * 1.7, o.seed + 3) * 0.035;
-    const turn = Math.atan2(py + Math.sin(lean) * arm - q.y, px + Math.cos(lean) * arm - q.x);
-    const rise = (upright ? 0.4 : 0.54) + q.lift * 0.12 + noise1(t * 1.3, o.seed + 5) * 0.03 + clamp((q.y - py) / arm, -0.2, 0.2);
+    const g = grip(t);
+    const turn = g.turn + clamp((q.x - px / w) / S, -1, 1) * 0.1 + clamp((q.y - py / w) / S, -1, 1) * 0.16 + noise1(t * 1.7, o.seed + 3) * 0.03;
+    const rise = g.rise + q.lift * 0.1 + noise1(t * 1.3, o.seed + 5) * 0.03;
     const e = at(s, 'hand', t), l = at(s, 'lay', t), away = 1 - e;
     // Put down: the end sinks first, the point follows, the barrel comes to lie on one of its faces.
     const sink = smooth(0, 1, l);
     const x = mix(q.x, rest.x, redlineEase(l)), y = mix(q.y, rest.y, redlineEase(l));
     const high = mix(q.lift * S, girth * 0.93, l) + Math.sin(Math.PI * clamp(l)) * S * 0.34;
-    const el = mix(rise, 0, sink) + away * 0.15, tu = mix(turn, rest.turn, sink);
-    return {
-      p: [x + away * REDLINE_WIDE * 0.95, y + away * REDLINE_WIDE * 0.5, high + away * REDLINE_WIDE * 0.42],
-      dir: [Math.cos(el) * Math.cos(tu), Math.cos(el) * Math.sin(tu), Math.sin(el)],
-    };
+    const el = mix(rise, 0, sink) + away * 0.1, tu = mix(turn, rest.turn, sink);
+    const dir: Vec3 = [Math.cos(el) * Math.cos(tu), Math.cos(el) * Math.sin(tu), Math.sin(el)];
+    const far = away * REDLINE_WIDE * 1.15;
+    return { p: [x + dir[0] * far, y + dir[1] * far, high + dir[2] * far + away * S * 0.2], dir };
+  }
+
+  /** One lamp, standing off the page; and the place it is turned to. */
+  function lampAt(): { lamp: Vec3; aim: Vec3 } {
+    const angle = (host.opts.lamp * Math.PI) / 180;
+    const aim: Vec3 = [(frame[0] + frame[2]) / 2 + Math.cos(angle) * 110, (frame[1] + frame[3]) / 2 + Math.sin(angle) * 60, 0];
+    const away = Math.max(1150, (frame[3] - frame[1]) * 1.25, (frame[2] - frame[0]) * 1.1);
+    return { lamp: [aim[0] + Math.cos(angle) * away, aim[1] + Math.sin(angle) * away, away * 0.92], aim };
   }
 
   /** Where the leaving sheet has got to: pulled away to the left, turning round the hand that holds it. */
@@ -4421,6 +4704,10 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     layout,
     draw({ t, still, quality }) {
       const s = host.score, o = host.opts;
+      const { width: W, height: H, dpr } = host;
+      const best = dpr / Math.max(0.42, Math.sqrt(quality));
+      const scale = Math.max(dpr, Math.min(best, 0.8, Math.sqrt(160000 / (W * H))));
+      resize(W * scale, H * scale);
       setType(t, still);
       setWax(t, quality);
       const cam = at(s, 'camera', t);
@@ -4433,16 +4720,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       let fx = 0, fy = 0;
       for (let i = 0; i < 5; i++) { const q = tip(t - i * 0.07); fx += q.x / 5; fy += q.y / 5; }
       const l = at(s, 'lay', t), my = (frame[1] + frame[3]) / 2;
-      const sharp: Vec3 = [mix(fx, (frame[0] + frame[2]) / 2, 0.5), mix(mix(my, fy, 0.85), mix(my, oy + (A.lines[A.lines.length - 1]?.y ?? S), 0.4), clamp(l)), 0];
-      const angle = (o.lamp * Math.PI) / 180;
-      const aim: Vec3 = [(frame[0] + frame[2]) / 2 + Math.cos(angle) * 110, my + Math.sin(angle) * 60, 0];
-      const away = Math.max(1150, (frame[3] - frame[1]) * 1.25, (frame[2] - frame[0]) * 1.1);
+      const sharp: Vec3 = [mix(fx, (frame[0] + frame[2]) / 2, 0.5), mix(mix(my, fy, 0.55 * at(s, 'hand', t)), mix(my, oy + (A.lines[A.lines.length - 1]?.y ?? S), 0.4), clamp(l)), 0];
       const pull = at(s, 'pull', t), drag = smooth(0, 0.45, pull);
+      const from = slide(at(s, 'pull', t - open / 2)), to = slide(at(s, 'pull', t + open / 2)), here = slide(pull);
       scene.draw({
-        camera: c, sharp, lens: o.focus * redlineProject(c, sharp)[2] * 0.018,
-        pull: [slide(at(s, 'pull', t - open / 2)), slide(at(s, 'pull', t + open / 2))],
+        camera: c, sharp, lens: o.focus * redlineProject(c, sharp)[2] * 0.016,
+        pull: here, rush: [to[0] - from[0], to[1] - from[1], to[2] - from[2]], lift: 46 * smooth(0, 0.1, Math.abs(pull)),
         next: [REDLINE_PILE[0] * (1 - drag), REDLINE_PILE[1] * (1 - drag), REDLINE_PILE[2] * (1 - drag)],
-        lamp: [aim[0] + Math.cos(angle) * away, aim[1] + Math.sin(angle) * away, away * 0.92], aim,
+        waxed: !waxKey.endsWith('|none'), ...lampAt(),
         paper: o.paper, desk: o.desk, red: o.pencil,
         tip: [one.p, two.p], dir: [one.dir, two.dir], girth: shown ? girth : 0, reach: Math.max(girth * 60, Math.hypot(frame[2] - frame[0], frame[3] - frame[1]) * 1.4), still, quality,
       }, sheet);
@@ -4456,7 +4741,7 @@ const redline = define({
   params,
   score,
   mount,
-  poster: 0.62, // marked up, the pencil about to tap
+  poster: 0.66, // marked up, the pencil about to tap
   ratio: 0.625,
   say: (o) => redlineCrop(o.after, REDLINE_MAX).replace(/\s+/g, ' ').trim(),
 });
