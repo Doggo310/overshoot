@@ -209,6 +209,41 @@
     "color"
    ]
   },
+  "construct": {
+   "export": "construct",
+   "name": "作圖",
+   "latin": "Construct",
+   "line": "標誌不是畫的，是切的：大圓和直線一刀刀下去，剩下的就是它。",
+   "webgl2": false,
+   "ts": {
+    "file": "construct.ts",
+    "bytes": 142839,
+    "gzip": 47948,
+    "lines": 3033
+   },
+   "js": {
+    "file": "construct.js",
+    "bytes": 119088,
+    "gzip": 40740,
+    "lines": 2581
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "color",
+    "sdf",
+    "rand",
+    "sim",
+    "contour"
+   ]
+  },
   "domino": {
    "export": "domino",
    "name": "骨牌",
@@ -358,14 +393,14 @@
    "webgl2": true,
    "ts": {
     "file": "hang.ts",
-    "bytes": 157649,
-    "gzip": 54417,
+    "bytes": 157655,
+    "gzip": 54419,
     "lines": 3304
    },
    "js": {
     "file": "hang.js",
-    "bytes": 133676,
-    "gzip": 46939,
+    "bytes": 133682,
+    "gzip": 46941,
     "lines": 2834
    },
    "core": [

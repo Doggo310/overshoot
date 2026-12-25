@@ -3193,7 +3193,7 @@ function hangMount(host: Host<HangOptions>): Renderer {
   function sort(c: HangView) {
     const n = rig!.count, p = now.at;
     let lo = 1e9, hi = -1e9;
-    for (let i = 0; i < n; i++) { const d = (far[i] = p[i * 3] * c.f[0] + p[i * 3 + 2] * c.f[2]); if (d < lo) lo = d; if (d > hi) hi = d; }
+    for (let i = 0; i < n; i++) { far[i] = p[i * 3] * c.f[0] + p[i * 3 + 2] * c.f[2]; const d = far[i]; if (d < lo) lo = d; if (d > hi) hi = d; }
     const k = 2047 / (hi - lo || 1);
     bins.fill(0);
     for (let i = 0; i < n; i++) bins[Math.floor((hi - far[i]) * k) + 1]++;

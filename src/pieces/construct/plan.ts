@@ -41,12 +41,12 @@ export interface ConstructPlan {
 export const constructSide = (p: ConstructPrim, x: number, y: number) =>
   p.kind === 'line' ? p.nx * x + p.ny * y - p.d : (Math.hypot(x - p.x, y - p.y) - p.r) * (p.out ? 1 : -1);
 
-type Spot = [number, number];
+type ConstructPlace = [number, number];
 const EXACT = 4e-4; // four cubics for a circle are this good
 const NEAR = 2.8e-3;
 
 /** Best circle through points (Kåsa), with its worst error. */
-function constructCircle(p: Spot[]): { x: number; y: number; r: number; err: number } {
+function constructCircle(p: ConstructPlace[]): { x: number; y: number; r: number; err: number } {
   let mx = 0, my = 0;
   for (const [x, y] of p) { mx += x / p.length; my += y / p.length; }
   let xx = 0, xy = 0, yy = 0, xz = 0, yz = 0, zz = 0;
@@ -75,7 +75,7 @@ function constructPrims({ loops, rule }: ConstructShape, path: Path2D): Construc
     else if (p.long > twin.long) Object.assign(twin, p, { long: twin.long + p.long });
     else twin.long += p.long;
   };
-  const line = (a: Spot, b: Spot) => {
+  const line = (a: ConstructPlace, b: ConstructPlace) => {
     const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (long < 0.004) return;
     const nx = (b[1] - a[1]) / long, ny = (a[0] - b[0]) / long, x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
@@ -83,7 +83,7 @@ function constructPrims({ loops, rule }: ConstructShape, path: Path2D): Construc
       if (!ink(x + nx * s * 0.002, y + ny * s * 0.002)) keep({ kind: 'line', nx: nx * s, ny: ny * s, d: (nx * x + ny * y) * s, x, y, long });
     }
   };
-  const arc = (p: Spot[], c: { x: number; y: number; r: number }) => {
+  const arc = (p: ConstructPlace[], c: { x: number; y: number; r: number }) => {
     let long = 0;
     for (let i = 1; i < p.length; i++) long += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
     if (long < 0.004) return;
@@ -97,7 +97,7 @@ function constructPrims({ loops, rule }: ConstructShape, path: Path2D): Construc
     const nx = (b[1] - a[1]) * s, ny = (a[0] - b[0]) * s;
     keep({ kind: 'line', nx, ny, d: nx * mx + ny * my, x: mx, y: my, long: long * 0.2 });
   };
-  const curve = (p: Spot[]) => {
+  const curve = (p: ConstructPlace[]) => {
     for (let from = 0; from < p.length - 2;) {
       // The longest stretch from here that is one circle; a true circle is worth more than a near one.
       const reach = (tol: number) => {
@@ -120,7 +120,7 @@ function constructPrims({ loops, rule }: ConstructShape, path: Path2D): Construc
     // Begin where a curve does not simply go on.
     let first = 0;
     while (first < n && loop[first].length > 4 && loop[(first + n - 1) % n].length > 4 && smooth(loop[(first + n - 1) % n], loop[first])) first++;
-    let run: Spot[] = [];
+    let run: ConstructPlace[] = [];
     const end = () => { if (run.length > 2) curve(run); run = []; };
     for (let i = 0; i < n; i++) {
       const g = loop[(first + i) % n], before = loop[(first + i + n - 1) % n];
@@ -280,7 +280,7 @@ export function constructPlan(shape: ConstructShape, width: number, height: numb
   for (let i = found.length - 1; i > 0; i--) if (alone(found[i]) < box * 0.0004) found.splice(i, 1);
 
   /* What each of them looks like, and where it comes from. */
-  const dots: Spot[] = [];
+  const dots: ConstructPlace[] = [];
   for (let i = 0; i < n; i += 23) if (cover[i] > 127) dots.push([X(i), Y(i)]);
   const cuts = found.map((f): ConstructCut => {
     const { ids, all } = f, own = ids.map((k) => prims[k]), one = own.length === 1 ? own[0] : null;

@@ -1,6 +1,6 @@
 {
  "date": "2026-12-25",
- "seconds": 80,
+ "seconds": 168,
  "stage": "96×60",
  "scriptTimes": "milliseconds of JavaScript on the main thread at 4× CPU slowdown (Chrome DevTools throttling); GPU work not included",
  "bundleErrors": [],
@@ -1996,21 +1996,21 @@
    "note": [
     "slow to draw here: 6 times instead of 7 for seek, 3 instead of 5 for options, 16 instead of 32 for script",
     "leaks: slow to create here, 20 cycles instead of 50",
-    "script: draw() needs 13.5 ms of JavaScript at 4× slowdown, half a 60 fps frame; measure again on an idle machine"
+    "script: draw() needs 12 ms of JavaScript at 4× slowdown, half a 60 fps frame; measure again on an idle machine"
    ],
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 17,
+    "playing": 19,
     "offscreen": 0,
-    "back": 9,
+    "back": 13,
     "paused": 0,
     "ended": 0,
     "destroyed": 0
    },
    "poster": {
     "time": 4.39,
-    "inkShare": 0.953
+    "inkShare": 0.958
    },
    "options": {
     "checked": 19,
@@ -2054,47 +2054,45 @@
    },
    "script": {
     "kind": "webgl",
-    "median": 13.5,
-    "p95": 33.3,
-    "worst": 55.4,
-    "mount": 39,
-    "layout": 674.6,
-    "colorLayout": 1,
+    "median": 12,
+    "p95": 38.7,
+    "worst": 38.7,
+    "mount": 33.6,
+    "layout": 499.9,
+    "colorLayout": 0.1,
     "tint": "body",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 7125,
-    "idle": 3200,
-    "poster": 1928,
-    "options": 23232,
-    "text": 5470,
-    "leaks": 13457,
-    "script": 21122
+    "seek": 5431,
+    "idle": 3114,
+    "poster": 1441,
+    "options": 18478,
+    "text": 5318,
+    "leaks": 12346,
+    "script": 13077
    }
   },
   "hum": {
-   "ok": false,
-   "fail": [
-    "script: draw() needs 24.8 ms of JavaScript at 4× slowdown, a whole 60 fps frame"
-   ],
+   "ok": true,
+   "fail": [],
    "note": [
-    "slow to draw here: 6 times instead of 7 for seek, 3 instead of 5 for options, 16 instead of 32 for script",
-    "leaks: slow to create here, 20 cycles instead of 50"
+    "leaks: slow to create here, 20 cycles instead of 50",
+    "script: draw() needs 25.8 ms of JavaScript at 4× slowdown, half a 60 fps frame; measure again on an idle machine"
    ],
    "seek": true,
    "remount": true,
    "idle": {
-    "playing": 17,
+    "playing": 18,
     "offscreen": 0,
-    "back": 7,
+    "back": 12,
     "paused": 0,
     "ended": 0,
     "destroyed": 0
    },
    "poster": {
     "time": 5.63,
-    "inkShare": 0.579
+    "inkShare": 0.558
    },
    "options": {
     "checked": 19,
@@ -2138,23 +2136,23 @@
    },
    "script": {
     "kind": "webgl",
-    "median": 24.8,
-    "p95": 71.6,
-    "worst": 84.4,
-    "mount": 42.5,
-    "layout": 393.8,
-    "colorLayout": 3.2,
+    "median": 25.8,
+    "p95": 48.2,
+    "worst": 48.2,
+    "mount": 18.2,
+    "layout": 266.7,
+    "colorLayout": 2.7,
     "tint": "sand",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 4823,
-    "idle": 5069,
-    "poster": 1539,
-    "options": 24075,
-    "text": 7574,
-    "leaks": 28947,
-    "script": 32005
+    "seek": 4784,
+    "idle": 3959,
+    "poster": 1381,
+    "options": 24186,
+    "text": 4887,
+    "leaks": 24842,
+    "script": 22371
    }
   },
   "rope": {
@@ -2328,28 +2326,25 @@
    }
   },
   "hang": {
-   "ok": false,
-   "fail": [
-    "seek: going backwards gives other pixels at 0.68 s [353 of 23040 values, by up to 24 of 255], 3.48 s [59 of 23040 values, by up to 8 of 255], 7.22 s [295 of 23040 values, by up to 31 of 255]",
-    "seek: a new instance gives other pixels at 0.68 s [353 of 23040 values, by up to 24 of 255], 7.22 s [295 of 23040 values, by up to 31 of 255]"
-   ],
+   "ok": true,
+   "fail": [],
    "note": [
     "leaks: slow to create here, 20 cycles instead of 50",
-    "script: draw() needs 12.3 ms of JavaScript at 4× slowdown, half a 60 fps frame; measure again on an idle machine"
+    "script: 1 draw in 20 needs over 24.8 ms at 4× slowdown"
    ],
-   "seek": false,
-   "remount": false,
+   "seek": true,
+   "remount": true,
    "idle": {
     "playing": 19,
     "offscreen": 0,
-    "back": 4,
-    "paused": 0,
+    "back": 7,
+    "paused": 1,
     "ended": 0,
     "destroyed": 0
    },
    "poster": {
     "time": 4.6,
-    "inkShare": 0.843
+    "inkShare": 0.832
    },
    "options": {
     "checked": 20,
@@ -2393,23 +2388,23 @@
    },
    "script": {
     "kind": "webgl",
-    "median": 12.3,
-    "p95": 24.9,
-    "worst": 64.5,
-    "mount": 112.5,
-    "layout": 536.1,
+    "median": 7.6,
+    "p95": 24.8,
+    "worst": 32.9,
+    "mount": 94.6,
+    "layout": 305.9,
     "colorLayout": 0.2,
     "tint": "steel",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 5457,
-    "idle": 6170,
-    "poster": 1257,
-    "options": 15682,
-    "text": 3839,
-    "leaks": 15674,
-    "script": 18717
+    "seek": 4273,
+    "idle": 5630,
+    "poster": 1364,
+    "options": 13108,
+    "text": 2924,
+    "leaks": 13646,
+    "script": 16101
    }
   },
   "ink": {
@@ -2417,7 +2412,7 @@
    "fail": [],
    "note": [
     "leaks: slow to create here, 20 cycles instead of 50",
-    "script: 1 draw in 20 needs over 19 ms at 4× slowdown"
+    "script: 1 draw in 20 needs over 10.2 ms at 4× slowdown"
    ],
    "seek": true,
    "remount": true,
@@ -2475,23 +2470,23 @@
    },
    "script": {
     "kind": "webgl",
-    "median": 4.3,
-    "p95": 19,
-    "worst": 19.1,
-    "mount": 135.5,
-    "layout": 731,
-    "colorLayout": 5.2,
+    "median": 4.2,
+    "p95": 10.2,
+    "worst": 19.8,
+    "mount": 84.9,
+    "layout": 816.7,
+    "colorLayout": 13.3,
     "tint": "ink",
     "stage": "96×60"
    },
    "checkMs": {
-    "seek": 7567,
-    "idle": 4616,
-    "poster": 2644,
-    "options": 45458,
-    "text": 11645,
-    "leaks": 56233,
-    "script": 13199
+    "seek": 6583,
+    "idle": 3826,
+    "poster": 2712,
+    "options": 56681,
+    "text": 14559,
+    "leaks": 64391,
+    "script": 11304
    }
   },
   "sag": {

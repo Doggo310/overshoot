@@ -1,7 +1,7 @@
 import { fitText, fontAt, trace } from '../../core';
 import type { ConstructSeg, ConstructShape } from './path';
 
-type Spot = [number, number];
+type ConstructSpot = [number, number];
 
 /**
  * Letters as an outline. A browser will not hand out the curves of a font, so the word is drawn large,
@@ -25,12 +25,12 @@ export function constructLetters(text: string, font: string, aspect: number): Co
   return loops.length ? { loops, rule: 'nonzero' } : null;
 }
 
-const constructAway = (p: Spot, o: Spot, d: Spot) => (p[0] - o[0]) * d[1] - (p[1] - o[1]) * d[0];
+const constructAway = (p: ConstructSpot, o: ConstructSpot, d: ConstructSpot) => (p[0] - o[0]) * d[1] - (p[1] - o[1]) * d[0];
 
 /** One traced contour, about one point per pixel, to straights and curves. */
 function constructEdge(raw: number[]): ConstructSeg[] {
   // Even steps first: marching squares leaves points anywhere from 0 to 1.4 px apart.
-  const pts: Spot[] = [];
+  const pts: ConstructSpot[] = [];
   let way = 0;
   const n0 = raw.length / 2;
   for (let i = 0; i < n0; i++) {
@@ -41,7 +41,7 @@ function constructEdge(raw: number[]): ConstructSeg[] {
   const n = pts.length;
   if (n < 12) return [];
   const P = (i: number) => pts[((i % n) + n) % n];
-  const lean = (a: Spot, b: Spot) => Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const lean = (a: ConstructSpot, b: ConstructSpot) => Math.atan2(b[1] - a[1], b[0] - a[0]);
   const wrap = (a: number) => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
   /** How much the edge turns at i, looking `far` pixels both ways. */
   const bend = (i: number, far: number) => Math.abs(wrap(lean(P(i + 1), P(i + far)) - lean(P(i - far), P(i - 1))));
@@ -53,7 +53,7 @@ function constructEdge(raw: number[]): ConstructSeg[] {
     for (let k = -5; k <= 5 && top; k++) { const s = sharp[(i + k + n) % n]; if (s > sharp[i] || (s === sharp[i] && k < 0)) top = false; }
     if (top) corners.push(i);
   }
-  const line = (a: number, b: number): [Spot, Spot] => {
+  const line = (a: number, b: number): [ConstructSpot, ConstructSpot] => {
     let mx = 0, my = 0, xx = 0, xy = 0, yy = 0;
     const c = b - a + 1;
     for (let k = a; k <= b; k++) { mx += P(k)[0] / c; my += P(k)[1] / c; }
@@ -70,7 +70,7 @@ function constructEdge(raw: number[]): ConstructSeg[] {
   };
 
   /* Runs from corner to corner, each split into its straight stretches and what lies between them. */
-  type Run = { a: number; b: number; line?: [Spot, Spot] };
+  type Run = { a: number; b: number; line?: [ConstructSpot, ConstructSpot] };
   const runs: Run[] = [];
   const smooth = !corners.length;
   const stops = smooth ? [0] : corners;
@@ -96,14 +96,14 @@ function constructEdge(raw: number[]): ConstructSeg[] {
   stops.forEach((s, k) => split(s, k + 1 < stops.length ? stops[k + 1] : stops[0] + n, !smooth));
 
   /* Where two runs meet: on the crossing of two straights, otherwise on the straight that is there. */
-  const foot = (p: Spot, [o, d]: [Spot, Spot]): Spot => { const s = (p[0] - o[0]) * d[0] + (p[1] - o[1]) * d[1]; return [o[0] + d[0] * s, o[1] + d[1] * s]; };
-  const joint = runs.map((r, i): Spot => {
+  const foot = (p: ConstructSpot, [o, d]: [ConstructSpot, ConstructSpot]): ConstructSpot => { const s = (p[0] - o[0]) * d[0] + (p[1] - o[1]) * d[1]; return [o[0] + d[0] * s, o[1] + d[1] * s]; };
+  const joint = runs.map((r, i): ConstructSpot => {
     const before = runs[(i + runs.length - 1) % runs.length], at = P(r.a);
     if (r.line && before.line && before !== r) {
       const [o, d] = before.line, [q, e] = r.line, x = d[0] * e[1] - d[1] * e[0];
       if (Math.abs(x) > 0.05) {
         const s = ((q[0] - o[0]) * e[1] - (q[1] - o[1]) * e[0]) / x;
-        const m: Spot = [o[0] + d[0] * s, o[1] + d[1] * s];
+        const m: ConstructSpot = [o[0] + d[0] * s, o[1] + d[1] * s];
         if (Math.hypot(m[0] - at[0], m[1] - at[1]) < 9) return m;
       }
     }
@@ -115,7 +115,7 @@ function constructEdge(raw: number[]): ConstructSeg[] {
     const a = joint[i], b = joint[(i + 1) % runs.length];
     if (r.line) { if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.01) out.push([...a, ...b]); return; }
     // A curve through a few averaged points: the grain of the tracing goes, the shape stays.
-    const m = Math.max(2, Math.round((r.b - r.a) / 11)), knots: Spot[] = [a];
+    const m = Math.max(2, Math.round((r.b - r.a) / 11)), knots: ConstructSpot[] = [a];
     for (let k = 1; k < m; k++) {
       const c = r.a + ((r.b - r.a) * k) / m, i0 = Math.round(c), reach = Math.min(3, i0 - r.a - 1, r.b - i0 - 1);
       let x = 0, y = 0;
@@ -126,7 +126,7 @@ function constructEdge(raw: number[]): ConstructSeg[] {
     knots.push(b);
     const before = runs[(i + runs.length - 1) % runs.length], after = runs[(i + 1) % runs.length];
     /** Leaving or arriving along the straight next to it, when there is one. */
-    const ends = (d: Spot | undefined, from: Spot, to: Spot): Spot => {
+    const ends = (d: ConstructSpot | undefined, from: ConstructSpot, to: ConstructSpot): ConstructSpot => {
       const l = Math.hypot(to[0] - from[0], to[1] - from[1]);
       if (!d) return [to[0] - from[0], to[1] - from[1]];
       const s = d[0] * (to[0] - from[0]) + d[1] * (to[1] - from[1]) < 0 ? -l : l;
@@ -134,7 +134,7 @@ function constructEdge(raw: number[]): ConstructSeg[] {
     };
     const cornerA = !smooth && corners.includes(((r.a % n) + n) % n), cornerB = !smooth && corners.includes(((r.b % n) + n) % n);
     const loop = smooth && runs.length === 1, last = knots.length - 1;
-    const slope = (k: number): Spot => {
+    const slope = (k: number): ConstructSpot => {
       if (k > 0 && k < last) return [(knots[k + 1][0] - knots[k - 1][0]) / 2, (knots[k + 1][1] - knots[k - 1][1]) / 2];
       if (loop) return [(knots[1][0] - knots[last - 1][0]) / 2, (knots[1][1] - knots[last - 1][1]) / 2];
       if (k === 0) {
