@@ -1,8 +1,8 @@
-// node /tmp/shot.mjs <out> <w>x<h> <dpr> <hash> <waitms> [theme] [js]
-import { serve, browser } from '/home/user/overshoot/tools/lib.mjs';
+// node tools/shot.mjs <out> <w>x<h> <dpr> <hash> <waitms> [theme] [js]
+import { serve, browser } from './lib.mjs';
 const [out, size, dpr, hash, wait, theme, js] = process.argv.slice(2);
 const [w, h] = size.split('x').map(Number);
-const site = await serve('/home/user/overshoot/dist');
+const site = await serve(new URL('../dist', import.meta.url).pathname);
 const b = await browser();
 const c = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: +dpr, hasTouch: w < 700, isMobile: w < 700 });
 const p = await c.newPage(); p.setDefaultTimeout(240000);

@@ -243,77 +243,6 @@
     "contour"
    ]
   },
-  "deck": {
-   "export": "deck",
-   "name": "唱盤",
-   "latin": "Deck",
-   "line": "唱針的位置就是播放進度，溝紋就是波形；按住唱片會停，轉動就前進或倒退。",
-   "webgl2": true,
-   "ts": {
-    "file": "deck.ts",
-    "bytes": 166776,
-    "gzip": 57599,
-    "lines": 3515
-   },
-   "js": {
-    "file": "deck.js",
-    "bytes": 141097,
-    "gzip": 49470,
-    "lines": 3010
-   },
-   "core": [
-    "params",
-    "input",
-    "font",
-    "gpu",
-    "glyph",
-    "understudy",
-    "ease",
-    "score",
-    "piece",
-    "control",
-    "gl",
-    "rand",
-    "sim",
-    "color"
-   ]
-  },
-  "digits": {
-   "export": "digits",
-   "name": "密碼輪",
-   "latin": "Digits",
-   "line": "一根軸上的鋼輪就是驗證碼欄位；六輪排齊，插銷才穿得過去。",
-   "webgl2": true,
-   "ts": {
-    "file": "digits.ts",
-    "bytes": 167040,
-    "gzip": 57324,
-    "lines": 3625
-   },
-   "js": {
-    "file": "digits.js",
-    "bytes": 141900,
-    "gzip": 49481,
-    "lines": 3155
-   },
-   "core": [
-    "params",
-    "input",
-    "font",
-    "gpu",
-    "glyph",
-    "understudy",
-    "ease",
-    "score",
-    "piece",
-    "gl",
-    "sdf",
-    "rand",
-    "control",
-    "sim",
-    "color"
-   ]
-  },
   "domino": {
    "export": "domino",
    "name": "骨牌",
@@ -382,76 +311,6 @@
     "rand",
     "sim",
     "sdf",
-    "color"
-   ]
-  },
-  "flap": {
-   "export": "flap",
-   "name": "翻牌",
-   "latin": "Flap",
-   "line": "每格都照字母順序一片片翻過去，近的先到，最遠的讓全場等它。",
-   "webgl2": true,
-   "ts": {
-    "file": "flap.ts",
-    "bytes": 154307,
-    "gzip": 53345,
-    "lines": 3186
-   },
-   "js": {
-    "file": "flap.js",
-    "bytes": 130166,
-    "gzip": 45752,
-    "lines": 2732
-   },
-   "core": [
-    "params",
-    "input",
-    "font",
-    "gpu",
-    "glyph",
-    "understudy",
-    "ease",
-    "score",
-    "piece",
-    "control",
-    "gl",
-    "rand",
-    "sim",
-    "color"
-   ]
-  },
-  "folio": {
-   "export": "folio",
-   "name": "索引",
-   "latin": "Folio",
-   "line": "一抽屜的厚卡片，選哪一張，前面那疊就一起倒下，把它的正面讓出來。",
-   "webgl2": true,
-   "ts": {
-    "file": "folio.ts",
-    "bytes": 152047,
-    "gzip": 52256,
-    "lines": 3125
-   },
-   "js": {
-    "file": "folio.js",
-    "bytes": 128406,
-    "gzip": 44845,
-    "lines": 2678
-   },
-   "core": [
-    "params",
-    "input",
-    "font",
-    "gpu",
-    "glyph",
-    "understudy",
-    "ease",
-    "score",
-    "piece",
-    "control",
-    "rand",
-    "gl",
-    "sim",
     "color"
    ]
   },
@@ -661,42 +520,6 @@
     "media",
     "gl",
     "rand",
-    "sim",
-    "color"
-   ]
-  },
-  "lever": {
-   "export": "lever",
-   "name": "撥桿",
-   "latin": "Lever",
-   "line": "過了中點就自己倒向另一邊的開關；開和關，由它上方那盞燈照出來。",
-   "webgl2": true,
-   "ts": {
-    "file": "lever.ts",
-    "bytes": 153813,
-    "gzip": 53139,
-    "lines": 3231
-   },
-   "js": {
-    "file": "lever.js",
-    "bytes": 127868,
-    "gzip": 44897,
-    "lines": 2715
-   },
-   "core": [
-    "params",
-    "input",
-    "font",
-    "gpu",
-    "glyph",
-    "understudy",
-    "ease",
-    "score",
-    "piece",
-    "control",
-    "gl",
-    "rand",
-    "sdf",
     "sim",
     "color"
    ]
@@ -1188,76 +1011,6 @@
     "color"
    ]
   },
-  "shred": {
-   "export": "shred",
-   "name": "碎紙",
-   "latin": "Shred",
-   "line": "按住，紙被切成條；中途放手，紙條全部退回去變成原來那張；按到底才算數。",
-   "webgl2": true,
-   "ts": {
-    "file": "shred.ts",
-    "bytes": 145155,
-    "gzip": 49425,
-    "lines": 3169
-   },
-   "js": {
-    "file": "shred.js",
-    "bytes": 120182,
-    "gzip": 41537,
-    "lines": 2670
-   },
-   "core": [
-    "params",
-    "input",
-    "font",
-    "gpu",
-    "glyph",
-    "understudy",
-    "ease",
-    "score",
-    "piece",
-    "control",
-    "gl",
-    "rand",
-    "sim",
-    "color"
-   ]
-  },
-  "slip": {
-   "export": "slip",
-   "name": "收據",
-   "latin": "Slip",
-   "line": "訂單一行一行印出來，合計最後到；看完，從一邊撕掉。",
-   "webgl2": true,
-   "ts": {
-    "file": "slip.ts",
-    "bytes": 162412,
-    "gzip": 55180,
-    "lines": 3379
-   },
-   "js": {
-    "file": "slip.js",
-    "bytes": 138040,
-    "gzip": 47552,
-    "lines": 2909
-   },
-   "core": [
-    "params",
-    "input",
-    "font",
-    "gpu",
-    "glyph",
-    "understudy",
-    "ease",
-    "score",
-    "piece",
-    "control",
-    "gl",
-    "rand",
-    "sim",
-    "color"
-   ]
-  },
   "slitscan": {
    "export": "slitscan",
    "name": "時差",
@@ -1463,41 +1216,6 @@
     "gl",
     "color",
     "sim"
-   ]
-  },
-  "tape": {
-   "export": "tape",
-   "name": "捲尺",
-   "latin": "Tape",
-   "line": "從黑色外殼拉出來的鋼捲尺；紅線壓在哪一格，數字就是多少。",
-   "webgl2": true,
-   "ts": {
-    "file": "tape.ts",
-    "bytes": 155318,
-    "gzip": 52813,
-    "lines": 3207
-   },
-   "js": {
-    "file": "tape.js",
-    "bytes": 130364,
-    "gzip": 45025,
-    "lines": 2691
-   },
-   "core": [
-    "params",
-    "input",
-    "font",
-    "gpu",
-    "glyph",
-    "understudy",
-    "ease",
-    "score",
-    "piece",
-    "control",
-    "rand",
-    "gl",
-    "sim",
-    "color"
    ]
   },
   "tear": {

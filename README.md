@@ -9,7 +9,15 @@
 
 ## 作品
 
-規劃七個分類，一類做完才開下一類。目前做好「文字動態」「轉場」「光與材質」「粒子與物理」和「圖形動態」；UI 組件、版面與滾動敘事還沒放上來，在展示台上點了只會顯示「製作中」。
+規劃七個分類，做好五個，共四十件：
+
+| 分類 | 狀態 | 在哪個分支 |
+| --- | --- | --- |
+| 文字動態、轉場、光與材質、粒子與物理、圖形動態 | 完成，各八件 | `main` |
+| UI 組件：翻牌、撥桿、捲尺、索引、碎紙、密碼輪、唱盤、收據 | 初版做完，修到一半 | `next` |
+| 版面與滾動敘事：報頭、繞排、換版、分割、印樣、折頁、展牆、滾印 | 草稿 | `next` |
+
+沒做完的兩類在展示台上點了只會顯示「製作中」。`next` 接在 `main` 後面，十六件的原始碼都在上面，但不保證能通過檢查，也還沒掛進展示台；接手的方法寫在那個分支的 `docs/NEXT.md`。
 
 | 文字動態 | id | 看到什麼 | WebGL2 |
 | --- | --- | --- | --- |
@@ -238,7 +246,7 @@ node examples/video/render.mjs slitscan --out title.mov --opts '{"ground":"trans
 ## 測試
 
 ```sh
-npm run check     # 型別檢查，並以新 Vite React 專案的嚴格設定檢查產生的單檔
+npm run check     # 型別檢查；npm run bundle 另以新 Vite React 專案的嚴格設定檢查產生的單檔
 npm run verify    # 在真的 Chromium 裡檢查每件作品與共用行為，結果寫入 docs/verify.json
 node tools/verify.mjs carry --verbose
 node tools/behave.mjs                  # 啟動、暫停、手勢、斷線恢復等共用行為
