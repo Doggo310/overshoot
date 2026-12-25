@@ -75,7 +75,7 @@ export class Clock {
     if (Math.abs(goal - this.v) < 0.02) this.v = goal;
     this.t += this.v * dt;
     if (this.v === 1) return this.onstep('run');
-    if (this.v !== 0) return this.onstep('scrub');
+    if (this.v !== 0 || goal) return this.onstep('scrub'); // a first frame that took no time is not a stop
     this.resting = true;
     this.onstep('rest');
   };
