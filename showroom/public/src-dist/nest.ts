@@ -22,12 +22,13 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　depth 深度、turn 轉向、door 開門、roll 側傾
+ * 軌道　depth 深度、turn 轉向、door 開門、fit 撐開、roll 側傾
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
  * · 入口由字形決定：量出字谷、圓點或筆畫裡最大的一塊空位，下一張就放在那裡，換字、換字體、直橫版都會重算。
  * · 三到五個粗體短詞最好；只給一個詞時套在自己裡面，寫了句點可以選「句點、圓點」。
  * · 開啟循環與退場、循環間隔設 0，就是沒有盡頭的放大。
+ * · 「撐滿」撐開的是字谷，筆畫粗細不變，所以橫幅、直幅都貼齊邊距；襯線體或想保留原字形就設 0。
  * · 每張海報有自己的座標，拖到多深都不會抖，邊緣一直銳利。
  *
  * 選項
@@ -36,10 +37,11 @@
  *                '900 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'
  *   way          'auto'                auto | counter | dot | stroke | door  入口：下一張藏在哪；找不到指定的地方就換一種，最後是字母開門
  *   size         1                     0.45–1                    字的大小：1 = 撐到邊距
- *   small        0.34                  0.12–0.95 ×               下一張多小：1 = 剛好塞滿入口；越小，俯衝越深
+ *   fill         1                     0–1                       撐滿：字谷撐開到貼齊邊距，筆畫粗細不變；0 = 字體原樣
+ *   small        0.68                  0.12–0.95 ×               下一張多小：1 = 剛好塞滿入口；越小，俯衝越深
  *   turn         90                    -180–180 °                轉向：穿過字谷的那一次，畫面轉多少
- *   stay         1.7                   0.4–4 秒                  停留：最後一張停多久；其他張約一半
- *   dive         0.62                  0.25–1.6 秒               俯衝時間
+ *   stay         1.7                   0.4–4 秒                  停留：最後一張停多久；第一張短一些，中間的只停一口氣
+ *   dive         0.72                  0.25–1.6 秒               俯衝時間
  *   over         0.5                   0–1                       衝過頭：到位時多衝多少、歪多少，再修正回來
  *   shutter      180                   0–360 °                   快門角度：放射拖影的長度，0 = 關閉
  *   white        '#f4f4f2'             顏色                      白
@@ -107,6 +109,23 @@ interface Plates {
   /** The whole transition without a graphics card: one picture slides away from the other. */
   standin(ctx: CanvasRenderingContext2D, from: HTMLCanvasElement, to: HTMLCanvasElement, w: number, h: number, share: number): void;
 }
+
+/* ================================================================================= core/scroll */
+
+type ScrollOptions = { scroll: boolean; screens: number };
+
+interface ScrollHooks {
+  root: HTMLElement;
+  opts(): ScrollOptions;
+  /** How far the reader has come, 0..1. Called on every frame in which it changes. */
+  moved(share: number): void;
+}
+interface ScrollHandle {
+  /** Options changed. */
+  update(): void;
+  dispose(): void;
+}
+type ScrollKit = (hooks: ScrollHooks) => ScrollHandle;
 
 /* ================================================================================= core/params */
 
@@ -207,6 +226,8 @@ interface Touch {
 interface Signal {
   t: number;
   value: number | boolean | string;
+  /** It came from `set({ value })`, not from a key. */
+  page?: boolean;
 }
 
 const nobody: Touch = { t: 0, x: 0.5, y: 0.5, down: false, over: false };
@@ -719,10 +740,12 @@ interface Host<O> {
   canvas(): HTMLCanvasElement;
   /** Make sure a font is there for this text; layout() runs again when it arrives. */
   needFont(font: string, text: string): void;
-  /** The picture in a `media` option, cropped to the stage. For pieces defined with `media: mediaKit`. */
-  plate(key: string): Plate;
+  /** The picture in a `media` option, cropped to the stage or to a size of your own (CSS pixels). For pieces defined with `media: mediaKit`. */
+  plate(key: string, width?: number, height?: number): Plate;
   /** Ask for a redraw while paused. */
   invalidate(): void;
+  /** For layouts: the page's scrolling moves `t`; `clock` runs only while a hand's doing settles. */
+  readonly scrolled: boolean;
   /** For components: in somebody's product, no demo and no score. `t` stands at `hold`, `clock` runs while something moves. */
   readonly live: boolean;
   /** For components: the keyboard is here, show it. */
@@ -739,6 +762,8 @@ interface Renderer {
   onInput?(t: number): void;
   /** For components: the value at this moment on the clock. A drag moves it as it goes; a signal has it at once, however long the picture takes. */
   value?(t: number): Held;
+  /** For components: true while something still goes on by itself, like a record that plays. Keeps a live clock running. */
+  running?(t: number): boolean;
   dispose?(): void;
 }
 
@@ -764,6 +789,10 @@ interface Definition<P extends Params> {
   demo?: (o: Values<P> & CommonOptions, score: Score) => Touch[];
   /** For pieces with `media` options called `from` and `to`: pass `mediaKit`. */
   media?: MediaKit;
+  /** For layouts driven by scrolling: spread `scrollParams` into `params` and pass `scrollKit`. */
+  scroll?: ScrollKit;
+  /** Share of the way scrolled (0..1) to share of the score. Without it they are the same. */
+  pace?: (share: number, score: Score) => number;
   /** For components, which have a `value` option: pass `control({ … })`. */
   control?: ControlKit<Values<P> & CommonOptions>;
   /** For components: the values the demo pass sets without a hand. */
@@ -931,7 +960,13 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const quality = () => opts.quality || (fixed ? 1 : Math.min(still ? 1 : steps[tier], renderer && !failed && onCard() ? allow : 1));
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
     const live = () => !!def.control && (opts as unknown as ControlOptions).live;
-    const length = () => (live() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
+    const scrolled = () => !!def.scroll && (opts as unknown as ScrollOptions).scroll;
+    /** Nobody plays the score: time only passes while something moves by itself. */
+    const free = () => live() || scrolled();
+    let share = 0; // how far the page has been scrolled past the piece
+    /** Two pictures, one becoming the other. */
+    const pair = !!def.media && 'from' in def.params;
+    const length = () => (free() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host: Host<Values<P>> = {
       root: art,
@@ -961,13 +996,14 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         if (have) return;
         fonts.push(document.fonts.load(css, sample).then(() => { if (!dead) { mark('font'); } }, () => {}));
       },
-      plate(key) {
-        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, width, height, sharp());
+      plate(key, w = width, h = height) {
+        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, w, h, sharp());
         if (p.wait) fonts.push(p.wait);
         return p;
       },
       invalidate: () => wake(),
       get live() { return live(); },
+      get scrolled() { return scrolled(); },
       get focused() { return hands?.focused ?? false; },
     };
     const fonts: Promise<unknown>[] = [];
@@ -1070,7 +1106,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (failed) units = Math.max(1, graphemes(def.say(opts).replace(/\s/g, '')).length);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) {
-        input.touches = def.demo && !live() ? def.demo(opts, score) : [];
+        input.touches = def.demo && !free() ? def.demo(opts, score) : [];
         input.signals = def.script && !live() ? def.script(opts, score) : [];
       }
       // A live component speaks through the control behind it.
@@ -1089,7 +1125,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     function paint(t: number, must = false) {
       relayout(must || !!fixed);
       if (failed) {
-        if (plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
+        if (pair && plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
         else extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
         return;
       }
@@ -1102,7 +1138,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       }
       const asked = quality();
       const from = performance.now();
-      try { renderer.draw({ t: live() ? score.hold : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
+      try { renderer.draw({ t: live() ? score.hold : scrolled() ? (def.pace?.(share, score) ?? share) * (opts.exit ? score.end : score.hold) : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
       catch (err) { stumble(err); return paint(t, must); }
       examine(asked, from);
     }
@@ -1162,11 +1198,12 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         time += dt;
         // A finger that holds still sends no events; keep the take open for it.
         if (takeEnd && input.at(time).down) takeEnd = Math.max(takeEnd, time + (def.settle ?? 2));
+        if (live() && time >= takeEnd && renderer?.running?.(time)) { begin(); takeEnd = Math.max(takeEnd, time + (def.settle ?? 2)); }
         const end = length();
         if (time >= end) {
           time = end;
-          if (live() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
-          else if (opts.loop && !live()) {
+          if (free() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
+          else if (opts.loop && !free()) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
@@ -1290,10 +1327,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (!first && takeEnd) emit('value');
     };
     /** A value from outside the stage goes on the record like a gesture. */
-    const send = (value: Held) => {
+    const send = (value: Held, page?: boolean) => {
       if (dead || (live() && !roomy())) return;
       begin();
-      input.signals.push({ t: time + 1e-4, value });
+      input.signals.push(page ? { t: time + 1e-4, value, page } : { t: time + 1e-4, value });
       extend();
       // Without motion the change has already happened.
       if (live() && reduced.matches) { time = takeEnd; dirty = true; }
@@ -1301,8 +1338,8 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     };
     /** At rest the picture depends on the value alone, so the record can start again from here. */
     const settleDown = () => {
-      if (!live() || !takeEnd) return;
-      opts = { ...opts, value: now() };
+      if (!free() || !takeEnd) return;
+      if (live()) opts = { ...opts, value: now() };
       takeEnd = time = 0;
       input.touches = [];
       input.signals = [];
@@ -1323,7 +1360,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const begin = () => {
       const first = !takeEnd;
       if (first) {
-        if (score && !live()) time = Math.min(time, score.hold);
+        if (score && !free()) time = Math.min(time, score.hold);
         input.touches = input.touches.filter((q) => q.t < time);
       }
       input.signals = input.signals.filter((q) => q.t <= time);
@@ -1357,7 +1394,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const at = spot(e);
         if (!at || !renderer || !opts.interactive || (opts as unknown as ControlOptions).disabled) return;
         begin();
-        input.record({ t: time + 1e-4, ...at, down, over });
+        // When frames come slowly the clock may stand between press and release: both must stay on the record.
+        const last = input.touches[input.touches.length - 1];
+        const t = !down && last?.down && last.t >= time ? last.t + 0.03 : time + 1e-4;
+        input.record({ t, ...at, down, over });
         extend();
       };
       let since = 0;
@@ -1424,18 +1464,26 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
 
     /* ---- the outside world ---- */
     // A transition waits on its first picture; for someone who wants no motion it has already happened.
-    const poster = () => (live() ? time : score ? score.hold : 0) * (def.media ? Number(opts.trigger === 'visible') : def.poster ?? 1);
+    const poster = () => (free() ? time : (score ? score.hold : 0) * (pair ? Number(opts.trigger === 'visible') : def.poster ?? 1));
     const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
       if (begun || !visible || !roomy()) return;
       relayout();
-      if (live() || reduced.matches || opts.trigger !== 'visible') return pose();
+      if (free() || reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
       const go = () => { if (!dead && !playing && !stopped && opts.trigger === 'visible' && (posing || time === 0)) play(); };
       if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
+    const paper = def.scroll?.({ root, opts: () => opts as unknown as ScrollOptions, moved(to) {
+      if (!scrolled() || to === share) return;
+      share = to;
+      draft = true;
+      clearTimeout(refine);
+      refine = setTimeout(() => { draft = false; wake(); }, 130) as unknown as number;
+      wake();
+    } });
     const sizes = new ResizeObserver(() => {
       if (fixed || !measure()) return;
       mark('size');
@@ -1483,7 +1531,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
       await within(patience, all());
       if (dead) return;
-      if (!begun && (live() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!begun && (free() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
       if (!fixed) paint(time);
       if (!proven && watch) await within(3000, new Promise<void>((f) => proofs.push(f)));
       if (dead) return;
@@ -1520,26 +1568,31 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const entries = Object.entries(tidy(rest));
         // The page sets a value: the component goes there by its own means, as if a key had asked for it.
         const asked = live() && renderer && hands && !next.live ? entries.find(([k]) => k === 'value') : undefined;
-        if (asked) {
-          entries.splice(entries.indexOf(asked), 1);
-          const v = hands!.clean(asked[1] as Held);
-          if (v !== now()) { held = v; hands!.show(v, false); send(v); }
-        }
+        if (asked) entries.splice(entries.indexOf(asked), 1);
         // Anything else rebuilds the component where it stands.
         if (entries.some(([k, v]) => opts[k as keyof O] !== v && !clockOnly.has(k))) settleDown();
+        const wound = 'scroll' in next || 'screens' in next;
         for (const [k, v] of entries) {
           if (opts[k as keyof O] === v) continue;
           opts = { ...opts, [k]: v };
           if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if (wound) { paper?.update(); time = 0; takeEnd = 0; }
         if ('trigger' in next) wantStart();
-        if (!pending.size) return;
-        relayoutIfSized();
-        pending.size || (dirty = true);
-        time = Math.min(time, score ? length() : time);
-        if (posing) time = poster();
-        wake();
+        if (pending.size) {
+          relayoutIfSized();
+          pending.size || (dirty = true);
+          time = Math.min(time, score ? length() : time);
+          if (posing) time = poster();
+          wake();
+        }
+        // After the other options: a new range must be in force before the value is held against it.
+        if (asked) {
+          const v = hands!.clean(asked[1] as Held);
+          if (v !== now()) { held = v; hands!.show(v, false); send(v, true); }
+        }
+        if (live() && !playing && renderer?.running?.(time)) { begin(); extend(); }
       },
       clearTake() {
         if (!takeEnd) return;
@@ -1631,6 +1684,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
         hands?.dispose();
+        paper?.dispose();
         renderer?.dispose?.();
         root.remove();
       },
@@ -1639,6 +1693,14 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
   };
   return Object.assign(create, { def });
 }
+
+/* =================================================================================== core/rand */
+
+const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+const smooth = (a: number, b: number, x: number) => {
+  const p = clamp((x - a) / (b - a));
+  return p * p * (3 - 2 * p);
+};
 
 /* ================================================================================ core/contour */
 
@@ -1768,11 +1830,13 @@ interface NestType {
   path: Path2D;
   /** A colour emoji has a silhouette but no ink of its own. */
   picture: boolean;
+  /** Cut to measure: no longer the letter the font has. */
+  cut?: boolean;
 }
 /** A character on its poster. The poster's centre is 0, 0; lengths in px of the stage. */
 interface NestLetter { type: NestType; x: number; y: number; size: number }
 
-const NEST_TRACED = 640;
+const NEST_TRACED = 1000;
 const nestCase = new Map<string, NestType | null>();
 const nestPicture = /\p{Emoji_Presentation}|\ufe0f|\u200d/u;
 
@@ -1792,7 +1856,7 @@ function nestType(ch: string, font: string): NestType | null {
   if (hit === undefined) {
     if (nestCase.size > 300) nestCase.clear();
     const r = rasterize(ch, font, NEST_TRACED);
-    const found = trace(r, 0.12).filter((o) => o.area > 12);
+    const found = trace(r, 0.3).filter((o) => o.area > 12);
     const lines = found.map((o) => o.points.map((v, i) => (v - (i % 2 ? r.oy : r.ox)) / NEST_TRACED));
     const box: NestType['box'] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const l of lines) for (let i = 0; i < l.length; i++) {
@@ -1847,44 +1911,140 @@ function nestRows(word: string, tall: boolean): { rows: string[]; worth: number 
   return out;
 }
 
-/** Set one word as a poster: as large as it goes, every row flush with both margins, the block against one edge. */
-function nestSet(word: string, font: string, width: number, height: number, size: number, turn: number): NestLetter[] {
+/** How much of the box is ink, in slices across it: axis 0 cuts upright slices, axis 1 level ones. */
+function nestInk(letters: readonly NestLines[], axis: 0 | 1, from: number, to: number): number[] {
+  const N = 72, ink: number[] = [];
+  for (let i = 0; i < N; i++) {
+    const at = from + ((to - from) * (i + 0.5)) / N;
+    let sum = 0;
+    for (const lines of letters) {
+      const cuts: number[] = [];
+      for (const l of lines) for (let k = 0, j = l.length - 2; k < l.length; j = k, k += 2) {
+        const p = l[j + axis], q = l[k + axis];
+        if (p > at !== q > at) cuts.push(l[j + 1 - axis] + ((l[k + 1 - axis] - l[j + 1 - axis]) * (at - p)) / (q - p));
+      }
+      cuts.sort((x, y) => x - y);
+      for (let k = 1; k < cuts.length; k += 2) sum += cuts[k] - cuts[k - 1];
+    }
+    ink.push(sum);
+  }
+  const most = Math.max(...ink, 1e-6);
+  return ink.map((v) => v / most);
+}
+
+/** Air in each slice, without steps, so that a curve that runs across it stays a curve. */
+function nestAir(ink: readonly number[]): number[] {
+  const at = (i: number) => (1 - ink[clamp(i, 0, ink.length - 1)]) ** 1.4;
+  return ink.map((_, i) => { let s = 0; for (let k = -6; k <= 6; k++) s += at(i + k) * (7 - Math.abs(k)); return 0.1 + (s / 49) * 0.9; });
+}
+
+/** Where each place goes when air gives way `k` times as much as ink does. */
+function nestGive(air: readonly number[], from: number, to: number, k: number): (v: number) => number {
+  const d = (to - from) / air.length, sum = [0];
+  for (const a of air) sum.push(sum[sum.length - 1] + (1 + k * a) * d);
+  return (v) => {
+    const f = (v - from) / d, i = clamp(Math.floor(f), 0, air.length - 1);
+    return from + sum[i] + (f - i) * (sum[i + 1] - sum[i]);
+  };
+}
+
+const nestTotal = (list: readonly number[]) => list.reduce((a, b) => a + b, 0);
+const nestMoved = (type: NestType, fx: (v: number) => number, fy: (v: number) => number): NestType => {
+  const lines = type.lines.map((l) => l.map((v, i) => (i % 2 ? fy(v) : fx(v)))), [a, b, c, d] = type.box;
+  return { ...type, lines, box: [fx(a), fy(b), fx(c), fy(d)], path: nestPath(lines), cut: true };
+};
+
+interface NestRow { letters: { type: NestType; x: number }[]; l: number; t: number; w: number; h: number }
+
+const nestRow = (letters: NestRow['letters']): NestRow => {
+  const l = Math.min(...letters.map((g) => g.x + g.type.box[0])), r = Math.max(...letters.map((g) => g.x + g.type.box[2]));
+  const t = Math.min(...letters.map((g) => g.type.box[1])), b = Math.max(...letters.map((g) => g.type.box[3]));
+  return { letters, l, t, w: r - l, h: b - t };
+};
+
+/**
+ * Cut the letters to measure, as one draws a wider or a taller face: the counters give way, stems and bars keep their
+ * weight. A stop stays round and a picture stays as it is; both only move along.
+ */
+function nestCut(row: NestRow, wide: number, high: number): NestRow {
+  const stiff = (g: NestType) => g.picture || g.box[3] - g.box[1] < 0.34;
+  let { letters } = row;
+  if (wide > 1.002) {
+    const air = letters.map(({ type: g }) => (stiff(g) ? null : nestAir(nestInk([g.lines], 0, g.box[0], g.box[2]))));
+    const own = letters.map(({ type: g }, i) => (air[i] ? (nestTotal(air[i]!) / air[i]!.length) * (g.box[2] - g.box[0]) : 0));
+    const gaps = letters.map((g, i) => (i ? g.x + g.type.box[0] - letters[i - 1].x - letters[i - 1].type.box[2] : 0));
+    const slack = 0.3, k = (row.w * (wide - 1)) / Math.max(0.02, nestTotal(own) + slack * nestTotal(gaps.map((v) => Math.max(0, v))));
+    let x = row.l;
+    letters = letters.map(({ type: g }, i) => {
+      x += gaps[i] + Math.max(0, gaps[i]) * slack * k;
+      const type = air[i] ? nestMoved(g, nestGive(air[i]!, g.box[0], g.box[2], k), (v) => v) : g;
+      const at = x - type.box[0];
+      x = at + type.box[2];
+      return { type, x: at };
+    });
+  }
+  const solid = letters.filter((g) => !stiff(g.type)).map((g) => g.type.lines);
+  if (high > 1.002 && solid.length) {
+    // Shoulders and feet are drawn round: they keep their curve, the height comes from between them.
+    const air = nestAir(nestInk(solid, 1, row.t, row.t + row.h)).map((a, i, all) => (0.35 + a) * smooth(0.12, 0.34, Math.min(i, all.length - 1 - i) / all.length));
+    const k = (high - 1) / Math.max(0.02, nestTotal(air) / air.length);
+    const f = nestGive(air, row.t, row.t + row.h, k);
+    letters = letters.map(({ type, x }) => {
+      const m = (type.box[1] + type.box[3]) / 2, low = m > row.t + row.h / 2 ? type.box[3] : type.box[1];
+      return { x, type: nestMoved(type, (v) => v, stiff(type) ? (v) => v + f(low) - low : f) };
+    });
+  }
+  return nestRow(letters);
+}
+
+/** The letter that takes in the next poster, and by how much its counter gives way for it, in em. */
+interface NestGuest { letter: number; by: number }
+
+/** Set one word as a poster: as large as it goes, every row flush with both margins; what still stays free lies on one side. */
+function nestSet(word: string, font: string, width: number, height: number, size: number, fill: number, turn: number, host?: NestGuest): NestLetter[] {
   const edge = Math.min(width, height) * 0.055;
   const wide = (width - edge * 2) * size, high = (height - edge * 2) * size;
-  let best: { score: number; letters: NestLetter[]; w: number; h: number } | null = null;
+  let best: { score: number; set: NestRow[]; ems: number[]; gap: number; tall: number } | null = null;
   for (const { rows, worth } of nestRows(word, width < height * 0.95)) {
-    const set = rows.map((row) => {
-      const letters = layoutText(row, { font, size: 100, tracking: -0.018 }).glyphs
-        .map((g) => ({ type: nestType(g.ch, font), x: g.x / 100 }))
-        .filter((g): g is { type: NestType; x: number } => !!g.type);
-      const l = Math.min(...letters.map((g) => g.x + g.type.box[0])), r = Math.max(...letters.map((g) => g.x + g.type.box[2]));
-      const t = Math.min(...letters.map((g) => g.type.box[1])), b = Math.max(...letters.map((g) => g.type.box[3]));
-      return { letters, l, t, w: r - l, h: b - t };
-    }).filter((r) => r.letters.length);
-    if (!set.length) continue;
+    const glyphs = rows.map((row) => layoutText(row, { font, size: 100, tracking: -0.018 }).glyphs
+      .map((g) => ({ type: nestType(g.ch, font), x: g.x / 100 }))
+      .filter((g): g is { type: NestType; x: number } => !!g.type)).filter((r) => r.length);
+    if (!glyphs.length) continue;
+    let seen = 0;
+    const set = glyphs.map((row) => {
+      const i = host ? host.letter - seen : -1;
+      seen += row.length;
+      if (!host || !row[i]) return nestRow(row);
+      const own = nestRow([row[i]]), more = nestCut(own, 1 + host.by / own.w, 1);
+      return nestRow(row.map((g, k) => (k === i ? more.letters[0] : k > i ? { ...g, x: g.x + more.w - own.w } : g)));
+    });
     const least = Math.min(...set.map((r) => wide / r.w));
     let ems = set.map((r) => Math.min(wide / r.w, least * 1.7));
-    const gap = 0.055 * Math.min(...ems.map((e, i) => e * set[i].h));
-    let tall = set.reduce((s, r, i) => s + r.h * ems[i], gap * (set.length - 1));
+    let gap = 0.055 * Math.min(...ems.map((e, i) => e * set[i].h));
+    let tall = nestTotal(set.map((r, i) => r.h * ems[i])) + gap * (set.length - 1);
     const fit = Math.min(1, high / tall);
     ems = ems.map((e) => e * fit);
+    gap *= fit;
     tall *= fit;
-    const broad = Math.max(...set.map((r, i) => r.w * ems[i]));
-    const score = broad * tall * worth;
-    if (best && score <= best.score) continue;
-    // What is left over lies on one side, not all round.
-    const spareX = width - edge * 2 - broad, spareY = height - edge * 2 - tall;
-    const x = spareX > width * 0.05 ? (turn % 2 ? spareX / 2 : -spareX / 2) : 0;
-    let y = -tall / 2 + (spareY > height * 0.05 ? (turn % 2 ? -spareY / 2 : spareY / 2) : 0);
-    const letters: NestLetter[] = [];
-    set.forEach((r, i) => {
-      const e = ems[i], own = r.w * e, from = x + (turn % 2 ? broad / 2 - own : -broad / 2);
-      for (const g of r.letters) letters.push({ type: g.type, x: from + (g.x - r.l) * e, y: y - r.t * e, size: e });
-      y += r.h * e + gap * fit;
-    });
-    best = { score, letters, w: broad, h: tall };
+    const score = Math.max(...set.map((r, i) => r.w * ems[i])) * tall * worth;
+    if (!best || score > best.score) best = { score, set, ems, gap, tall };
   }
-  return best?.letters ?? [];
+  if (!best) return [];
+  const { ems, gap } = best, gaps = gap * (ems.length - 1);
+  const stretch = (free: number, most: number) => 1 + (Math.min(most, Math.max(1, free)) - 1) * fill;
+  const taller = stretch((high - gaps) / (best.tall - gaps), 1.6);
+  const set = best.set.map((r, i) => nestCut(r, stretch(wide / (r.w * ems[i]), 1.34), taller));
+  const broad = Math.max(...set.map((r, i) => r.w * ems[i])), tall = nestTotal(set.map((r, i) => r.h * ems[i])) + gaps;
+  const spareX = width - edge * 2 - broad, spareY = height - edge * 2 - tall;
+  const x = spareX > width * 0.05 ? (turn % 2 ? spareX / 2 : -spareX / 2) : 0;
+  let y = -tall / 2 + (spareY > height * 0.05 ? (turn % 2 ? -spareY / 2 : spareY / 2) : 0);
+  const letters: NestLetter[] = [];
+  set.forEach((r, i) => {
+    const e = ems[i], from = x + (turn % 2 ? broad / 2 - r.w * e : -broad / 2);
+    for (const g of r.letters) letters.push({ type: g.type, x: from + (g.x - r.l) * e, y: y - r.t * e, size: e });
+    y += r.h * e + gap;
+  });
+  return letters;
 }
 
 /** The font call for letters larger than the traced ones: there the browser's own curves are exact. */
@@ -2227,16 +2387,19 @@ uniform vec2 size;           // of the picture, px
 uniform vec2 half_;          // of what is drawn
 uniform float up, count;     // up: -1 when drawing to the stage, which counts its rows from below
 uniform vec4 taps[${NEST_TAPS}];  // turn and scale, shift
+uniform float heft[${NEST_TAPS}]; // how far the shutter is open
 void main() {
   vec2 p = (gl_FragCoord.xy - half_) * vec2(1.0, up);
   vec3 sum = vec3(0.0);
+  float all = 0.0;
   for (int i = 0; i < ${NEST_TAPS}; i++) {
     if (float(i) >= count) break;
     vec4 m = taps[i];
     vec3 c = textureLod(src, (vec2(m.x * p.x - m.y * p.y, m.x * p.y + m.y * p.x) + m.zw) / size + 0.5, 0.0).rgb;
-    sum += c * c;
+    sum += c * c * heft[i];
+    all += heft[i];
   }
-  o = vec4(sqrt(sum / count), 1.0);
+  o = vec4(sqrt(sum / all), 1.0);
 }`;
 
 /* ============================================================================ pieces/nest/hole */
@@ -2248,6 +2411,8 @@ interface NestOpening {
   /** The letter it lies in, and the outline of a dot within that letter. */
   letter: number;
   dot: number;
+  /** Which outlines of that letter bound the region; none for a door. */
+  parts: number[];
   /** Everything here has the colour of the next poster's ground. */
   region: NestLines;
   /** Centre, scale and turn of the next poster. */
@@ -2311,23 +2476,28 @@ function nestPlace(region: NestLines, turn: number, halfW: number, halfH: number
     const room = nestRoom(region, x, y, turn, halfW, halfH);
     if (room > 0) seeds.push({ x, y, room });
   }
-  seeds.sort((a, b) => b.room - a.room);
+  // In a long slot every place is as large as the next: then rather the middle.
+  const mid = (p: { x: number; y: number; room: number }) => p.room * (1 - 0.06 * (Math.abs(p.x - (x0 + x1) / 2) / (x1 - x0) + Math.abs(p.y - (y0 + y1) / 2) / (y1 - y0)));
+  seeds.sort((a, b) => mid(b) - mid(a));
   let best = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, room: 0 };
   for (const seed of seeds.slice(0, 4)) {
     let at = seed, sx = (x1 - x0) / N, sy = (y1 - y0) / N;
     for (let k = 0; k < 26; k++) {
-      let next = at;
+      let next = at, good = mid(at) * 1.0001;
       for (let q = 0; q < 8; q++) {
         const a = (q * Math.PI) / 4, x = at.x + Math.cos(a) * sx, y = at.y + Math.sin(a) * sy;
-        const room = nestRoom(region, x, y, turn, halfW, halfH);
-        if (room > next.room * 1.0001) next = { x, y, room };
+        const p = { x, y, room: nestRoom(region, x, y, turn, halfW, halfH) }, m = mid(p);
+        if (m > good) { next = p; good = m; }
       }
       if (next === at) { sx *= 0.55; sy *= 0.55; } else at = next;
     }
-    if (at.room > best.room) best = at;
+    if (!best.room || mid(at) > mid(best)) best = at;
   }
   return best;
 }
+
+/** Round the counter there is ink on all sides: there the poster may come closer to the edge. */
+const nestSmall = (kind: NestKind, small: number) => (kind === 'hole' ? small ** 0.6 : small);
 
 const nestOnPoster = (g: NestLetter, lines: NestLines): NestLines => lines.map((l) => l.map((v, i) => v * g.size + (i % 2 ? g.y : g.x)));
 
@@ -2344,6 +2514,20 @@ function nestDots(g: NestLetter): number[] {
   });
 }
 
+/** The region of an opening, read again from another cut of the same letter. */
+function nestRegion(g: NestLetter, parts: readonly number[]): NestLines {
+  if (parts.length) return nestOnPoster(g, parts.map((k) => g.type.lines[k]));
+  const [l, t, r, b] = g.type.box, x0 = g.x + l * g.size, x1 = g.x + r * g.size, y0 = g.y + t * g.size, y1 = g.y + b * g.size;
+  return [[x0, y0, x1, y0, x1, y1, x0, y1]];
+}
+
+/** The same opening in another cut of the word: same letter, same outlines, a place of its own. */
+function nestAgain(o: NestOpening, letters: NestLetter[], width: number, height: number, small: number): NestOpening {
+  if (o.letter < 0) return o;
+  const region = nestRegion(letters[o.letter], o.parts), at = nestPlace(region, o.turn, width / 2, height / 2);
+  return at.room > 0 ? { ...o, region, x: at.x, y: at.y, scale: at.room * nestSmall(o.kind, small) } : { ...o, region };
+}
+
 /** Look through the kinds in order and take the first that this word has to offer. */
 function nestOpen(letters: NestLetter[], kinds: readonly NestKind[], width: number, height: number, small: number, turn: number): NestOpening {
   const hw = width / 2, hh = height / 2;
@@ -2351,8 +2535,8 @@ function nestOpen(letters: NestLetter[], kinds: readonly NestKind[], width: numb
   const step = Math.max(1, Math.ceil(letters.length / 12));
   for (const kind of kinds) {
     let best: (NestOpening & { room: number }) | null = null;
-    const offer = (letter: number, dot: number, region: NestLines, at: { x: number; y: number; room: number }, a: number) => {
-      if (at.room > (best?.room ?? 0.004)) best = { kind, letter, dot, region, x: at.x, y: at.y, scale: at.room * small, turn: a, room: at.room };
+    const offer = (letter: number, dot: number, parts: number[], at: { x: number; y: number; room: number }, a: number) => {
+      if (at.room > (best?.room ?? 0.004)) best = { kind, letter, dot, parts, region: nestRegion(letters[letter], parts), x: at.x, y: at.y, scale: at.room * nestSmall(kind, small), turn: a, room: at.room };
     };
     letters.forEach((g, i) => {
       if (i % step) return;
@@ -2361,34 +2545,26 @@ function nestOpen(letters: NestLetter[], kinds: readonly NestKind[], width: numb
         lines.forEach((l, k) => {
           if (!hole[k]) return;
           // The counter, less whatever stands in it.
-          const region = nestOnPoster(g, [l, ...lines.filter((m, q) => !hole[q] && nestInside([l], m[0], m[1]))]);
-          offer(i, -1, region, nestPlace(region, turn, hw, hh), turn);
+          const parts = [k, ...lines.map((_, q) => q).filter((q) => !hole[q] && nestInside([l], lines[q][0], lines[q][1]))];
+          offer(i, -1, parts, nestPlace(nestRegion(g, parts), turn, hw, hh), turn);
         });
       } else if (kind === 'dot' && !picture) {
-        for (const k of nestDots(g)) { const region = nestOnPoster(g, [lines[k]]); offer(i, k, region, nestPlace(region, turn, hw, hh), turn); }
+        for (const k of nestDots(g)) offer(i, k, [k], nestPlace(nestRegion(g, [k]), turn, hw, hh), turn);
       } else if (kind === 'stroke' && !picture) {
-        const region = nestOnPoster(g, lines);
-        offer(i, -1, region, nestPlace(region, 0, hw, hh), 0);
+        const parts = lines.map((_, k) => k);
+        offer(i, -1, parts, nestPlace(nestRegion(g, parts), 0, hw, hh), 0);
       } else if (kind === 'door') {
         const x0 = g.x + box[0] * g.size, x1 = g.x + box[2] * g.size, y0 = g.y + box[1] * g.size, y1 = g.y + box[3] * g.size;
         const room = Math.min((x1 - x0) / width, (y1 - y0) / height);
-        // Of equals, not the first letter: a door has wall on both sides.
-        offer(i, -1, [[x0, y0, x1, y0, x1, y1, x0, y1]], { x: (x0 + x1) / 2, y: (y0 + y1) / 2, room: room * (i ? 1 : 0.8) }, 0);
+        // Of equals, neither the first letter nor the last: a door has wall on both sides.
+        offer(i, -1, [], { x: (x0 + x1) / 2, y: (y0 + y1) / 2, room: room * (i && i < letters.length - 1 ? 1 : 0.7) }, 0);
       }
     });
     if (best) return best;
   }
   const a = hw * 0.2, b = hh * 0.2;
-  return { kind: 'bare', letter: -1, dot: -1, region: [[-a, -b, a, -b, a, b, -a, b]], x: 0, y: 0, scale: 0.2 * small, turn: 0 };
+  return { kind: 'bare', letter: -1, dot: -1, parts: [], region: [[-a, -b, a, -b, a, b, -a, b]], x: 0, y: 0, scale: 0.2 * small, turn: 0 };
 }
-
-/* =================================================================================== core/rand */
-
-const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
-const smooth = (a: number, b: number, x: number) => {
-  const p = clamp((x - a) / (b - a));
-  return p * p * (3 - 2 * p);
-};
 
 /* ========================================================================== pieces/nest/camera */
 
@@ -2401,6 +2577,8 @@ interface NestState {
   /** The same count for the turn of the picture and for the doors. */
   turn: number;
   door: number;
+  /** And for the letters that give way until they reach the margins. */
+  fit: number;
   /** Radians on top. */
   roll: number;
   /** Shift on the screen, px. */
@@ -2460,9 +2638,10 @@ interface NestHand extends NestState {
   /** Speed of the shift, px/s. */
   vx: number;
   vy: number;
-  /** How far turn and door still are from where this depth would have them. */
+  /** How far turn, door and letters still are from where this depth would have them. */
   lagTurn: number;
   lagDoor: number;
+  lagFit: number;
   owned: boolean;
   down: boolean;
   fx: number;
@@ -2472,6 +2651,8 @@ const NEST_DT = 1 / 240;
 const nestTurnAt = (d: number) => { const k = Math.floor(d); return k + smooth(0.12, 0.9, d - k); };
 const nestDoorAt = (d: number) => { const k = Math.floor(d); return k + smooth(0.02, 0.4, d - k); };
 
+const nestFitAt = (d: number) => { const k = Math.floor(d); return k + smooth(0.55, 0.97, d - k); };
+
 function nestHands(room: {
   size: () => readonly [number, number];
   steps: () => readonly NestOpening[];
@@ -2480,7 +2661,7 @@ function nestHands(room: {
   const dt = NEST_DT;
   return {
     dt, every: 60,
-    init: () => ({ depth: 0, turn: 0, door: 0, roll: 0, ox: 0, oy: 0, v: 0, vx: 0, vy: 0, lagTurn: 0, lagDoor: 0, owned: false, down: false, fx: 0, fy: 0 }),
+    init: () => ({ depth: 0, turn: 0, door: 0, fit: 0, roll: 0, ox: 0, oy: 0, v: 0, vx: 0, vy: 0, lagTurn: 0, lagDoor: 0, lagFit: 0, owned: false, down: false, fx: 0, fy: 0 }),
     clone: (s) => ({ ...s }),
     advance(s, t, input: InputTrack) {
       const touch = input.at(t), [W, H] = room.size(), steps = room.steps();
@@ -2491,6 +2672,7 @@ function nestHands(room: {
           Object.assign(s, now);
           s.lagTurn = now.turn - nestTurnAt(now.depth);
           s.lagDoor = now.door - nestDoorAt(now.depth);
+          s.lagFit = now.fit - nestFitAt(now.depth);
           s.owned = true;
         }
         s.fx = x; s.fy = y;
@@ -2500,9 +2682,9 @@ function nestHands(room: {
       s.down = touch.down;
       if (!s.owned) return;
       const d0 = s.depth, x0 = s.ox, y0 = s.oy;
-      const lie = (d: number) => { s.depth = d; s.turn = nestTurnAt(d) + s.lagTurn; s.door = nestDoorAt(d) + s.lagDoor; };
+      const lie = (d: number) => { s.depth = d; s.turn = nestTurnAt(d) + s.lagTurn; s.door = nestDoorAt(d) + s.lagDoor; s.fit = nestFitAt(d) + s.lagFit; };
       const calm = Math.exp(-dt * 7);
-      s.lagTurn *= calm; s.lagDoor *= calm; s.roll *= calm;
+      s.lagTurn *= calm; s.lagDoor *= calm; s.lagFit *= calm; s.roll *= calm;
       if (s.down) {
         const k = Math.floor(s.depth);
         const a = nestView(steps, k, s), m = a.ar * a.ar + a.ai * a.ai;
@@ -2612,10 +2794,11 @@ const params = {
   font: font('900 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'),
   way: pick('auto', '入口', { auto: '輪流', counter: '字谷', dot: '句點、圓點', stroke: '筆畫裡', door: '字母開門' }, { hint: '下一張藏在哪；找不到指定的地方就換一種，最後是字母開門' }),
   size: num(1, '字的大小', { min: 0.45, max: 1, step: 0.01, hint: '1 = 撐到邊距' }),
-  small: num(0.34, '下一張多小', { min: 0.12, max: 0.95, step: 0.01, unit: '×', hint: '1 = 剛好塞滿入口；越小，俯衝越深' }),
+  fill: num(1, '撐滿', { min: 0, max: 1, step: 0.01, hint: '字谷撐開到貼齊邊距，筆畫粗細不變；0 = 字體原樣' }),
+  small: num(0.68, '下一張多小', { min: 0.12, max: 0.95, step: 0.01, unit: '×', hint: '1 = 剛好塞滿入口；越小，俯衝越深' }),
   turn: num(90, '轉向', { min: -180, max: 180, step: 15, unit: '°', hint: '穿過字谷的那一次，畫面轉多少' }),
-  stay: num(1.7, '停留', { min: 0.4, max: 4, step: 0.05, unit: '秒', hint: '最後一張停多久；其他張約一半' }),
-  dive: num(0.62, '俯衝時間', { min: 0.25, max: 1.6, step: 0.01, unit: '秒' }),
+  stay: num(1.7, '停留', { min: 0.4, max: 4, step: 0.05, unit: '秒', hint: '最後一張停多久；第一張短一些，中間的只停一口氣' }),
+  dive: num(0.72, '俯衝時間', { min: 0.25, max: 1.6, step: 0.01, unit: '秒' }),
   over: num(0.5, '衝過頭', { min: 0, max: 1, hint: '到位時多衝多少、歪多少，再修正回來' }),
   shutter: num(180, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '放射拖影的長度，0 = 關閉' }),
   white: color('#f4f4f2', '白'),
@@ -2624,53 +2807,61 @@ const params = {
 };
 type Options = Values<typeof params> & CommonOptions;
 
-/** 0: through a counter, with a turn. 1: a letter opens like a door. 2: into a stroke, with a cut. */
+/** 0: through a counter, with a turn. 1: a letter opens like a door. 2: into a stroke, straight down. */
 const nestStyle = (i: number, n: number) => (n === 2 ? i * 2 : i % 3);
 
 function score(o: Options): Score {
   const n = nestWords(o.text).length;
-  const depth: Key[] = [{ t: 0, v: 0 }], turn: Key[] = [{ t: 0, v: 0 }], door: Key[] = [{ t: 0, v: 0 }], roll: Key[] = [{ t: 0, v: 0 }];
+  const depth: Key[] = [{ t: 0, v: 0 }], turn: Key[] = [{ t: 0, v: 0 }], door: Key[] = [{ t: 0, v: 0 }], roll: Key[] = [{ t: 0, v: 0 }], fit: Key[] = [{ t: 0, v: 0 }];
   const marks: Score['marks'] = [];
   const add = (keys: Key[], e: Key['e'], ...next: Key[]) => { keys[keys.length - 1].e = e; keys.push(...next); };
-  const brief = Math.max(0.35, o.stay * 0.5), D = o.dive, w = o.over;
+  const D = o.dive, w = o.over;
+  // Never two holds alike: the first stands, the next is only a breath, the last stays longest.
+  const first = Math.max(0.6, o.stay * 0.5), stands = (i: number) => (i === n - 1 ? o.stay : !i ? first * 0.5 : i % 2 ? Math.max(0.06, o.stay * 0.06) : o.stay * 0.4);
   let t = 0, hold = 0;
   for (let i = 0; i < n; i++) {
-    const stand = i === n - 1 ? o.stay : i ? brief : brief * 0.55;
-    const style = nestStyle(i, n), creep = i + 0.006 * stand;
+    const stand = stands(i);
+    const style = nestStyle(i, n), creep = i + 0.004 * stand;
     if (i === n - 1) hold = t + stand;
     const lean = t + stand;
     add(depth, 'linear', { t: lean, v: creep, e: [0.5, 0.02, 0.7, 0.45] });
     if (style === 0) {
-      const go = lean + 0.46, land = go + D, back = land + 0.22, rest = back + 0.36;
+      const go = lean + 0.46, land = go + D, back = land + 0.2, rest = back + 0.26;
       depth.push({ t: go, v: i + 0.1, e: [0.5, 0.16, 0.24, 1] }, { t: land, v: i + 1 + 0.03 * w, e: [0.4, 0, 0.35, 1] }, { t: back, v: i + 1 - 0.008 * w, e: [0.4, 0, 0.4, 1] }, { t: rest, v: i + 1 });
       add(turn, 'hold', { t: lean + 0.16, v: i, e: [0.45, 0, 0.6, 0.6] }, { t: go + D * 0.12, v: i + 0.1, e: [0.4, 0.22, 0.2, 1] }, { t: land + 0.04, v: i + 1 });
       add(roll, 'hold', { t: go + D * 0.45, v: 0, e: [0.4, 0, 0.3, 1] }, { t: land + 0.06, v: -6 * w, e: [0.4, 0, 0.35, 1] }, { t: back + 0.1, v: 1.6 * w, e: [0.4, 0, 0.4, 1] }, { t: rest + 0.1, v: 0 });
       marks.push({ t: go, label: '轉進去' });
       t = rest;
     } else if (style === 1) {
-      const ajar = lean + 0.12, go = ajar + 0.36, land = go + D * 1.12, back = land + 0.22, rest = back + 0.32;
-      depth.push({ t: go, v: i + 0.07, e: [0.62, 0.08, 0.2, 1] }, { t: land, v: i + 1 + 0.024 * w, e: [0.4, 0, 0.35, 1] }, { t: back, v: i + 1 - 0.005 * w, e: [0.4, 0, 0.4, 1] }, { t: rest, v: i + 1 });
-      add(door, 'hold', { t: ajar, v: i, e: [0.3, 0, 0.5, 1] }, { t: ajar + 0.17, v: i + 0.09, e: [0.5, 0, 0.3, 1] }, { t: go + D * 0.5, v: i + 1 });
+      // First a crack, then wide open, and the next word stands in the door before anybody walks through.
+      const ajar = lean + 0.04, go = ajar + 0.86, land = go + D, back = land + 0.22, rest = back + 0.32;
+      depth.push({ t: go, v: i + 0.1, e: [0.5, 0.14, 0.24, 1] }, { t: land, v: i + 1 + 0.024 * w, e: [0.4, 0, 0.35, 1] }, { t: back, v: i + 1 - 0.005 * w, e: [0.4, 0, 0.4, 1] }, { t: rest, v: i + 1 });
+      add(door, 'hold', { t: ajar, v: i, e: [0.3, 0, 0.5, 1] }, { t: ajar + 0.2, v: i + 0.2, e: [0.6, 0, 0.2, 1] }, { t: ajar + 0.6, v: i + 1 });
       add(roll, 'hold', { t: go, v: 0, e: curves.swing }, { t: land - 0.06, v: 3.4 * w, e: [0.4, 0, 0.35, 1] }, { t: back + 0.06, v: -0.7 * w, e: [0.4, 0, 0.4, 1] }, { t: rest + 0.1, v: 0 });
       marks.push({ t: ajar, label: '開門' });
       t = rest;
     } else {
-      // The stroke has filled the picture and nothing has an edge any more: here the film may be cut.
-      const go = lean + 0.52, cut = go + D * 0.5, back = cut + 0.34, rest = back + 0.4;
-      depth.push({ t: go, v: i + 0.09, e: [0.55, 0.12, 0.8, 0.72] }, { t: cut, v: i + 0.85, e: 'hold' }, { t: cut + 0.001, v: i + 1 + 0.03 + 0.11 * w, e: [0.1, 0.75, 0.25, 1] }, { t: back, v: i + 1 - 0.008 * w, e: [0.4, 0, 0.4, 1] }, { t: rest, v: i + 1 });
-      add(roll, 'hold', { t: go, v: 0, e: [0.5, 0, 0.8, 0.7] }, { t: cut, v: 2.5 * w, e: 'hold' }, { t: cut + 0.001, v: -4.5 * w, e: [0.15, 0.7, 0.3, 1] }, { t: back + 0.04, v: 0.7 * w, e: [0.4, 0, 0.4, 1] }, { t: rest + 0.08, v: 0 });
-      marks.push({ t: cut, label: '剪接' });
+      // The stroke becomes the ground of the next: straight down, no turn, and it hits the bottom.
+      const go = lean + 0.44, land = go + D * 0.9, back = land + 0.18, rest = back + 0.34;
+      depth.push({ t: go, v: i + 0.1, e: [0.56, 0.12, 0.3, 1] }, { t: land, v: i + 1 + 0.045 * w, e: [0.4, 0, 0.3, 1] }, { t: back, v: i + 1 - 0.012 * w, e: [0.4, 0, 0.4, 1] }, { t: rest, v: i + 1 });
+      add(roll, 'hold', { t: go + D * 0.2, v: 0, e: [0.5, 0, 0.5, 1] }, { t: land - 0.1, v: -3.2 * w, e: [0.4, 0, 0.3, 1] }, { t: back, v: 0.8 * w, e: [0.4, 0, 0.4, 1] }, { t: rest + 0.08, v: 0 });
+      marks.push({ t: land, label: '撞到底' });
+      // It arrives as the font has it. Then the letters give way, and the word takes the whole sheet.
+      const wide = land + 0.02;
+      add(fit, 'hold', { t: wide, v: i, e: [0.6, 0, 0.2, 1] }, { t: wide + 0.34, v: i + 1 + 0.07 * w, e: [0.4, 0, 0.35, 1] }, { t: wide + 0.62, v: i + 1 });
       t = rest;
     }
     if (style !== 0) add(turn, 'hold', { t: t - 0.12, v: i, e: 'hold' }, { t: t - 0.119, v: i + 1 });
+    if (style !== 2) add(fit, 'hold', { t: t - 0.12, v: i, e: 'hold' }, { t: t - 0.119, v: i + 1 });
     if (style !== 1) add(door, 'hold', { t: t - 0.12, v: i, e: 'hold' }, { t: t - 0.119, v: i + 1 });
   }
-  const end = t + brief * 0.45;
+  const end = t + first * 0.5;
   return {
     tracks: {
       depth: { label: '深度', unit: '張', count: 1, keys: depth },
       turn: { label: '轉向', unit: '張', count: 1, keys: turn },
       door: { label: '開門', unit: '張', count: 1, keys: door },
+      fit: { label: '撐開', unit: '張', count: 1, keys: fit },
       roll: { label: '側傾', unit: '°', count: 1, keys: roll },
     },
     marks,
@@ -2686,6 +2877,23 @@ interface NestPoster extends NestOpening {
   /** The letter with the dot, without its dot; and the opening itself. */
   rest: Path2D | null;
   gap: Path2D;
+  /** As the font has the letters: how the word arrives before it takes the sheet. */
+  loose?: NestPoster;
+}
+
+const nestDress = (open: NestOpening, letters: NestLetter[], ground: string, ink: string): NestPoster => {
+  const type = open.dot < 0 ? null : letters[open.letter].type;
+  return { ...open, letters, ground, ink, rest: type ? nestPath(type.lines.filter((_, k) => k !== open.dot)) : null, gap: nestPath(open.region) };
+};
+
+/** Between two cuts of one word. Letters give way in proportion, so this is exact and not a morph. */
+function nestBetween(a: NestPoster, b: NestPoster, f: number): NestPoster {
+  const mix = (p: number, q: number) => p + (q - p) * f, all = (p: number[], q: number[]) => p.map((v, i) => mix(v, q[i]));
+  const letters = a.letters.map((g, i): NestLetter => {
+    const to = b.letters[i], lines = g.type.lines.map((l, k) => all(l, to.type.lines[k]));
+    return { type: { ...g.type, lines, box: all(g.type.box, to.type.box) as NestLetter['type']['box'], path: nestPath(lines), cut: true }, x: mix(g.x, to.x), y: mix(g.y, to.y), size: g.size };
+  });
+  return nestDress({ ...a, region: a.region.map((l, k) => all(l, b.region[k])), x: mix(a.x, b.x), y: mix(a.y, b.y), scale: mix(a.scale, b.scale) }, letters, a.ground, a.ink);
 }
 
 /** Grounds in turn, never the same twice in a row, not even round the loop. */
@@ -2710,9 +2918,10 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const blend = g.program(quadVert, nestFrag);
   /** One instant is drawn here, as curves; a little larger than the stage when something moves. It stays off the card: large flat shapes are quick to fill. */
   const sheet = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+  const single = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
   const film = g.texture({ data: new Uint8Array(4), width: 1, height: 1, channels: 4 });
   const half = g.target(4, 4);
-  const taps = new Float32Array(NEST_TAPS * 4);
+  const taps = new Float32Array(NEST_TAPS * 4), heft = new Float32Array(NEST_TAPS);
   let posters: NestPoster[] = [];
   let stale = true;
 
@@ -2722,26 +2931,42 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const paint = nestColours(n, o);
     const turn = (o.turn * Math.PI) / 180;
     posters = words.map((word, i) => {
-      const letters = nestSet(word, o.font, W, H, o.size, i);
       const { ground, ink } = paint[i], merges = ink === paint[(i + 1) % n].ground;
       const style = nestStyle(i, n);
       const kinds: NestKind[] = merges ? ['stroke', 'hole', 'door'] : o.way === 'door' || (o.way === 'auto' && style === 1) ? ['door'] : o.way === 'dot' ? ['dot', 'hole', 'door'] : ['hole', 'dot', 'door'];
-      const open = nestOpen(letters, kinds, W, H, o.small, style ? 0 : turn);
-      const type = open.dot < 0 ? null : letters[open.letter].type;
-      return { ...open, letters, ground, ink, rest: type ? nestPath(type.lines.filter((_, k) => k !== open.dot)) : null, gap: nestPath(open.region) };
+      let guest: NestGuest | undefined;
+      const set = (fill: number) => nestSet(word, o.font, W, H, o.size, fill, i, guest);
+      const look = () => { const letters = set(o.fill); return { letters, open: nestOpen(letters, kinds, W, H, o.small, style ? 0 : turn) }; };
+      let { letters, open } = look();
+      if (open.kind === 'hole' && !letters[open.letter].type.picture) {
+        // A bold letter has a slit for a counter. It moves over a little, or nobody could read what waits inside.
+        const slit = (open.scale / o.small ** 0.6) * (Math.abs(Math.sin(turn)) * H + Math.abs(Math.cos(turn)) * W) / letters[open.letter].size;
+        const by = clamp(0.18 - slit, 0, 0.08) * o.fill;
+        if (by > 0.002) { guest = { letter: open.letter, by }; ({ letters, open } = look()); }
+      }
+      const poster = nestDress(open, letters, ground, ink);
+      if (o.fill && nestStyle((i + n - 1) % n, n) === 2) {
+        const loose = set(0);
+        poster.loose = nestDress(nestAgain(open, loose, W, H, o.small), loose, ground, ink);
+      }
+      return poster;
     });
   };
 
   /* ---- one instant ---- */
 
   /** Draw what the camera sees into a sheet whose middle is the middle of the stage. */
-  const scene = (c: CanvasRenderingContext2D, k: number, view: NestView, door: number, px: number) => {
+  const scene = (c: CanvasRenderingContext2D, k: number, view: NestView, door: number, fit: number, px: number) => {
+    const see = (i: number): NestPoster => {
+      const p = nestAt(posters, i), f = Math.max(0, Math.min(1.2, fit - i + 1));
+      return !p.loose || Math.abs(f - 1) < 1e-4 || fit > i + 0.5 ? p : f < 1e-4 ? p.loose : nestBetween(p.loose, p, f);
+    };
     const w = c.canvas.width, h = c.canvas.height, hw = w / 2 / px, hh = h / 2 / px;
     const lay = (v: NestView) => c.setTransform(v.ar * px, v.ai * px, -v.ai * px, v.ar * px, v.bx * px + w / 2, v.by * px + h / 2);
     // Go outwards until one ground fills the picture.
     let from = k, v = view;
     for (let i = 0; i < 4; i++) {
-      const o = nestAt(posters, from - 1), out = nestOutOf(v, o), m = out.ar * out.ar + out.ai * out.ai, z = Math.sqrt(m);
+      const o = see(from - 1), out = nestOutOf(v, o), m = out.ar * out.ar + out.ai * out.ai, z = Math.sqrt(m);
       const x = -(out.bx * out.ar + out.by * out.ai) / m, y = -(out.by * out.ar - out.bx * out.ai) / m;
       if ((o.kind !== 'door' || door >= from) && nestRoom(o.region, x, y, -Math.atan2(out.ai, out.ar), hw / z, hh / z) >= 1) break;
       from--;
@@ -2754,7 +2979,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     c.lineJoin = 'round';
 
     const poster = (i: number, v: NestView, left: number) => {
-      const p = nestAt(posters, i), next = nestAt(posters, i + 1), zoom = Math.hypot(v.ar, v.ai), dot = zoom * px;
+      const p = see(i), next = nestAt(posters, i + 1), zoom = Math.hypot(v.ar, v.ai), dot = zoom * px;
       if (!left || dot * Math.min(host.width, host.height) < 0.5) return;
       const open = p.kind === 'door' ? clamp(door - i) : 0;
       lay(v);
@@ -2766,7 +2991,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         if (Math.abs(sx) > hw + r || Math.abs(sy) > hh + r) return;
         c.save();
         c.translate(g.x, g.y);
-        if (picture || (path === g.type.path && nestLarge(big))) { c.scale(g.size / 200, g.size / 200); c.fillText(ch, 0, 0); }
+        if (picture || (!g.type.cut && path === g.type.path && nestLarge(big))) { c.scale(g.size / 200, g.size / 200); c.fillText(ch, 0, 0); }
         else { c.scale(g.size, g.size); c.fill(path); }
         c.restore();
       };
@@ -2785,14 +3010,17 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       if (p.kind === 'dot' || open) { c.fillStyle = next.ground; c.fill(p.gap); }
       if (p.kind !== 'door' || open) poster(i + 1, nestInto(v, p), left - 1);
       if (open && open < 0.999) {
-        // The leaf is a piece of this poster, letter and ground, hung on its left edge.
-        const a = (open * Math.PI) / 2, l = p.region[0], e = 1 / dot;
+        // The leaf is a piece of this poster, letter and ground, hung on its left edge and swinging away from us.
+        const a = (open * Math.PI) / 2, l = p.region[0], g = p.letters[p.letter], w = l[4] - l[0], my = (l[1] + l[5]) / 2, e = 1 / dot;
+        const swing = (line: readonly number[]) => line.map((_, i) => {
+          const j = i - (i % 2), d = line[j] - l[0], far = 1 + (Math.sin(a) * d) / (w * 2.2);
+          return i % 2 ? my + (line[i] - my) / far : l[0] + (d * Math.cos(a)) / far;
+        });
         lay(v);
-        c.transform(Math.cos(a), Math.sin(a) * 0.3, 0, 1, l[0] - l[0] * Math.cos(a), -l[0] * Math.sin(a) * 0.3);
         c.fillStyle = p.ground;
-        c.fillRect(l[0], l[1] + e, l[4] - l[0] - e, l[5] - l[1] - e * 2); // a hair less than the letter, or its edge gets a fringe
+        c.fill(nestPath([swing([l[0], l[1] + e, l[4] - e, l[1] + e, l[4] - e, l[5] - e, l[0], l[5] - e])])); // a hair less than the letter, or its edge gets a fringe
         c.fillStyle = p.ink;
-        ink(p.letters[p.letter]);
+        c.fill(nestPath(g.type.lines.map((line) => swing(line.map((q, i) => q * g.size + (i % 2 ? g.y : g.x))))));
       }
     };
     poster(from, v, 6);
@@ -2800,7 +3028,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
   /* ---- the open shutter ---- */
 
-  const expose = (k: number, from: NestView, to: NestView, middle: NestView, door: number, most: number) => {
+  const expose = (k: number, from: NestView, to: NestView, middle: NestView, shape: (p: number) => readonly [number, number], most: number) => {
     const w = canvas.width, h = canvas.height, px = w / host.width;
     // Work from the wider of the two views: then every other instant is an enlargement of what is there.
     if (Math.hypot(from.ar, from.ai) > Math.hypot(to.ar, to.ai)) [from, to] = [to, from];
@@ -2813,7 +3041,19 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const moves = run > 0.8;
     const W = moves ? Math.ceil(w * 0.035) * 2 + w : w, H = moves ? Math.ceil(h * 0.05) * 2 + h : h;
     if (sheet.canvas.width !== W || sheet.canvas.height !== H) { sheet.canvas.width = W; sheet.canvas.height = H; }
-    scene(sheet, k, moves ? from : middle, door, px);
+    // Doors and letters do not move with the camera: they are drawn at several instants, by eye as many as it takes.
+    const [d0, f0] = shape(-0.5), [d1, f1] = shape(0.5), turns = Math.min(most > 12 ? 14 : run < 20 ? 9 : 4, Math.ceil(Math.max(Math.abs(d1 - d0) * 0.4, Math.abs(f1 - f0) * 0.25) * w / 2.5));
+    if (turns < 2) scene(sheet, k, moves ? from : middle, ...shape(0), px);
+    else {
+      if (single.canvas.width !== W || single.canvas.height !== H) { single.canvas.width = W; single.canvas.height = H; }
+      sheet.setTransform(1, 0, 0, 1, 0, 0);
+      for (let j = 0; j < turns; j++) {
+        scene(single, k, moves ? from : middle, ...shape((j + 0.5) / turns - 0.5), px);
+        sheet.globalAlpha = 1 / (j + 1);
+        sheet.drawImage(single.canvas, 0, 0);
+      }
+      sheet.globalAlpha = 1;
+    }
     gl.bindTexture(gl.TEXTURE_2D, film.tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     if (film.width === W && film.height === H) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, sheet.canvas);
@@ -2827,29 +3067,34 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       film.height = H;
     }
     // Copies of copies: first over a short piece of the way, then over all of it in steps of that piece.
-    const fine = moves ? Math.min(most > 12 ? 8 : 6, Math.ceil(run) + 1) : 1, coarse = run > 8 ? Math.min(most, Math.ceil(run / 9)) : 1, total = fine * coarse;
-    const pass = (src: Tex, dst: Target | null, n: number, step: number, shift: number) => {
+    const fine = moves ? Math.min(most > 12 ? 8 : 5, Math.ceil(run) + 1) : 1, coarse = run > 8 ? Math.min(most, Math.ceil(run / 9)) : 1, total = fine * coarse;
+    // While it plays, a long streak does not need every pixel on the way.
+    const rough = most > 12 || run < 40 ? 1 : 0.7;
+    const pass = (src: Tex, dst: Target | null, n: number, step: number, shift: number, soft: boolean) => {
+      const here = src === half ? rough : 1, grow = here / (dst ? rough : 1);
       for (let j = 0; j < n; j++) {
         const m = moves ? flow(-(j * step + shift) / total) : nestStill;
-        taps[j * 4] = m.ar; taps[j * 4 + 1] = m.ai; taps[j * 4 + 2] = m.bx * px; taps[j * 4 + 3] = m.by * px;
+        // The shutter opens and closes softly: a streak that fades out has no edges one could count.
+        heft[j] = soft && n > 1 ? 0.12 + Math.sin((Math.PI * (j + 0.5)) / n) : 1;
+        taps[j * 4] = m.ar * grow; taps[j * 4 + 1] = m.ai * grow; taps[j * 4 + 2] = m.bx * px * here; taps[j * 4 + 3] = m.by * px * here;
       }
       g.begin(dst, null);
-      blend.use({ src, size: [src.width, src.height], half_: dst ? [dst.width / 2, dst.height / 2] : [w / 2, h / 2], up: dst ? 1 : -1, taps, count: n });
+      blend.use({ src, size: [src.width, src.height], half_: dst ? [dst.width / 2, dst.height / 2] : [w / 2, h / 2], up: dst ? 1 : -1, taps, heft, count: n });
       g.draw();
     };
     g.blend('off');
     if (coarse > 1) {
-      g.resize(half, W, H);
-      pass(film, half, fine, 1, 0.5);
-      pass(half, null, coarse, fine, 0);
-    } else pass(film, null, fine, 1, 0.5);
+      g.resize(half, Math.round(W * rough), Math.round(H * rough));
+      pass(film, half, fine, 1, 0.5, false);
+      pass(half, null, coarse, fine, 0, true);
+    } else pass(film, null, fine, 1, 0.5, true);
   };
 
   /* ---- time ---- */
 
   const script = (t: number): NestState => {
     const s = host.score;
-    return { depth: at(s, 'depth', t), turn: at(s, 'turn', t), door: at(s, 'door', t), roll: (at(s, 'roll', t) * Math.PI) / 180, ox: 0, oy: 0 };
+    return { depth: at(s, 'depth', t), turn: at(s, 'turn', t), door: at(s, 'door', t), fit: at(s, 'fit', t), roll: (at(s, 'roll', t) * Math.PI) / 180, ox: 0, oy: 0 };
   };
   const sim = new Sim<NestHand>(nestHands({
     size: () => [host.width, host.height],
@@ -2857,7 +3102,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     script: (t) => script(Math.min(t, host.score.hold)),
   }), host.input);
   let simKey = '';
-  const drift = ['depth', 'turn', 'roll', 'ox', 'oy'] as const;
+  const drift = ['depth', 'turn', 'door', 'fit', 'roll', 'ox', 'oy'] as const;
 
   return {
     layout(changed) {
@@ -2874,20 +3119,20 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const key = JSON.stringify([host.width, host.height, s.hold, s.tracks, o]);
       if (key !== simKey) { simKey = key; sim.forget(0); }
       const hand = host.input.touches.length ? sim.at(clock) : null;
-      const open = o.shutter / 360 / 24;
+      const open = (o.shutter / 360 / 24) * 1.35; // softly opened, the same exposure takes longer
       let now: NestState, speed: Record<(typeof drift)[number], number>;
       if (hand?.owned) {
         now = { ...hand };
         const lead = clock - Math.floor(clock / NEST_DT + 1e-6) * NEST_DT;
         now.depth += hand.v * lead;
         // The turn follows the depth, so its speed is read off the same curve.
-        speed = { depth: hand.v, turn: hand.turn > Math.floor(hand.turn) + 1e-6 ? hand.v : 0, roll: 0, ox: hand.vx, oy: hand.vy };
+        speed = { depth: hand.v, turn: hand.turn > Math.floor(hand.turn) + 1e-6 ? hand.v : 0, door: 0, fit: 0, roll: 0, ox: hand.vx, oy: hand.vy };
       } else {
         now = script(t);
         // Of the speeds just before and just after take the smaller: a cut is not a movement.
         const e = 1 / 500, a = script(Math.max(0, t - e)), b = script(Math.min(s.end, t + e));
         const slope = (q: (typeof drift)[number]) => { const x = (now[q] - a[q]) / e, y = (b[q] - now[q]) / e; return Math.abs(x) < Math.abs(y) ? x : y; };
-        speed = { depth: slope('depth'), turn: slope('turn'), roll: slope('roll'), ox: 0, oy: 0 };
+        speed = { depth: slope('depth'), turn: slope('turn'), door: slope('door'), fit: slope('fit'), roll: slope('roll'), ox: 0, oy: 0 };
       }
       const k = Math.floor(now.depth);
       const seen = (d: number) => {
@@ -2895,9 +3140,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         for (const n of drift) q[n] += speed[n] * d;
         return nestView(posters, k, q);
       };
-      expose(k, seen(-open / 2), seen(open / 2), nestView(posters, k, now), now.door, still ? NEST_TAPS : Math.round(4 + 6 * quality));
+      expose(k, seen(-open / 2), seen(open / 2), nestView(posters, k, now), (p) => [now.door + speed.door * open * p, now.fit + speed.fit * open * p], still ? NEST_TAPS : Math.round(4 + 6 * quality));
     },
-    dispose() { g.dispose(); sheet.canvas.width = sheet.canvas.height = 0; },
+    dispose() { g.dispose(); sheet.canvas.width = sheet.canvas.height = single.canvas.width = single.canvas.height = 0; },
   };
 }
 

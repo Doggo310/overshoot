@@ -64,6 +64,7 @@ export function control<O>(spec: ControlSpec<O>): ControlKit<O> {
     let quiet = false; // our own doing, not a hand's
     let last: Held = '';
     let made = '';
+    let byHand = false; // focused by a click or a finger: no ring, until a key is pressed
     let fields: (HTMLInputElement | HTMLButtonElement)[] = [];
     const o = () => opts() as O & ControlOptions;
 
@@ -92,14 +93,16 @@ export function control<O>(spec: ControlSpec<O>): ControlKit<O> {
         b.type = 'button';
         b.style.cssText = hide;
         box.append(b);
+        let pressed = false;
+        const hold = (down: boolean) => { if (pressed !== down) { pressed = down; send(down); } };
         const press = (down: boolean) => (e: KeyboardEvent) => {
           if (e.key !== ' ' && e.key !== 'Enter') return;
           e.preventDefault();
-          if (!e.repeat) send(down);
+          hold(down);
         };
         b.addEventListener('keydown', press(true));
         b.addEventListener('keyup', press(false));
-        b.addEventListener('blur', () => send(false));
+        b.addEventListener('blur', () => hold(false));
         fields = [b];
       } else if (spec.kind === 'choice') {
         fields = (spec.choices?.(opts()) ?? []).map((name, i) => {
@@ -117,7 +120,8 @@ export function control<O>(spec: ControlSpec<O>): ControlKit<O> {
       }
       for (const f of fields) {
         f.addEventListener('focus', focus);
-        f.addEventListener('blur', focus);
+        f.addEventListener('blur', () => { byHand = false; focus(); });
+        f.addEventListener('keydown', () => { if (byHand) { byHand = false; focus(); } });
       }
     };
     let composing = false; // Chinese, Japanese and Korean are typed in drafts: wait for the word
@@ -167,11 +171,11 @@ export function control<O>(spec: ControlSpec<O>): ControlKit<O> {
     return {
       get focused() {
         const f = field();
-        return !!f && document.activeElement === f && (spec.kind === 'text' || f.matches(':focus-visible'));
+        return !!f && document.activeElement === f && (spec.kind === 'text' || !byHand);
       },
       clean,
       show,
-      take() { field()?.focus({ preventScroll: true }); },
+      take() { const f = field(); if (f && document.activeElement !== f) { byHand = true; f.focus({ preventScroll: true }); } },
       dispose() { box.remove(); },
     };
   };

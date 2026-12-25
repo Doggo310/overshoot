@@ -22,12 +22,12 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　shunt 推一格、turn 轉向、flip 翻面、slide 成字、last 最後一格、drop 讀欄
+ * 軌道　shunt 推一格、turn 轉向、flip 翻面、slide 成字、last 最後一格、try 試轉、drop 讀欄
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
  * · 內建 A–Z、0–9 與常用標點，每個字母 3 到 5 格寬，5 到 9 格高；拉高時只加長直的部分。一到六個字最有份量。
  * · 中文、表情符號和其他文字會把整張方格切細，再用同一套元素逐格拼出來，兩到四個字最清楚。
- * · 沒有任何一格被偷換：每一橫列是一條長帶，前段是圖案，後段是那一列的字；退場改成直行，讀的是同一個字。
+ * · 沒有任何一格被偷換：每一橫列是一條長帶，前段是圖案，中段是實色，後段是那一列的字；退場改成直行，讀的是同一個字。
  * · 純 Canvas 2D，格線對齊實際像素，放多大都銳利。開啟循環與退場，結尾就是開頭那一格。
  *
  * 選項
@@ -107,6 +107,23 @@ interface ControlHandle {
   dispose(): void;
 }
 type ControlKit<O> = (hooks: ControlHooks<O>) => ControlHandle;
+
+/* ================================================================================= core/scroll */
+
+type ScrollOptions = { scroll: boolean; screens: number };
+
+interface ScrollHooks {
+  root: HTMLElement;
+  opts(): ScrollOptions;
+  /** How far the reader has come, 0..1. Called on every frame in which it changes. */
+  moved(share: number): void;
+}
+interface ScrollHandle {
+  /** Options changed. */
+  update(): void;
+  dispose(): void;
+}
+type ScrollKit = (hooks: ScrollHooks) => ScrollHandle;
 
 /* ================================================================================= core/params */
 
@@ -207,6 +224,8 @@ interface Touch {
 interface Signal {
   t: number;
   value: number | boolean | string;
+  /** It came from `set({ value })`, not from a key. */
+  page?: boolean;
 }
 
 const nobody: Touch = { t: 0, x: 0.5, y: 0.5, down: false, over: false };
@@ -574,10 +593,12 @@ interface Host<O> {
   canvas(): HTMLCanvasElement;
   /** Make sure a font is there for this text; layout() runs again when it arrives. */
   needFont(font: string, text: string): void;
-  /** The picture in a `media` option, cropped to the stage. For pieces defined with `media: mediaKit`. */
-  plate(key: string): Plate;
+  /** The picture in a `media` option, cropped to the stage or to a size of your own (CSS pixels). For pieces defined with `media: mediaKit`. */
+  plate(key: string, width?: number, height?: number): Plate;
   /** Ask for a redraw while paused. */
   invalidate(): void;
+  /** For layouts: the page's scrolling moves `t`; `clock` runs only while a hand's doing settles. */
+  readonly scrolled: boolean;
   /** For components: in somebody's product, no demo and no score. `t` stands at `hold`, `clock` runs while something moves. */
   readonly live: boolean;
   /** For components: the keyboard is here, show it. */
@@ -594,6 +615,8 @@ interface Renderer {
   onInput?(t: number): void;
   /** For components: the value at this moment on the clock. A drag moves it as it goes; a signal has it at once, however long the picture takes. */
   value?(t: number): Held;
+  /** For components: true while something still goes on by itself, like a record that plays. Keeps a live clock running. */
+  running?(t: number): boolean;
   dispose?(): void;
 }
 
@@ -619,6 +642,10 @@ interface Definition<P extends Params> {
   demo?: (o: Values<P> & CommonOptions, score: Score) => Touch[];
   /** For pieces with `media` options called `from` and `to`: pass `mediaKit`. */
   media?: MediaKit;
+  /** For layouts driven by scrolling: spread `scrollParams` into `params` and pass `scrollKit`. */
+  scroll?: ScrollKit;
+  /** Share of the way scrolled (0..1) to share of the score. Without it they are the same. */
+  pace?: (share: number, score: Score) => number;
   /** For components, which have a `value` option: pass `control({ … })`. */
   control?: ControlKit<Values<P> & CommonOptions>;
   /** For components: the values the demo pass sets without a hand. */
@@ -786,7 +813,13 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const quality = () => opts.quality || (fixed ? 1 : Math.min(still ? 1 : steps[tier], renderer && !failed && onCard() ? allow : 1));
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
     const live = () => !!def.control && (opts as unknown as ControlOptions).live;
-    const length = () => (live() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
+    const scrolled = () => !!def.scroll && (opts as unknown as ScrollOptions).scroll;
+    /** Nobody plays the score: time only passes while something moves by itself. */
+    const free = () => live() || scrolled();
+    let share = 0; // how far the page has been scrolled past the piece
+    /** Two pictures, one becoming the other. */
+    const pair = !!def.media && 'from' in def.params;
+    const length = () => (free() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host: Host<Values<P>> = {
       root: art,
@@ -816,13 +849,14 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         if (have) return;
         fonts.push(document.fonts.load(css, sample).then(() => { if (!dead) { mark('font'); } }, () => {}));
       },
-      plate(key) {
-        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, width, height, sharp());
+      plate(key, w = width, h = height) {
+        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, w, h, sharp());
         if (p.wait) fonts.push(p.wait);
         return p;
       },
       invalidate: () => wake(),
       get live() { return live(); },
+      get scrolled() { return scrolled(); },
       get focused() { return hands?.focused ?? false; },
     };
     const fonts: Promise<unknown>[] = [];
@@ -925,7 +959,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (failed) units = Math.max(1, graphemes(def.say(opts).replace(/\s/g, '')).length);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) {
-        input.touches = def.demo && !live() ? def.demo(opts, score) : [];
+        input.touches = def.demo && !free() ? def.demo(opts, score) : [];
         input.signals = def.script && !live() ? def.script(opts, score) : [];
       }
       // A live component speaks through the control behind it.
@@ -944,7 +978,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     function paint(t: number, must = false) {
       relayout(must || !!fixed);
       if (failed) {
-        if (plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
+        if (pair && plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
         else extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
         return;
       }
@@ -957,7 +991,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       }
       const asked = quality();
       const from = performance.now();
-      try { renderer.draw({ t: live() ? score.hold : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
+      try { renderer.draw({ t: live() ? score.hold : scrolled() ? (def.pace?.(share, score) ?? share) * (opts.exit ? score.end : score.hold) : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
       catch (err) { stumble(err); return paint(t, must); }
       examine(asked, from);
     }
@@ -1017,11 +1051,12 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         time += dt;
         // A finger that holds still sends no events; keep the take open for it.
         if (takeEnd && input.at(time).down) takeEnd = Math.max(takeEnd, time + (def.settle ?? 2));
+        if (live() && time >= takeEnd && renderer?.running?.(time)) { begin(); takeEnd = Math.max(takeEnd, time + (def.settle ?? 2)); }
         const end = length();
         if (time >= end) {
           time = end;
-          if (live() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
-          else if (opts.loop && !live()) {
+          if (free() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
+          else if (opts.loop && !free()) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
@@ -1145,10 +1180,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (!first && takeEnd) emit('value');
     };
     /** A value from outside the stage goes on the record like a gesture. */
-    const send = (value: Held) => {
+    const send = (value: Held, page?: boolean) => {
       if (dead || (live() && !roomy())) return;
       begin();
-      input.signals.push({ t: time + 1e-4, value });
+      input.signals.push(page ? { t: time + 1e-4, value, page } : { t: time + 1e-4, value });
       extend();
       // Without motion the change has already happened.
       if (live() && reduced.matches) { time = takeEnd; dirty = true; }
@@ -1156,8 +1191,8 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     };
     /** At rest the picture depends on the value alone, so the record can start again from here. */
     const settleDown = () => {
-      if (!live() || !takeEnd) return;
-      opts = { ...opts, value: now() };
+      if (!free() || !takeEnd) return;
+      if (live()) opts = { ...opts, value: now() };
       takeEnd = time = 0;
       input.touches = [];
       input.signals = [];
@@ -1178,7 +1213,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const begin = () => {
       const first = !takeEnd;
       if (first) {
-        if (score && !live()) time = Math.min(time, score.hold);
+        if (score && !free()) time = Math.min(time, score.hold);
         input.touches = input.touches.filter((q) => q.t < time);
       }
       input.signals = input.signals.filter((q) => q.t <= time);
@@ -1212,7 +1247,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const at = spot(e);
         if (!at || !renderer || !opts.interactive || (opts as unknown as ControlOptions).disabled) return;
         begin();
-        input.record({ t: time + 1e-4, ...at, down, over });
+        // When frames come slowly the clock may stand between press and release: both must stay on the record.
+        const last = input.touches[input.touches.length - 1];
+        const t = !down && last?.down && last.t >= time ? last.t + 0.03 : time + 1e-4;
+        input.record({ t, ...at, down, over });
         extend();
       };
       let since = 0;
@@ -1279,18 +1317,26 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
 
     /* ---- the outside world ---- */
     // A transition waits on its first picture; for someone who wants no motion it has already happened.
-    const poster = () => (live() ? time : score ? score.hold : 0) * (def.media ? Number(opts.trigger === 'visible') : def.poster ?? 1);
+    const poster = () => (free() ? time : (score ? score.hold : 0) * (pair ? Number(opts.trigger === 'visible') : def.poster ?? 1));
     const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
       if (begun || !visible || !roomy()) return;
       relayout();
-      if (live() || reduced.matches || opts.trigger !== 'visible') return pose();
+      if (free() || reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
       const go = () => { if (!dead && !playing && !stopped && opts.trigger === 'visible' && (posing || time === 0)) play(); };
       if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
+    const paper = def.scroll?.({ root, opts: () => opts as unknown as ScrollOptions, moved(to) {
+      if (!scrolled() || to === share) return;
+      share = to;
+      draft = true;
+      clearTimeout(refine);
+      refine = setTimeout(() => { draft = false; wake(); }, 130) as unknown as number;
+      wake();
+    } });
     const sizes = new ResizeObserver(() => {
       if (fixed || !measure()) return;
       mark('size');
@@ -1338,7 +1384,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
       await within(patience, all());
       if (dead) return;
-      if (!begun && (live() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!begun && (free() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
       if (!fixed) paint(time);
       if (!proven && watch) await within(3000, new Promise<void>((f) => proofs.push(f)));
       if (dead) return;
@@ -1375,26 +1421,31 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const entries = Object.entries(tidy(rest));
         // The page sets a value: the component goes there by its own means, as if a key had asked for it.
         const asked = live() && renderer && hands && !next.live ? entries.find(([k]) => k === 'value') : undefined;
-        if (asked) {
-          entries.splice(entries.indexOf(asked), 1);
-          const v = hands!.clean(asked[1] as Held);
-          if (v !== now()) { held = v; hands!.show(v, false); send(v); }
-        }
+        if (asked) entries.splice(entries.indexOf(asked), 1);
         // Anything else rebuilds the component where it stands.
         if (entries.some(([k, v]) => opts[k as keyof O] !== v && !clockOnly.has(k))) settleDown();
+        const wound = 'scroll' in next || 'screens' in next;
         for (const [k, v] of entries) {
           if (opts[k as keyof O] === v) continue;
           opts = { ...opts, [k]: v };
           if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if (wound) { paper?.update(); time = 0; takeEnd = 0; }
         if ('trigger' in next) wantStart();
-        if (!pending.size) return;
-        relayoutIfSized();
-        pending.size || (dirty = true);
-        time = Math.min(time, score ? length() : time);
-        if (posing) time = poster();
-        wake();
+        if (pending.size) {
+          relayoutIfSized();
+          pending.size || (dirty = true);
+          time = Math.min(time, score ? length() : time);
+          if (posing) time = poster();
+          wake();
+        }
+        // After the other options: a new range must be in force before the value is held against it.
+        if (asked) {
+          const v = hands!.clean(asked[1] as Held);
+          if (v !== now()) { held = v; hands!.show(v, false); send(v, true); }
+        }
+        if (live() && !playing && renderer?.running?.(time)) { begin(); extend(); }
       },
       clearTake() {
         if (!takeEnd) return;
@@ -1486,6 +1537,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
         hands?.dispose();
+        paper?.dispose();
         renderer?.dispose?.();
         root.remove();
       },
@@ -1676,6 +1728,7 @@ const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
  *   # solid   . empty        r 7 L J  round corner (top left, top right, bottom left, bottom right)
  *   ^ _ [ ]   half cell      a b c d  diagonal, solid towards bottom right, bottom left, top left, top right
  *   - |       centred bar    n u ( )  solid with a half disc cut out: arch, bowl, bite from the right, from the left
+ *                            v m      half disc alone: hanging, standing
  */
 const moduleCodes: Record<string, number> = {
   '.': moduleCell(MODULE_VOID), '#': moduleCell(MODULE_VOID, 0, 1),
@@ -1684,6 +1737,7 @@ const moduleCodes: Record<string, number> = {
   '[': moduleCell(MODULE_BAR, 0), '^': moduleCell(MODULE_BAR, 1), ']': moduleCell(MODULE_BAR, 2), _: moduleCell(MODULE_BAR, 3),
   '|': moduleCell(MODULE_BELT, 0), '-': moduleCell(MODULE_BELT, 1),
   ')': moduleCell(MODULE_HALF, 0, 1), u: moduleCell(MODULE_HALF, 1, 1), '(': moduleCell(MODULE_HALF, 2, 1), n: moduleCell(MODULE_HALF, 3, 1),
+  v: moduleCell(MODULE_HALF, 1), m: moduleCell(MODULE_HALF, 3),
 };
 
 /** Five rows, then where and what to insert when the letter gets taller: "row index:cells", first the upper, then the lower. */
@@ -1700,8 +1754,8 @@ const moduleLetters: Record<string, string> = {
   J: '..# ..# ..# ..# LuJ',
   K: '#.# #ac ##. #db #.# 1:#.# 4:#.#',
   L: '#.. #.. #.. #.. #__',
-  M: '#b.a# #d#c# #...# #...# #...# 2:#...# 4:#...#',
-  N: '#n7 #.# #.# #.# #.#',
+  M: '#b.a# #duc# #.v.# #...# #...# 3:#...# 4:#...#',
+  N: '#..# #b.# #db# #.d# #..# 1:#..# 4:#..#',
   O: 'rn7 #.# #.# #.# LuJ',
   P: '#n7 #.# #uJ #.. #..',
   Q: 'rn7. #.#. #.#. #.#. Lu#_',
@@ -1710,7 +1764,7 @@ const moduleLetters: Record<string, string> = {
   T: '^#^ .#. .#. .#. .#.',
   U: '#.# #.# #.# #.# LuJ',
   V: '#.# #.# #.# #.# d#c',
-  W: '#...# #...# #...# #a#b# #c.d# 1:#...# 3:#...#',
+  W: '#...# #...# #.m.# #anb# #c.d# 1:#...# 2:#...#',
   X: '#.# d#c .#. a#b #.# 1:#.# 4:#.#',
   Y: '#.# #.# d#c .#. .#.',
   Z: '^^# .ac ac. #.. #__ 1:..#',
@@ -1731,7 +1785,7 @@ const moduleLetters: Record<string, string> = {
   '+': '... .#. ### .#. ... 0:... 5:...', '=': '.. -- .. -- .. 0:.. 5:..',
   '/': '..# .ac .#. ac. #.. 1:..# 4:#..',
   '%': 'r7..# LJ.ac ..ac. .acr7 ac.LJ 0:..... 5:.....',
-  '(': 'r^ #. #. #. L_', ')': '^7 .# .# .# _J', '&': 'rn7. #.#. )-(^ #.#. LuJ.',
+  '(': 'r^ #. #. #. L_', ')': '^7 .# .# .# _J', '&': 'rn7.. LuJ.. r#b.# #.d#c Lu#db 1:#.#.. 3:#.#.#',
   '×': '... b.a d#c a#b ... 0:... 5:...', '•': '.. r7 LJ .. ..', '·': '. . # . .',
 };
 const moduleTwins: Record<string, string> = { '’': "'", '‘': "'", '“': '"', '”': '"', '−': '-', '！': '!', '？': '?', '，': ',', '：': ':' };
@@ -1854,6 +1908,9 @@ interface ModuleWish {
 /** How many steps the staggered tracks are drawn with. The grid may have any number of cells. */
 const MODULE_STEPS = 12;
 const MODULE_LANES = 6;
+const MODULE_TRY_STEPS = 4;
+/** Cells of pattern a strip keeps beyond the stage before its solid bar begins. */
+const MODULE_LEAD = 3;
 
 /** The grid on this stage and everything that will ever be in it. */
 interface ModulePlan {
@@ -1863,6 +1920,8 @@ interface ModulePlan {
   word: Uint8Array;
   /** The one cell that comes last, or -1. */
   last: number;
+  /** Cells that try another turn while the word stands: when, and which way first. */
+  tries: { cell: number; unit: number; way: number; keeps: boolean }[];
   /** For every row: when it moves first (0 or 1, -1 = stays), how far, then how far it runs for the word, and its turn. */
   shunts: { unit: number; by: number }[];
   slides: { unit: number; by: number }[];
@@ -1950,6 +2009,30 @@ function moduleElements(o: ModuleWish, cols: number): (i: number) => number {
   return (i) => run[((i % run.length) + run.length) % run.length];
 }
 
+/** Where in the word (0..1 across, 0..1 down) and when, in steps of the track: two close together, a rest, one alone. */
+const MODULE_TRIES = [{ x: 0.4, y: 0.95, unit: 0 }, { x: 0.93, y: 0.05, unit: 1.4 }, { x: 0.05, y: 0.3, unit: 3.4 }];
+/** Corners that show when they are turned the wrong way, far from each other. Fine grids send several at once. */
+function moduleTries(word: Uint8Array, cols: number, box: { left: number; top: number; w: number; h: number }, last: number) {
+  const free = Array.from(word.keys()).filter((k) => word[k] && !(word[k] & 1) && moduleKind(word[k]) !== MODULE_BELT && k !== last);
+  const crew = Math.max(1, Math.min(9, Math.round(word.reduce((n, v) => n + (v ? 1 : 0), 0) / 50))), taken: number[] = last < 0 ? [] : [last];
+  const place = (k: number) => [(k % cols - box.left + 0.5) / box.w, (Math.floor(k / cols) - box.top + 0.5) / box.h];
+  const out: ModulePlan['tries'] = [];
+  for (let n = 0; n < crew; n++) for (const aim of MODULE_TRIES) {
+    const x = (aim.x + n * 0.382) % 1, y = (aim.y + n * 0.618) % 1;
+    let best = -1, least = 1e9;
+    for (const k of free) {
+      const [u, v] = place(k);
+      if (taken.some((q) => Math.abs(q % cols - k % cols) < 2 && Math.abs(Math.floor(q / cols) - Math.floor(k / cols)) < 2)) continue;
+      const off = Math.abs(u - x) + Math.abs(v - y) * 0.5 + (moduleKind(word[k]) === MODULE_BAR ? 0.12 : 0);
+      if (off < least) { least = off; best = k; }
+    }
+    if (best < 0) break;
+    taken.push(best);
+    out.push({ cell: best, unit: aim.unit + (n / crew) * 0.4, way: (out.length + n) % 2 ? -1 : 1, keeps: aim === MODULE_TRIES[MODULE_TRIES.length - 1] });
+  }
+  return out;
+}
+
 function planModule(o: ModuleWish, W: number, H: number): ModulePlan {
   const { letters: lines, cell, tall, gap, blank, space } = moduleSet(o, W, H);
   const widths = lines.map((l) => l.reduce((w, s, k) => w + (s ? s[0].length : blank) + (k ? space : 0), 0));
@@ -1976,15 +2059,17 @@ function planModule(o: ModuleWish, W: number, H: number): ModulePlan {
     if (off < least) { least = off; last = k; }
   });
 
+  const tries = moduleTries(word, cols, { left, top, w, h }, last);
+
   const pick = (r: number, salt: number) => hash(r, o.seed, salt);
   const solo = Math.floor(rows / 2) | 1;
   const lane = (k: number, n: number) => (n > 1 ? (k / (n - 1)) * (MODULE_LANES - 1) : 0);
   const order = Array.from({ length: rows }, (_, r) => r).sort((a, b) => Math.abs(a - rows * 0.42) - Math.abs(b - rows * 0.42));
   return {
-    cell, x: (W - cols * cell) / 2, y: (H - rows * cell) / 2, cols, rows, word, last,
+    cell, x: (W - cols * cell) / 2, y: (H - rows * cell) / 2, cols, rows, word, last, tries,
     shunts: Array.from({ length: rows }, (_, r) => (r % 2 ? { unit: r === solo ? 0 : 1, by: 1 } : { unit: -1, by: 0 })),
-    slides: Array.from({ length: rows }, (_, r) => ({ unit: lane(order.indexOf(r), rows), by: (r % 2 ? 1 : -1) * (cols + 2 + Math.floor(pick(r, 1) * cols * 0.3)) })),
-    drops: Array.from({ length: cols }, (_, c) => ({ unit: lane(c, cols) * 0.72 + pick(c, 2) * 1.4, by: (pick(c, 3) < 0.5 ? 1 : -1) * (rows + 1 + Math.floor(pick(c, 4) * 3)) })),
+    slides: Array.from({ length: rows }, (_, r) => ({ unit: lane(order.indexOf(r), rows), by: (r % 2 ? 1 : -1) * (cols + MODULE_LEAD + Math.ceil(cols * (0.75 - 0.3 * order.indexOf(r) / rows + 0.08 * pick(r, 1)))) })),
+    drops: Array.from({ length: cols }, (_, c) => ({ unit: lane(c, cols) * 0.72 + pick(c, 2) * 1.4, by: (c % 2 ? 1 : -1) * (rows + 1 + Math.floor(pick(c, 4) * 3)) })),
     element: moduleElements(o, cols),
   };
 }
@@ -2013,8 +2098,9 @@ function moduleStep(p: ModulePlan, order: ModuleOrder, wave: 0 | 1, c: number, r
     : order === 'across' ? x
       : order === 'rows' ? y
         : Math.hypot((x - 0.5) * a, (y - 0.5) * (1 - a)) * 2 / Math.hypot(a, 1 - a);
-  if (wave) d = 1 - d;
-  return clamp(d) * (MODULE_STEPS - 1);
+  // The front gathers, rushes across the middle and leaves the far corner for last.
+  d = clamp(wave ? 1 - d : d);
+  return (d * 0.35 + (0.5 - Math.sin(Math.asin(1 - 2 * d) / 3)) * 0.65) * (MODULE_STEPS - 1);
 }
 
 function scoreModule(o: Pick<ModuleWish, 'bpm' | 'bounce' | 'cool'>): Score {
@@ -2037,24 +2123,31 @@ function scoreModule(o: Pick<ModuleWish, 'bpm' | 'bounce' | 'cool'>): Score {
         keys: [{ t: T(5.6), v: 0, e: [0.5, 0, 0.55, 1] }, { t: T(6.05), v: 1 }],
       },
       slide: {
-        label: '成字', count: MODULE_LANES, each: T(0.1),
-        keys: [{ t: T(8.4), v: 0, e: [0.4, 0, 0.3, 1] }, { t: T(8.8), v: -0.9 * k, e: [0.72, 0, 0.56, 0.9] }, { t: T(9.75), v: 1, e: [0.1, 0.8, 0.5, 1] }, { t: T(9.87), v: 1 + 0.7 * k, e: [0.45, 0, 0.3, 1] }, { t: T(10.15), v: 1 }],
+        label: '成字', count: MODULE_LANES, each: T(0.075),
+        // Wound back by half a cell, neighbouring rows fit together again: a new pattern for the length of a breath.
+        keys: [{ t: T(8.4), v: 0, e: [0.4, 0, 0.2, 1] }, { t: T(8.7), v: -k, e: 'linear' }, { t: T(9), v: -k, e: [0.55, 0, 0.56, 0.9] }, { t: T(9.75), v: 1, e: [0.1, 0.8, 0.5, 1] }, { t: T(9.87), v: 1 + 0.7 * k, e: [0.45, 0, 0.3, 1] }, { t: T(10.15), v: 1 }],
       },
       last: {
         label: '最後一格', unit: '×90°', count: 1,
         keys: [
           { t: T(lock + 0.75), v: -1, e: [0.5, 0, 0.2, 1] }, { t: T(lock + 1.05), v: 0.25 * k, e: [0.4, 0, 0.3, 1] }, { t: T(lock + 1.3), v: 0 },
-          { t: T(13), v: 0, e: [0.4, 0, 0.3, 1] }, { t: T(13.2), v: -0.35 * k, e: [0.55, 0, 0.16, 1] }, { t: T(14), v: 4 },
+        ],
+      },
+      try: {
+        label: '試轉', unit: '×90°', count: MODULE_TRY_STEPS, each: T(0.5),
+        keys: [
+          { t: T(12), v: 0, e: [0.5, 0, 0.2, 1] }, { t: T(12.28), v: 1 + 0.2 * k, e: [0.4, 0, 0.3, 1] }, { t: T(12.42), v: 1, e: 'linear' },
+          { t: T(12.7), v: 1, e: [0.5, 0, 0.2, 1] }, { t: T(12.96), v: -0.16 * k, e: [0.4, 0, 0.3, 1] }, { t: T(13.1), v: 0 },
         ],
       },
       drop: {
         label: '讀欄', count: MODULE_LANES, each: T(0.13),
-        keys: [{ t: T(out), v: 0, e: [0.5, 0, 0.1, 1] }, { t: T(out + 0.24), v: 0.5, e: 'linear' }, { t: T(out + 0.8), v: 0.5, e: [0.68, 0, 0.56, 0.9] }, { t: T(out + 1.6), v: 1, e: [0.1, 0.8, 0.5, 1] }, { t: T(out + 1.7), v: 1 + 0.6 * k, e: [0.45, 0, 0.3, 1] }, { t: T(out + 1.95), v: 1 }],
+        keys: [{ t: T(out), v: 0, e: [0.4, 0, 0.2, 1] }, { t: T(out + 0.34), v: -k, e: 'linear' }, { t: T(out + 0.52), v: -k, e: [0.55, 0, 0.56, 0.9] }, { t: T(out + 1.6), v: 1, e: [0.1, 0.8, 0.5, 1] }, { t: T(out + 1.7), v: 1 + 0.6 * k, e: [0.45, 0, 0.3, 1] }, { t: T(out + 1.95), v: 1 }],
       },
     },
     hold: T(lock + 1.7),
     end: Math.max(gone, T(out + 1.95 + 0.13 * (MODULE_LANES - 1)) + o.cool + 0.02),
-    marks: [{ t: T(1.62), label: '推' }, { t: T(9.75 + 0.5), label: '到齊' }, { t: T(lock + 1.05), label: '轉正' }, { t: T(out + 0.24), label: '錯位' }],
+    marks: [{ t: T(1.62), label: '推' }, { t: T(9.75 + 0.5), label: '到齊' }, { t: T(lock + 1.05), label: '轉正' }, { t: T(out + 0.34), label: '錯位' }],
   };
 }
 
@@ -2233,8 +2326,8 @@ function moduleHands(room: ModuleRoom): SimSpec<ModuleHands> {
  * Module: one square grid from edge to edge, a handful of elements, and only three moves: a quarter turn, a push
  * along the row, a flip. They make a pattern, then a word.
  *
- * Nothing is ever swapped behind the scenes. Every row is a strip that carries the pattern and, further along, its
- * slice of the word; every column is another one that carries the word and the opening pattern. shape.ts draws the
+ * Nothing is ever swapped behind the scenes. Every row is a strip that carries the pattern, a solid bar and, further
+ * along, its slice of the word; every column is another one that carries the word and the opening pattern. shape.ts draws the
  * elements, alphabet.ts builds letters from them, plan.ts lays out the strips and the timing.
  */
 const params = {
@@ -2255,6 +2348,11 @@ const params = {
 type Options = Values<typeof params> & CommonOptions;
 
 const MODULE_SHUTTER = 1 / 75;
+/**
+ * How far a strip smears. True to the shutter while the shapes can still be told apart; beyond half a cell it grows
+ * fast, so that a strip is either a row of shapes or a bar, and never a bar with splinters in it.
+ */
+const moduleSmear = (d: number) => { const a = Math.abs(d); return Math.sign(d) * Math.min(5, a + 8 * Math.max(0, a - 0.5) ** 2); };
 
 /** Where a staggered unit stands: before 0 it has not started, 0 it moves, up to 1 it cools, after that it is done. */
 const moduleHeat = (score: Score, id: string, t: number, unit: number, cool: number) => {
@@ -2305,7 +2403,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     draw({ t, clock }) {
       if (stale) { fit(); stale = false; }
       const { opts: o, score, width: W } = host;
-      const { cols, rows, word, last, shunts, slides, drops } = plan;
+      const { cols, rows, word, last, tries, shunts, slides, drops } = plan;
       const s = canvas.width / W, size = plan.cell * s, clear = o.paper === 'transparent';
       const { cool } = o;
       pen.fine = moduleFine(size);
@@ -2328,7 +2426,19 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const drop = score.tracks.drop, reading = t >= drop.keys[0].t + Math.min(0, (drop.each ?? 0) * (MODULE_LANES - 1));
       const set = wordIn(t);
       const late = at(score, 'last', t);
-      const wordAt = (k: number) => (k === last ? moduleTurned(word[k], Math.round(late)) : word[k]);
+      /**
+       * The word stands, but one cell at a time tries another turn. Colour is handed on with the turn: the cell that
+       * came last keeps it until the next one starts, the last to try keeps it until the columns leave.
+       */
+      const taken = tries.length > 0 && moduleHeat(score, 'try', t, tries[0].unit, 0) >= 0;
+      const lone = (k: number) => {
+        if (k === last) return taken ? null : { angle: late };
+        const own = tries.find((u) => u.cell === k);
+        if (!own) return null;
+        const heat = moduleHeat(score, 'try', t, own.unit, cool);
+        return heat < 0 || (heat >= 1 && !own.keeps) ? null : { angle: at(score, 'try', t, own.unit) * own.way };
+      };
+      const wordAt = (k: number) => { const own = lone(k); return own ? moduleTurned(word[k], Math.round(own.angle)) : word[k]; };
 
       /** Cell i on the strip of row r. Fills in what a turning or flipping cell is doing, if asked. */
       const act = { heat: -1, angle: 0, flip: -1, from: 0 };
@@ -2338,6 +2448,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         const far = shunts[r].by + slides[r].by, c = i + far;
         const side = Math.sign(slides[r].by) * -c; // how far beyond the word, seen from the pattern
         if (set || side > -cols && (c >= 0 && c < cols || side > 0)) return wordAt(r * cols + (((c % cols) + cols) % cols));
+        // Between the pattern and the word the strip is one solid bar.
+        const out = slides[r].by > 0 ? -i : i - cols + 1;
+        if (out > MODULE_LEAD && moduleHeat(score, 'slide', t, slides[r].unit, 0) >= 0) return 1;
         const here = clamp(i + shunts[r].by, 0, cols - 1), k = r * cols + here;
         const flipping = moduleHeat(score, 'flip', t, flips[k], 0);
         if (flipping >= 0) {
@@ -2363,18 +2476,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         const r = i + drops[c].by;
         return r >= 0 && r < rows ? modulePattern(plan, 0, c, r) : 0;
       };
-      const colAt = (c: number, q: number) => {
-        const v = at(score, 'drop', q, drops[c].unit), { by } = drops[c];
-        // The first half of the track is a single notch.
-        return Math.sign(by) * (clamp(v * 2) + (Math.abs(by) - 1) * clamp(v * 2 - 1) + Math.max(0, v - 1));
-      };
+      const colAt = (c: number, q: number) => moduleTravel(at(score, 'drop', q, drops[c].unit), drops[c].by);
 
       /** One strip into the current path, off by some cells, smeared by d. */
       const strip = (across: boolean, lane: number, off: number, d: number, cellAt: (i: number) => number) => {
         const n = across ? cols : rows, U = across ? X : Y;
         const a = (across ? Y : X)(lane), b = (across ? Y : X)(lane + 1);
-        const smear = Math.abs(d) < 0.02 ? 0 : -d * size;
-        for (let i = Math.floor(-off - 1 + Math.min(0, d)), end = Math.ceil(n - off + Math.max(0, d)); i <= end; i++) {
+        const far = moduleSmear(d), smear = Math.abs(d) < 0.02 ? 0 : -far * size;
+        for (let i = Math.floor(-off - 1 + Math.min(0, far)), end = Math.ceil(n - off + Math.max(0, far)); i <= end; i++) {
           const cell = cellAt(i);
           if (!cell) continue;
           const p = U(i + off), q = U(i + 1 + off);
@@ -2415,7 +2524,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
             let { angle, heat: warm } = act;
             if (act.flip >= 0) { cards.push({ from: act.from, to: cell, c, r, p: act.flip }); continue; }
             if (pushed && pushed.down && !pushed.grip && Math.floor(pushed.px) === c && Math.floor(pushed.py) === r) warm = 0; // under the finger
-            if (set && k === last) { warm = 0; angle += late - Math.round(late); }
+            const own = set ? lone(k) : null;
+            if (own) { warm = 0; angle += own.angle - Math.round(own.angle); }
             if (pushed) for (const tap of pushed.taps) {
               const far = Math.hypot(tap.c - c, tap.r - r), since = clock - tap.t;
               if (far > moduleReach || since > MODULE_TAP + 1) continue;
@@ -2437,9 +2547,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           const heat = moduleHeat(score, 'drop', t, drops[c].unit, cool), off = colAt(c, t);
           if (heat >= 0 && heat < 1) { hot.push({ across: false, lane: c, off, d: heat > 0 ? 0 : off - colAt(c, t - MODULE_SHUTTER), heat, way: Math.sign(drops[c].by), cellAt: (i) => colCell(i, c) }); continue; }
           for (let r = 0; r < rows; r++) {
-            const cell = colCell(r - Math.round(off), c);
-            if (heat < 0 && r * cols + c === last) {
-              acts.push({ cell, c, r, angle: late - Math.round(late) });
+            const cell = colCell(r - Math.round(off), c), own = heat < 0 ? lone(r * cols + c) : null;
+            if (own) {
+              acts.push({ cell, c, r, angle: own.angle - Math.round(own.angle) });
               if (cell & 1 && cell >> 3) pen.light(1, X(c), Y(r), X(c + 1), Y(r + 1));
             } else if (cell) pen.light(cell, X(c), Y(r), X(c + 1), Y(r + 1));
           }
@@ -2468,8 +2578,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       ctx.fill();
 
       /* ---- single cells ---- */
+      // Nearly open is open and nearly shut is shut: a card shows no slivers.
       const leaf = (k: { c: number; p: number }) => {
-        const l = X(k.c), r = X(k.c + 1), open = Math.abs(Math.cos(Math.PI * k.p)), half = Math.round(((r - l) / 2) * (open > 0.94 ? 1 : open)), mid = Math.round((l + r) / 2);
+        const l = X(k.c), r = X(k.c + 1), open = Math.abs(Math.cos(Math.PI * k.p)), half = Math.round(((r - l) / 2) * (open > 0.74 ? 1 : open < 0.2 ? 0 : open)), mid = Math.round((l + r) / 2);
         return [Math.max(l, mid - half), Math.min(r, mid + half)] as const;
       };
       // Behind a card that turns over there is colour; the card gets narrow and comes back as its other side.

@@ -110,6 +110,23 @@ interface Plates {
   standin(ctx: CanvasRenderingContext2D, from: HTMLCanvasElement, to: HTMLCanvasElement, w: number, h: number, share: number): void;
 }
 
+/* ================================================================================= core/scroll */
+
+type ScrollOptions = { scroll: boolean; screens: number };
+
+interface ScrollHooks {
+  root: HTMLElement;
+  opts(): ScrollOptions;
+  /** How far the reader has come, 0..1. Called on every frame in which it changes. */
+  moved(share: number): void;
+}
+interface ScrollHandle {
+  /** Options changed. */
+  update(): void;
+  dispose(): void;
+}
+type ScrollKit = (hooks: ScrollHooks) => ScrollHandle;
+
 /* ================================================================================= core/params */
 
 /**
@@ -209,6 +226,8 @@ interface Touch {
 interface Signal {
   t: number;
   value: number | boolean | string;
+  /** It came from `set({ value })`, not from a key. */
+  page?: boolean;
 }
 
 const nobody: Touch = { t: 0, x: 0.5, y: 0.5, down: false, over: false };
@@ -576,10 +595,12 @@ interface Host<O> {
   canvas(): HTMLCanvasElement;
   /** Make sure a font is there for this text; layout() runs again when it arrives. */
   needFont(font: string, text: string): void;
-  /** The picture in a `media` option, cropped to the stage. For pieces defined with `media: mediaKit`. */
-  plate(key: string): Plate;
+  /** The picture in a `media` option, cropped to the stage or to a size of your own (CSS pixels). For pieces defined with `media: mediaKit`. */
+  plate(key: string, width?: number, height?: number): Plate;
   /** Ask for a redraw while paused. */
   invalidate(): void;
+  /** For layouts: the page's scrolling moves `t`; `clock` runs only while a hand's doing settles. */
+  readonly scrolled: boolean;
   /** For components: in somebody's product, no demo and no score. `t` stands at `hold`, `clock` runs while something moves. */
   readonly live: boolean;
   /** For components: the keyboard is here, show it. */
@@ -596,6 +617,8 @@ interface Renderer {
   onInput?(t: number): void;
   /** For components: the value at this moment on the clock. A drag moves it as it goes; a signal has it at once, however long the picture takes. */
   value?(t: number): Held;
+  /** For components: true while something still goes on by itself, like a record that plays. Keeps a live clock running. */
+  running?(t: number): boolean;
   dispose?(): void;
 }
 
@@ -621,6 +644,10 @@ interface Definition<P extends Params> {
   demo?: (o: Values<P> & CommonOptions, score: Score) => Touch[];
   /** For pieces with `media` options called `from` and `to`: pass `mediaKit`. */
   media?: MediaKit;
+  /** For layouts driven by scrolling: spread `scrollParams` into `params` and pass `scrollKit`. */
+  scroll?: ScrollKit;
+  /** Share of the way scrolled (0..1) to share of the score. Without it they are the same. */
+  pace?: (share: number, score: Score) => number;
   /** For components, which have a `value` option: pass `control({ … })`. */
   control?: ControlKit<Values<P> & CommonOptions>;
   /** For components: the values the demo pass sets without a hand. */
@@ -788,7 +815,13 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const quality = () => opts.quality || (fixed ? 1 : Math.min(still ? 1 : steps[tier], renderer && !failed && onCard() ? allow : 1));
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
     const live = () => !!def.control && (opts as unknown as ControlOptions).live;
-    const length = () => (live() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
+    const scrolled = () => !!def.scroll && (opts as unknown as ScrollOptions).scroll;
+    /** Nobody plays the score: time only passes while something moves by itself. */
+    const free = () => live() || scrolled();
+    let share = 0; // how far the page has been scrolled past the piece
+    /** Two pictures, one becoming the other. */
+    const pair = !!def.media && 'from' in def.params;
+    const length = () => (free() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host: Host<Values<P>> = {
       root: art,
@@ -818,13 +851,14 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         if (have) return;
         fonts.push(document.fonts.load(css, sample).then(() => { if (!dead) { mark('font'); } }, () => {}));
       },
-      plate(key) {
-        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, width, height, sharp());
+      plate(key, w = width, h = height) {
+        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, w, h, sharp());
         if (p.wait) fonts.push(p.wait);
         return p;
       },
       invalidate: () => wake(),
       get live() { return live(); },
+      get scrolled() { return scrolled(); },
       get focused() { return hands?.focused ?? false; },
     };
     const fonts: Promise<unknown>[] = [];
@@ -927,7 +961,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (failed) units = Math.max(1, graphemes(def.say(opts).replace(/\s/g, '')).length);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) {
-        input.touches = def.demo && !live() ? def.demo(opts, score) : [];
+        input.touches = def.demo && !free() ? def.demo(opts, score) : [];
         input.signals = def.script && !live() ? def.script(opts, score) : [];
       }
       // A live component speaks through the control behind it.
@@ -946,7 +980,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     function paint(t: number, must = false) {
       relayout(must || !!fixed);
       if (failed) {
-        if (plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
+        if (pair && plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
         else extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
         return;
       }
@@ -959,7 +993,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       }
       const asked = quality();
       const from = performance.now();
-      try { renderer.draw({ t: live() ? score.hold : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
+      try { renderer.draw({ t: live() ? score.hold : scrolled() ? (def.pace?.(share, score) ?? share) * (opts.exit ? score.end : score.hold) : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
       catch (err) { stumble(err); return paint(t, must); }
       examine(asked, from);
     }
@@ -1019,11 +1053,12 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         time += dt;
         // A finger that holds still sends no events; keep the take open for it.
         if (takeEnd && input.at(time).down) takeEnd = Math.max(takeEnd, time + (def.settle ?? 2));
+        if (live() && time >= takeEnd && renderer?.running?.(time)) { begin(); takeEnd = Math.max(takeEnd, time + (def.settle ?? 2)); }
         const end = length();
         if (time >= end) {
           time = end;
-          if (live() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
-          else if (opts.loop && !live()) {
+          if (free() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
+          else if (opts.loop && !free()) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
@@ -1147,10 +1182,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (!first && takeEnd) emit('value');
     };
     /** A value from outside the stage goes on the record like a gesture. */
-    const send = (value: Held) => {
+    const send = (value: Held, page?: boolean) => {
       if (dead || (live() && !roomy())) return;
       begin();
-      input.signals.push({ t: time + 1e-4, value });
+      input.signals.push(page ? { t: time + 1e-4, value, page } : { t: time + 1e-4, value });
       extend();
       // Without motion the change has already happened.
       if (live() && reduced.matches) { time = takeEnd; dirty = true; }
@@ -1158,8 +1193,8 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     };
     /** At rest the picture depends on the value alone, so the record can start again from here. */
     const settleDown = () => {
-      if (!live() || !takeEnd) return;
-      opts = { ...opts, value: now() };
+      if (!free() || !takeEnd) return;
+      if (live()) opts = { ...opts, value: now() };
       takeEnd = time = 0;
       input.touches = [];
       input.signals = [];
@@ -1180,7 +1215,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const begin = () => {
       const first = !takeEnd;
       if (first) {
-        if (score && !live()) time = Math.min(time, score.hold);
+        if (score && !free()) time = Math.min(time, score.hold);
         input.touches = input.touches.filter((q) => q.t < time);
       }
       input.signals = input.signals.filter((q) => q.t <= time);
@@ -1214,7 +1249,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const at = spot(e);
         if (!at || !renderer || !opts.interactive || (opts as unknown as ControlOptions).disabled) return;
         begin();
-        input.record({ t: time + 1e-4, ...at, down, over });
+        // When frames come slowly the clock may stand between press and release: both must stay on the record.
+        const last = input.touches[input.touches.length - 1];
+        const t = !down && last?.down && last.t >= time ? last.t + 0.03 : time + 1e-4;
+        input.record({ t, ...at, down, over });
         extend();
       };
       let since = 0;
@@ -1281,18 +1319,26 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
 
     /* ---- the outside world ---- */
     // A transition waits on its first picture; for someone who wants no motion it has already happened.
-    const poster = () => (live() ? time : score ? score.hold : 0) * (def.media ? Number(opts.trigger === 'visible') : def.poster ?? 1);
+    const poster = () => (free() ? time : (score ? score.hold : 0) * (pair ? Number(opts.trigger === 'visible') : def.poster ?? 1));
     const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
       if (begun || !visible || !roomy()) return;
       relayout();
-      if (live() || reduced.matches || opts.trigger !== 'visible') return pose();
+      if (free() || reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
       const go = () => { if (!dead && !playing && !stopped && opts.trigger === 'visible' && (posing || time === 0)) play(); };
       if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
+    const paper = def.scroll?.({ root, opts: () => opts as unknown as ScrollOptions, moved(to) {
+      if (!scrolled() || to === share) return;
+      share = to;
+      draft = true;
+      clearTimeout(refine);
+      refine = setTimeout(() => { draft = false; wake(); }, 130) as unknown as number;
+      wake();
+    } });
     const sizes = new ResizeObserver(() => {
       if (fixed || !measure()) return;
       mark('size');
@@ -1340,7 +1386,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
       await within(patience, all());
       if (dead) return;
-      if (!begun && (live() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!begun && (free() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
       if (!fixed) paint(time);
       if (!proven && watch) await within(3000, new Promise<void>((f) => proofs.push(f)));
       if (dead) return;
@@ -1377,26 +1423,31 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const entries = Object.entries(tidy(rest));
         // The page sets a value: the component goes there by its own means, as if a key had asked for it.
         const asked = live() && renderer && hands && !next.live ? entries.find(([k]) => k === 'value') : undefined;
-        if (asked) {
-          entries.splice(entries.indexOf(asked), 1);
-          const v = hands!.clean(asked[1] as Held);
-          if (v !== now()) { held = v; hands!.show(v, false); send(v); }
-        }
+        if (asked) entries.splice(entries.indexOf(asked), 1);
         // Anything else rebuilds the component where it stands.
         if (entries.some(([k, v]) => opts[k as keyof O] !== v && !clockOnly.has(k))) settleDown();
+        const wound = 'scroll' in next || 'screens' in next;
         for (const [k, v] of entries) {
           if (opts[k as keyof O] === v) continue;
           opts = { ...opts, [k]: v };
           if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if (wound) { paper?.update(); time = 0; takeEnd = 0; }
         if ('trigger' in next) wantStart();
-        if (!pending.size) return;
-        relayoutIfSized();
-        pending.size || (dirty = true);
-        time = Math.min(time, score ? length() : time);
-        if (posing) time = poster();
-        wake();
+        if (pending.size) {
+          relayoutIfSized();
+          pending.size || (dirty = true);
+          time = Math.min(time, score ? length() : time);
+          if (posing) time = poster();
+          wake();
+        }
+        // After the other options: a new range must be in force before the value is held against it.
+        if (asked) {
+          const v = hands!.clean(asked[1] as Held);
+          if (v !== now()) { held = v; hands!.show(v, false); send(v, true); }
+        }
+        if (live() && !playing && renderer?.running?.(time)) { begin(); extend(); }
       },
       clearTake() {
         if (!takeEnd) return;
@@ -1488,6 +1539,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
         hands?.dispose();
+        paper?.dispose();
         renderer?.dispose?.();
         root.remove();
       },

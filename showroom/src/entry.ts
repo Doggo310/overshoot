@@ -27,6 +27,8 @@ export interface Entry {
   kind: 'video' | 'dom';
   /** Draws on the graphics card. `film` is the shape its stand-in film is shot in, `phone` that of a second one for a wall of one column, `load` how heavy it is to play (1 light, 9 heavy). */
   gpu?: { film: [width: number, height: number]; phone?: [width: number, height: number]; load: number };
+  /** For components: the sizes in CSS pixels it is tried in on a page, and what the page may set from outside (button, options). */
+  use?: { sizes: [width: number, height: number][]; set?: [name: string, options: Record<string, unknown>][] };
   /** What a hand can do on the stage, in a few words. Without it a general line is shown. */
   hand?: string;
 }

@@ -195,3 +195,10 @@ add('leaf-b', (c, w, h) => {
   photo(c, 'spiral', 0, 0, w, h, { ground: '#1a1a1a', flip: true, zoom: tall ? 1 : 1.25, fx: 0.51, fy: 0.42, x: tall ? 0.5 : 0.29, y: tall ? 0.36 : 0.3 });
   word(c, '248', DIDONE_ON, { x: w - m, y: h - m, ax: 1, ay: 1, w: w - 2 * m, h: h * 0.36, fill: WHITE });
 }, 'spiral');
+
+// The photographs by themselves, for pages that set their own type.
+const focus: Record<string, [number, number]> = { bore: [0.25, 0.47], china: [0.6, 0.62], cloth: [0.48, 0.45], colonnade: [0.45, 0.6], moon: [0.4, 0.5], road: [0.5, 0.62], spiral: [0.5, 0.42], still: [0.45, 0.55], slab: [0.45, 0.55] };
+for (const name of ['bore', 'china', 'cloth', 'colonnade', 'dunes', 'fold', 'moon', 'plates', 'road', 'slab', 'spiral', 'still']) {
+  const [fx, fy] = focus[name] ?? [0.5, 0.5];
+  add(`photo-${name}`, (c, w, h) => { photo(c, name, 0, 0, w, h, { fx, fy }); }, name);
+}

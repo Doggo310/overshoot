@@ -61,7 +61,19 @@ const physics: Hanging = { opener: 'tilt', wide: col(1,
   row(22, ['hum', 52], ['hang', 48]),
   ['sag', 18],
   ['ink', 22]) };
-const hangings = [type, transitions, light, physics];
+
+const graphics: Hanging = { opener: 'module', wide: col(1,
+  ['module', 24],
+  row(28, ['ring', 43], ['construct', 57]),
+  row(23, ['tally', 58], ['strata', 42]),
+  row(37, col(61, ['barrier', 55], ['nest', 45]), ['plot', 39])), tall: col(1,
+  ['module', 20],
+  row(23, ['ring', 45], ['construct', 55]),
+  ['tally', 22],
+  row(22, ['strata', 48], ['plot', 52]),
+  ['nest', 18],
+  ['barrier', 20]) };
+const hangings = [type, transitions, light, physics, graphics];
 
 /** Height over width on a phone, where the wall is one column. */
 const phone: Record<string, number> = {
@@ -69,6 +81,7 @@ const phone: Record<string, number> = {
   whip: 0.72, burn: 0.8, tear: 1, yank: 0.8, leaf: 0.8, shatter: 0.9, miura: 0.8, halftone: 1.1,
   sequin: 0.8, mirror: 0.8, polar: 1, ferro: 0.8, litho: 0.8, vacuum: 0.72, grain: 0.72, caustic: 1,
   tilt: 0.8, rope: 0.8, domino: 1, hum: 0.8, swarm: 0.8, hang: 1, ink: 0.72, sag: 0.72,
+  module: 0.72, ring: 1, construct: 0.8, tally: 0.8, strata: 0.8, barrier: 0.72, nest: 0.72, plot: 1,
 };
 
 const prune = (n: Node, has: (id: string) => boolean): Node | null => {

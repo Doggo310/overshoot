@@ -29,7 +29,7 @@
  * · 粗體、一到三行最好看；細字的圈很小，看起來會接近實線。字、數字、符號都能寫，彩色 emoji 只取外形。
  * · 兩個圓盤、兩根曲柄、兩支長臂長度固定，筆的位置由它們決定。圓盤轉幾圈，線就走多遠。
  * · 「特寫倍率」設 1 就沒有切鏡頭，適合背景或小尺寸。
- * · 線最多四萬個點，全景時只補畫新的一段，播放很省。
+ * · 整條線只算一次，之後跳到哪個時間都只補一小段，拖時間軸也很省。
  *
  * 選項
  *   text         'ONE\nLINE'           文字，最多 30 字          文字：不換行時自動排成最滿的樣子
@@ -37,7 +37,7 @@
  *                '900 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'
  *   size         1                     0.5–1.05 ×                字的大小
  *   side         'auto'                auto | bottom | right | left | top  機器位置：自動：直的畫面在下，橫的在右
- *   pitch        1                     0.6–3 ×                   圈距：小：一圈疊一圈，字是實的；大：看得見每一圈
+ *   pitch        1                     0.4–2 ×                   圈距：小：一圈疊一圈，字是實的；大：看得見每一圈
  *   line         1                     0.5–2.5 ×                 線寬
  *   pool         0.5                   0–1                       停筆積墨：筆慢下來時線會變粗多少
  *   near         4.4                   1–8 ×                     特寫倍率：1 = 從頭到尾都看全景
@@ -107,6 +107,23 @@ interface Plates {
   /** The whole transition without a graphics card: one picture slides away from the other. */
   standin(ctx: CanvasRenderingContext2D, from: HTMLCanvasElement, to: HTMLCanvasElement, w: number, h: number, share: number): void;
 }
+
+/* ================================================================================= core/scroll */
+
+type ScrollOptions = { scroll: boolean; screens: number };
+
+interface ScrollHooks {
+  root: HTMLElement;
+  opts(): ScrollOptions;
+  /** How far the reader has come, 0..1. Called on every frame in which it changes. */
+  moved(share: number): void;
+}
+interface ScrollHandle {
+  /** Options changed. */
+  update(): void;
+  dispose(): void;
+}
+type ScrollKit = (hooks: ScrollHooks) => ScrollHandle;
 
 /* ================================================================================= core/params */
 
@@ -207,6 +224,8 @@ interface Touch {
 interface Signal {
   t: number;
   value: number | boolean | string;
+  /** It came from `set({ value })`, not from a key. */
+  page?: boolean;
 }
 
 const nobody: Touch = { t: 0, x: 0.5, y: 0.5, down: false, over: false };
@@ -682,10 +701,12 @@ interface Host<O> {
   canvas(): HTMLCanvasElement;
   /** Make sure a font is there for this text; layout() runs again when it arrives. */
   needFont(font: string, text: string): void;
-  /** The picture in a `media` option, cropped to the stage. For pieces defined with `media: mediaKit`. */
-  plate(key: string): Plate;
+  /** The picture in a `media` option, cropped to the stage or to a size of your own (CSS pixels). For pieces defined with `media: mediaKit`. */
+  plate(key: string, width?: number, height?: number): Plate;
   /** Ask for a redraw while paused. */
   invalidate(): void;
+  /** For layouts: the page's scrolling moves `t`; `clock` runs only while a hand's doing settles. */
+  readonly scrolled: boolean;
   /** For components: in somebody's product, no demo and no score. `t` stands at `hold`, `clock` runs while something moves. */
   readonly live: boolean;
   /** For components: the keyboard is here, show it. */
@@ -702,6 +723,8 @@ interface Renderer {
   onInput?(t: number): void;
   /** For components: the value at this moment on the clock. A drag moves it as it goes; a signal has it at once, however long the picture takes. */
   value?(t: number): Held;
+  /** For components: true while something still goes on by itself, like a record that plays. Keeps a live clock running. */
+  running?(t: number): boolean;
   dispose?(): void;
 }
 
@@ -727,6 +750,10 @@ interface Definition<P extends Params> {
   demo?: (o: Values<P> & CommonOptions, score: Score) => Touch[];
   /** For pieces with `media` options called `from` and `to`: pass `mediaKit`. */
   media?: MediaKit;
+  /** For layouts driven by scrolling: spread `scrollParams` into `params` and pass `scrollKit`. */
+  scroll?: ScrollKit;
+  /** Share of the way scrolled (0..1) to share of the score. Without it they are the same. */
+  pace?: (share: number, score: Score) => number;
   /** For components, which have a `value` option: pass `control({ … })`. */
   control?: ControlKit<Values<P> & CommonOptions>;
   /** For components: the values the demo pass sets without a hand. */
@@ -894,7 +921,13 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const quality = () => opts.quality || (fixed ? 1 : Math.min(still ? 1 : steps[tier], renderer && !failed && onCard() ? allow : 1));
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
     const live = () => !!def.control && (opts as unknown as ControlOptions).live;
-    const length = () => (live() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
+    const scrolled = () => !!def.scroll && (opts as unknown as ScrollOptions).scroll;
+    /** Nobody plays the score: time only passes while something moves by itself. */
+    const free = () => live() || scrolled();
+    let share = 0; // how far the page has been scrolled past the piece
+    /** Two pictures, one becoming the other. */
+    const pair = !!def.media && 'from' in def.params;
+    const length = () => (free() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host: Host<Values<P>> = {
       root: art,
@@ -924,13 +957,14 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         if (have) return;
         fonts.push(document.fonts.load(css, sample).then(() => { if (!dead) { mark('font'); } }, () => {}));
       },
-      plate(key) {
-        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, width, height, sharp());
+      plate(key, w = width, h = height) {
+        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, w, h, sharp());
         if (p.wait) fonts.push(p.wait);
         return p;
       },
       invalidate: () => wake(),
       get live() { return live(); },
+      get scrolled() { return scrolled(); },
       get focused() { return hands?.focused ?? false; },
     };
     const fonts: Promise<unknown>[] = [];
@@ -1033,7 +1067,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (failed) units = Math.max(1, graphemes(def.say(opts).replace(/\s/g, '')).length);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) {
-        input.touches = def.demo && !live() ? def.demo(opts, score) : [];
+        input.touches = def.demo && !free() ? def.demo(opts, score) : [];
         input.signals = def.script && !live() ? def.script(opts, score) : [];
       }
       // A live component speaks through the control behind it.
@@ -1052,7 +1086,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     function paint(t: number, must = false) {
       relayout(must || !!fixed);
       if (failed) {
-        if (plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
+        if (pair && plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
         else extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
         return;
       }
@@ -1065,7 +1099,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       }
       const asked = quality();
       const from = performance.now();
-      try { renderer.draw({ t: live() ? score.hold : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
+      try { renderer.draw({ t: live() ? score.hold : scrolled() ? (def.pace?.(share, score) ?? share) * (opts.exit ? score.end : score.hold) : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
       catch (err) { stumble(err); return paint(t, must); }
       examine(asked, from);
     }
@@ -1125,11 +1159,12 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         time += dt;
         // A finger that holds still sends no events; keep the take open for it.
         if (takeEnd && input.at(time).down) takeEnd = Math.max(takeEnd, time + (def.settle ?? 2));
+        if (live() && time >= takeEnd && renderer?.running?.(time)) { begin(); takeEnd = Math.max(takeEnd, time + (def.settle ?? 2)); }
         const end = length();
         if (time >= end) {
           time = end;
-          if (live() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
-          else if (opts.loop && !live()) {
+          if (free() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
+          else if (opts.loop && !free()) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
@@ -1253,10 +1288,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (!first && takeEnd) emit('value');
     };
     /** A value from outside the stage goes on the record like a gesture. */
-    const send = (value: Held) => {
+    const send = (value: Held, page?: boolean) => {
       if (dead || (live() && !roomy())) return;
       begin();
-      input.signals.push({ t: time + 1e-4, value });
+      input.signals.push(page ? { t: time + 1e-4, value, page } : { t: time + 1e-4, value });
       extend();
       // Without motion the change has already happened.
       if (live() && reduced.matches) { time = takeEnd; dirty = true; }
@@ -1264,8 +1299,8 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     };
     /** At rest the picture depends on the value alone, so the record can start again from here. */
     const settleDown = () => {
-      if (!live() || !takeEnd) return;
-      opts = { ...opts, value: now() };
+      if (!free() || !takeEnd) return;
+      if (live()) opts = { ...opts, value: now() };
       takeEnd = time = 0;
       input.touches = [];
       input.signals = [];
@@ -1286,7 +1321,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const begin = () => {
       const first = !takeEnd;
       if (first) {
-        if (score && !live()) time = Math.min(time, score.hold);
+        if (score && !free()) time = Math.min(time, score.hold);
         input.touches = input.touches.filter((q) => q.t < time);
       }
       input.signals = input.signals.filter((q) => q.t <= time);
@@ -1320,7 +1355,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const at = spot(e);
         if (!at || !renderer || !opts.interactive || (opts as unknown as ControlOptions).disabled) return;
         begin();
-        input.record({ t: time + 1e-4, ...at, down, over });
+        // When frames come slowly the clock may stand between press and release: both must stay on the record.
+        const last = input.touches[input.touches.length - 1];
+        const t = !down && last?.down && last.t >= time ? last.t + 0.03 : time + 1e-4;
+        input.record({ t, ...at, down, over });
         extend();
       };
       let since = 0;
@@ -1387,18 +1425,26 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
 
     /* ---- the outside world ---- */
     // A transition waits on its first picture; for someone who wants no motion it has already happened.
-    const poster = () => (live() ? time : score ? score.hold : 0) * (def.media ? Number(opts.trigger === 'visible') : def.poster ?? 1);
+    const poster = () => (free() ? time : (score ? score.hold : 0) * (pair ? Number(opts.trigger === 'visible') : def.poster ?? 1));
     const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
       if (begun || !visible || !roomy()) return;
       relayout();
-      if (live() || reduced.matches || opts.trigger !== 'visible') return pose();
+      if (free() || reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
       const go = () => { if (!dead && !playing && !stopped && opts.trigger === 'visible' && (posing || time === 0)) play(); };
       if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
+    const paper = def.scroll?.({ root, opts: () => opts as unknown as ScrollOptions, moved(to) {
+      if (!scrolled() || to === share) return;
+      share = to;
+      draft = true;
+      clearTimeout(refine);
+      refine = setTimeout(() => { draft = false; wake(); }, 130) as unknown as number;
+      wake();
+    } });
     const sizes = new ResizeObserver(() => {
       if (fixed || !measure()) return;
       mark('size');
@@ -1446,7 +1492,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
       await within(patience, all());
       if (dead) return;
-      if (!begun && (live() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!begun && (free() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
       if (!fixed) paint(time);
       if (!proven && watch) await within(3000, new Promise<void>((f) => proofs.push(f)));
       if (dead) return;
@@ -1483,26 +1529,31 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const entries = Object.entries(tidy(rest));
         // The page sets a value: the component goes there by its own means, as if a key had asked for it.
         const asked = live() && renderer && hands && !next.live ? entries.find(([k]) => k === 'value') : undefined;
-        if (asked) {
-          entries.splice(entries.indexOf(asked), 1);
-          const v = hands!.clean(asked[1] as Held);
-          if (v !== now()) { held = v; hands!.show(v, false); send(v); }
-        }
+        if (asked) entries.splice(entries.indexOf(asked), 1);
         // Anything else rebuilds the component where it stands.
         if (entries.some(([k, v]) => opts[k as keyof O] !== v && !clockOnly.has(k))) settleDown();
+        const wound = 'scroll' in next || 'screens' in next;
         for (const [k, v] of entries) {
           if (opts[k as keyof O] === v) continue;
           opts = { ...opts, [k]: v };
           if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if (wound) { paper?.update(); time = 0; takeEnd = 0; }
         if ('trigger' in next) wantStart();
-        if (!pending.size) return;
-        relayoutIfSized();
-        pending.size || (dirty = true);
-        time = Math.min(time, score ? length() : time);
-        if (posing) time = poster();
-        wake();
+        if (pending.size) {
+          relayoutIfSized();
+          pending.size || (dirty = true);
+          time = Math.min(time, score ? length() : time);
+          if (posing) time = poster();
+          wake();
+        }
+        // After the other options: a new range must be in force before the value is held against it.
+        if (asked) {
+          const v = hands!.clean(asked[1] as Held);
+          if (v !== now()) { held = v; hands!.show(v, false); send(v, true); }
+        }
+        if (live() && !playing && renderer?.running?.(time)) { begin(); extend(); }
       },
       clearTake() {
         if (!takeEnd) return;
@@ -1594,6 +1645,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
         hands?.dispose();
+        paper?.dispose();
         renderer?.dispose?.();
         root.remove();
       },
@@ -1974,8 +2026,8 @@ layout(location = 0) in vec2 corner;
 layout(location = 1) in vec4 bar;    // both ends, px on the canvas
 layout(location = 2) in vec4 form;   // half widths at both ends, radius of the disc on the far end, angle
 layout(location = 3) in vec4 mask;   // which channel takes the part, which its rim
-layout(location = 4) in vec4 share;   // weight; a loop run through in that moment: radius (px), first angle, sweep
-layout(location = 5) in vec2 gait;    // px between this moment and the next, at both ends
+layout(location = 4) in float share;  // weight
+layout(location = 5) in vec4 gait;    // px between this moment and the next, at both ends: across the bar, and in all
 uniform vec2 halfs;
 uniform float rim;
 out vec2 at;
@@ -1983,93 +2035,48 @@ out vec4 shape;
 out vec2 turn;
 out vec4 into;
 out float part;
-out vec3 loop;
-out vec2 step_;
+out vec4 pace;
 void main() {
   vec2 e = bar.zw - bar.xy;
   float l = length(e);
   vec2 u = l > 1e-4 ? e / l : vec2(1.0, 0.0);
-  float more = rim + 1.0 + share.y + max(gait.x, gait.y) * 0.5, r = max(max(form.x, form.y), form.z) + more;
+  float more = rim + 1.0 + max(gait.z, gait.w) * 0.5, r = max(max(form.x, form.y), form.z) + more;
   at = vec2(mix(-form.x - more, l + max(form.y, form.z) + more, corner.x), (corner.y * 2.0 - 1.0) * r);
   vec2 p = bar.xy + u * at.x + vec2(-u.y, u.x) * at.y;
   shape = vec4(l, form.xyz);
-  step_ = gait;
+  pace = gait;
   // The half moon keeps its own angle, whatever the bar does.
   vec2 h = vec2(cos(form.w), sin(form.w));
   turn = vec2(dot(h, u), dot(h, vec2(-u.y, u.x)));
-  into = mask; part = share.x;
-  // Angles from the bar's own direction.
-  loop = vec3(share.y, share.z - atan(u.y, u.x), share.w);
+  into = mask; part = share;
   gl_Position = vec4((p / halfs - 1.0) * vec2(1.0, -1.0), 0.0, 1.0);
 }`;
 const plotPartFrag = `#version 300 es
 precision highp float;
-in vec2 at; in vec4 shape; in vec2 turn; in vec4 into; in float part; in vec3 loop; in vec2 step_;
+in vec2 at; in vec4 shape; in vec2 turn; in vec4 into; in float part; in vec4 pace;
 uniform float rim;
-uniform float hoop;   // width of the rotor's rim; below zero when the rotor is a blur
+uniform float hoop;   // width of the rotor's rim
 out vec4 o;
-const float TAU = 6.2831853;
-/** Angle covered up to x by the arc of half width h around zero, on every round. */
-float plotArc(float x, float h) { float n = floor(x / TAU + 0.5); return n * 2.0 * h + clamp(x - n * TAU, -h, h); }
-/** Share of the sweep in which the loop's point lies more than c radii out in the direction a. */
-float plotOut(float c, float a) {
-  float h = acos(clamp(c, -1.0, 1.0)), from = loop.y - a;
-  return (plotArc(from + loop.z, h) - plotArc(from, h)) / loop.z;
-}
-/** Time a strip of half width w, moved along the loop, spends over a place at distance y from its middle. */
-float plotStrip(float y, float w) {
-  if (abs(y) > w + loop.x + 1.0) return 0.0;
-  float sum = 0.0;
-  for (int i = 0; i < 3; i++) {
-    float e = (float(i) - 1.0) * 0.34;
-    sum += plotOut((y - w + e) / loop.x, TAU * 0.25) - plotOut((y + w + e) / loop.x, TAU * 0.25);
-  }
-  return sum / 3.0;
-}
-/** The same for a disc of radius r around the moving point, seen from q. */
-float plotRound(vec2 q, float r) {
-  if (r <= 0.0) return 0.0;
-  float d = max(length(q), 1e-3), a = atan(q.y, q.x + 1e-6), sum = 0.0;
-  if (abs(d - loop.x) > r + 1.0) return 0.0;
-  for (int i = 0; i < 3; i++) {
-    float e = r + (float(i) - 1.0) * 0.34;
-    float c = (d * d + loop.x * loop.x - e * e) / (2.0 * d * loop.x);
-    sum += c >= 1.0 ? 0.0 : c <= -1.0 ? 1.0 : plotOut(c, a);
-  }
-  return sum / 3.0;
-}
+/** A band that reaches from its edge (d = 0) inwards to d = -across, softened over that many px. Any number of them side by side add up to an even tone. */
+float plotBand(float d, float across, float soft) { return clamp(0.5 - d / soft, 0.0, 1.0) - clamp(0.5 - (d + across) / soft, 0.0, 1.0); }
 void main() {
   float l = max(shape.x, 1e-3), y = abs(at.y);
-  float black, clear;
-  if (loop.x > 0.0) {
-    // The part ran along a loop: how long was it over this place?
-    if (y > max(max(shape.y, shape.z), shape.w) + rim + loop.x + 1.0) discard;
-    float w = mix(shape.y, shape.z, clamp(at.x / l, 0.0, 1.0));
-    vec2 far = at - vec2(shape.x, 0.0);
-    float tip = max(shape.z, shape.w);
-    float ends = shape.x > 0.01 ? plotOut(far.x / loop.x, 0.0) * (1.0 - plotOut(at.x / loop.x, 0.0)) : 0.0;
-    black = max(plotStrip(at.y, w) * ends, max(plotRound(far, tip), plotRound(at, shape.y)));
-    clear = max(black, max(plotStrip(at.y, w + rim) * ends, max(plotRound(far, tip + rim), plotRound(at, shape.y + rim))));
-  } else {
-    // A round-ended bar whose width runs from one end to the other.
-    float k = (shape.y - shape.z) / l, a = sqrt(max(1.0 - k * k, 0.0));
-    vec2 q = vec2(at.x, y);
-    float along = q.x * a - q.y * k;
-    float d = along < 0.0 ? length(q) - shape.y : along > l * a ? length(q - vec2(l, 0.0)) - shape.z : dot(q, vec2(k, a)) - shape.y;
-    // Edges are as soft as the way to the next moment is long: the moments join into one smear without a seam.
-    float soft = max(1.0, mix(step_.x, step_.y, clamp(at.x / l, 0.0, 1.0)));
-    black = clamp(0.5 - d / soft, 0.0, 1.0);
-    clear = clamp(0.5 + (rim - d) / soft, 0.0, 1.0);
-    if (shape.w > 0.0) {
-      vec2 e = at - vec2(shape.x, 0.0);
-      float r = length(e) - shape.w, far = max(1.0, step_.y);
-      float inside = clamp(0.5 - r / far, 0.0, 1.0);
-      // At full speed the half moon is an even grey.
-      float moon = hoop < 0.0 ? 0.5 : clamp(0.5 - dot(e, turn), 0.0, 1.0);
-      float ring = clamp(0.5 + (r + abs(hoop)) / far, 0.0, 1.0) * min(1.0, 2.0 * abs(hoop) / far);
-      black = mix(black, hoop == 0.0 ? 1.0 : max(moon, ring), inside);
-      clear = max(clear, clamp(0.5 + (rim - r) / far, 0.0, 1.0));
-    }
+  // A round-ended bar whose width runs from one end to the other.
+  float k = (shape.y - shape.z) / l, a = sqrt(max(1.0 - k * k, 0.0));
+  vec2 q = vec2(at.x, y);
+  float along = q.x * a - q.y * k;
+  float d = along < 0.0 ? length(q) - shape.y : along > l * a ? length(q - vec2(l, 0.0)) - shape.z : dot(q, vec2(k, a)) - shape.y;
+  // Edges are as soft as the way to the next moment is long: the moments join into one smear without a seam.
+  float soft = max(1.0, along < 0.0 ? pace.z : along > l * a ? pace.w : mix(pace.x, pace.y, along / (l * a)));
+  float w = 2.0 * mix(shape.y, shape.z, clamp(at.x / l, 0.0, 1.0));
+  float black = plotBand(d, w, soft), clear = plotBand(d - rim, w + 2.0 * rim, soft);
+  if (shape.w > 0.0) {
+    vec2 e = at - vec2(shape.x, 0.0);
+    float r = length(e) - shape.w, far = max(1.0, pace.w);
+    float inside = clamp(0.5 - r / far, 0.0, 1.0);
+    float moon = hoop > 0.0 ? clamp(0.5 - dot(e, turn) / far, 0.0, 1.0) : 1.0;
+    black = black * (1.0 - inside) + max(moon * inside, hoop > 0.0 ? plotBand(r, hoop, far) : 0.0);
+    clear = max(clear, clamp(0.5 + (rim - r) / far, 0.0, 1.0));
   }
   o = (into * black + vec4(0.0, into.xyz) * clear) * part;
 }`;
@@ -2113,8 +2120,9 @@ void main() {
   vec4 a = min(texture(low, uv) * 1.06, 1.0), b = min(texture(high, uv) * 1.06, 1.0);
   m = m * (1.0 - a.y) + a.x;
   m = m * (1.0 - a.w) + a.z;
-  m = m * (1.0 - b.y) + b.x;
-  m = m * (1.0 - b.w) + b.z;
+  // Both arms end on the pen: they meet nowhere else, so there they are one.
+  m = m * (1.0 - max(b.y, b.w));
+  m = 1.0 - (1.0 - m) * (1.0 - b.x) * (1.0 - b.z);
   o = vec4(ink, 1.0) * clamp(m, 0.0, 1.0);
 }`;
 
@@ -2135,8 +2143,9 @@ void main() {
 const plotBlotFrag = `#version 300 es
 precision highp float;
 uniform sampler2D sheet;
+uniform vec4 color;
 out vec4 o;
-void main() { o = texelFetch(sheet, ivec2(gl_FragCoord.xy), 0); }`;
+void main() { o = color * texelFetch(sheet, ivec2(int(gl_FragCoord.x), textureSize(sheet, 0).y - 1 - int(gl_FragCoord.y)), 0).r; }`;
 
 /** The drawn sheet, on its way out: moved, a little askew, smeared along its way. A fresh one lies below. */
 const plotSheetFrag = `#version 300 es
@@ -2147,6 +2156,7 @@ uniform vec2 size;
 uniform vec3 move;    // px to the side so far, px while the shutter is open, px of paper beyond the frame
 uniform vec2 lean;    // sine and cosine of the angle
 uniform vec3 trim;
+uniform vec3 ink;
 uniform float hair;   // the cut edge of the sheet, px
 uniform float taps;
 out vec4 o;
@@ -2156,15 +2166,15 @@ vec2 plotBack(vec2 p) {
 }
 void main() {
   vec2 p = vec2(uv.x + move.x / size.x, 1.0 - uv.y) * size;
-  vec4 sum = vec4(0.0);
+  float sum = 0.0;
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   for (int i = 0; i < 16; i++) {
     if (float(i) >= taps) break;
     vec2 q = plotBack(p + vec2(move.y * ((float(i) + grain) / taps - 0.5), 0.0));
-    vec4 c = textureLod(sheet, vec2(q.x, size.y - q.y) / size, 0.0);
+    float c = textureLod(sheet, q / size, 0.0).r;
     if (q.x > 0.0 && q.y > 0.0 && q.x < size.x && q.y < size.y) sum += c;
   }
-  o = sum / taps;
+  o = vec4(ink, 1.0) * (sum / taps);
   // The edge is a line: its smear is an even band.
   float d = size.x + move.z - plotBack(p).x, w = move.y + 1.0;
   float cut = (clamp(d + w * 0.5, 0.0, hair) - clamp(d - w * 0.5, 0.0, hair)) / w;
@@ -2205,6 +2215,8 @@ interface PlotRig {
   side: PlotSide;
   /** Axles, disc radii, lengths of crank and arm, and to which side the elbow bends. */
   axle: [number, number][];
+  /** How far the machine backs out of the frame once the words are done, px. */
+  slip: [number, number];
   disc: number[];
   crank: number[];
   arm: number[];
@@ -2217,16 +2229,16 @@ interface PlotRig {
 }
 
 /** Where everything is. Points in px of the wide shot. */
-interface PlotPose { elbow: number[]; q: number[] }
+interface PlotPose { elbow: number[]; axle: number[] }
 
-function plotRig(W: number, H: number, side: PlotSide, size: number, heavy: number, box?: [number, number, number, number]): PlotRig {
+function plotRig(W: number, H: number, side: PlotSide, size: number, heavy: number, box?: [number, number, number, number], loop = 0): PlotRig {
   const flat = side === 'left' || side === 'right';
   const deep = flat ? W : H, wide = flat ? H : W;
   /** From along / away from the machine's side of the frame to px. */
   const map = (u: number, v: number): [number, number] =>
     side === 'bottom' ? [u, H - v] : side === 'top' ? [W - u, v] : side === 'right' ? [W - v, H - u] : [v, u];
   const margin = Math.min(W, H) * 0.066;
-  const zone = Math.min(deep * mix(0.31, 0.35, smooth(1, 1.4, deep / wide)), wide * 0.7);
+  const zone = Math.min(deep * mix(0.3, 0.315, smooth(1, 1.4, deep / wide)), wide * 0.7);
   const R1 = zone * 0.5, R2 = (R1 * 7) / 12, u1 = Math.max(R1 * 0.86, wide * 0.29), tilt = 0.2;
   const p1 = [u1, zone * 0.43], p2 = [u1 + (R1 + R2) * Math.cos(tilt), p1[1] + (R1 + R2) * Math.sin(tilt)];
   const corner = [map(margin, zone + margin * 0.6), map(wide - margin, deep - margin)];
@@ -2235,9 +2247,10 @@ function plotRig(W: number, H: number, side: PlotSide, size: number, heavy: numb
   for (const i of [0, 2]) area[i] = cx + (area[i] - cx) * size;
   for (const i of [1, 3]) area[i] = cy + (area[i] - cy) * size;
   const axle = [map(p1[0], p1[1]), map(p2[0], p2[1])], [x0, y0, x1, y1] = box ?? area;
-  const rig: PlotRig = { area, side, axle, disc: [R1, R2], crank: [0, 0], arm: [0, 0], bend: [1, -1], rotor: zone * 0.13, park: [0, 0], thick: zone * 0.036 * heavy };
+  const rig: PlotRig = { area, side, axle, disc: [R1, R2], slip: [0, 0], crank: [0, 0], arm: [0, 0], bend: [1, -1], rotor: Math.max(zone * 0.13, loop + zone * 0.05 * heavy), // the pin has to stay on it
+     park: [0, 0], thick: zone * 0.036 * heavy };
   /* Where to leave the pen? Somewhere beside the words from where no arm lies across them, and best with a rotor still in the picture. */
-  const pose: PlotPose = { elbow: [0, 0, 0, 0], q: [0, 0] };
+  const pose: PlotPose = { elbow: [0, 0, 0, 0], axle: [0, 0, 0, 0] };
   const over = (ax: number, ay: number, bx: number, by: number) => {
     let n = 0;
     for (let i = 0; i <= 20; i++) {
@@ -2246,17 +2259,20 @@ function plotRig(W: number, H: number, side: PlotSide, size: number, heavy: numb
     }
     return n;
   };
-  const near = (x: number, y: number) => (Math.hypot(x - clamp(x, x0, x1), y - clamp(y, y0, y1)) < rig.rotor * 1.15 ? 2 : 0);
-  let best = Infinity, spot = 0.95;
-  for (let k = 0; k <= 36; k++) {
-    const u = 0.95 - k * 0.025;
-    plotLengths(rig, map(wide * u, zone), [x0, y0, x1, y1], zone * 0.05);
-    const { elbow: [ax, ay, bx, by] } = plotSolve(rig, rig.park[0], rig.park[1], pose), [px, py] = rig.park;
+  const near = (x: number, y: number) => (Math.hypot(x - clamp(x, x0, x1), y - clamp(y, y0, y1)) < rig.rotor * 1.6 ? 2 : 0);
+  const back = (far: number) => { const [a, b] = [map(0, 0), map(0, zone * far)]; rig.slip = [a[0] - b[0], a[1] - b[1]]; };
+  let best = Infinity, spot = [0.95, 1, 0.4];
+  for (let k = 0; k <= 18; k++) for (const v of [1, 0.8, 1.15, 0.6]) for (const far of [0.4, 0.55, 0.7, 0.9]) {
+    const u = 0.95 - k * 0.05;
+    back(far);
+    plotLengths(rig, map(wide * u, zone * v), [x0, y0, x1, y1], zone * 0.14);
+    const { elbow: [ax, ay, bx, by], axle: [ox, oy, qx, qy] } = plotSolve(rig, rig.park[0], rig.park[1], pose, 1), [px, py] = rig.park;
     const seen = [[ax, ay], [bx, by]].filter(([x, y]) => x > rig.rotor * 0.6 && y > rig.rotor * 0.6 && x < W - rig.rotor * 0.6 && y < H - rig.rotor * 0.6).length;
-    const cost = 10 * (over(axle[0][0], axle[0][1], ax, ay) + over(axle[1][0], axle[1][1], bx, by) + over(ax, ay, px, py) + over(bx, by, px, py) + near(ax, ay) + near(bx, by)) - 4 * seen + k * 0.1;
-    if (cost < best - 1e-6) { best = cost; spot = u; }
+    const cost = 10 * (over(ox, oy, ax, ay) + over(qx, qy, bx, by) + over(ax, ay, px, py) + over(bx, by, px, py) + near(ax, ay) + near(bx, by)) - 8 * seen + k * 0.2 + Math.abs(v - 1) + (far - 0.4) * 8;
+    if (cost < best - 1e-6) { best = cost; spot = [u, v, far]; }
   }
-  plotLengths(rig, map(wide * spot, zone), [x0, y0, x1, y1], zone * 0.05);
+  back(spot[2]);
+  plotLengths(rig, map(wide * spot[0], zone * spot[1]), [x0, y0, x1, y1], zone * 0.14);
   return rig;
 }
 
@@ -2264,20 +2280,21 @@ function plotRig(W: number, H: number, side: PlotSide, size: number, heavy: numb
 function plotLengths(rig: PlotRig, park: [number, number], [x0, y0, x1, y1]: PlotRig['area'], play: number) {
   rig.park = park;
   rig.axle.forEach(([ax, ay], i) => {
-    const near = Math.min(Math.hypot(ax - clamp(ax, x0, x1), ay - clamp(ay, y0, y1)), Math.hypot(ax - park[0], ay - park[1]));
-    const far = Math.max(...[[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => Math.hypot(ax - x, ay - y)), Math.hypot(ax - park[0], ay - park[1]));
+    const rest = Math.hypot(ax + rig.slip[0] - park[0], ay + rig.slip[1] - park[1]);
+    const near = Math.min(Math.hypot(ax - clamp(ax, x0, x1), ay - clamp(ay, y0, y1)), Math.hypot(ax - park[0], ay - park[1]), rest);
+    const far = Math.max(...[[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => Math.hypot(ax - x, ay - y)), Math.hypot(ax - park[0], ay - park[1]), rest);
     rig.crank[i] = (far - near) / 2 + play;
     rig.arm[i] = (far + near) / 2;
   });
 }
 
-/** Solve the linkage for a loop centre: where are the two elbows? */
-function plotSolve(rig: PlotRig, x: number, y: number, out: PlotPose): PlotPose {
-  out.q[0] = x; out.q[1] = y;
+/** Solve the linkage for a loop centre: where are the two elbows? `away` 0 to 1: how far the machine has backed out. */
+function plotSolve(rig: PlotRig, x: number, y: number, out: PlotPose, away = 0): PlotPose {
   for (let i = 0; i < 2; i++) {
-    const [ax, ay] = rig.axle[i], dx = x - ax, dy = y - ay, d = Math.hypot(dx, dy) || 1e-6;
+    const ax = rig.axle[i][0] + rig.slip[0] * away, ay = rig.axle[i][1] + rig.slip[1] * away, dx = x - ax, dy = y - ay, d = Math.hypot(dx, dy) || 1e-6;
     const c = clamp((rig.crank[i] ** 2 + d * d - rig.arm[i] ** 2) / (2 * rig.crank[i] * d), -1, 1);
     const a = Math.atan2(dy, dx) + rig.bend[i] * Math.acos(c);
+    out.axle[i * 2] = ax; out.axle[i * 2 + 1] = ay;
     out.elbow[i * 2] = ax + Math.cos(a) * rig.crank[i];
     out.elbow[i * 2 + 1] = ay + Math.sin(a) * rig.crank[i];
   }
@@ -2702,8 +2719,6 @@ interface PlotLine {
   turns: number;
   /** Ink box of the words. */
   box: [number, number, number, number];
-  /** The largest loop. */
-  most: number;
 }
 
 /** Break a text that has no line breaks of its own so that it fills the box best. */
@@ -2836,7 +2851,7 @@ function plotTour(net: PlotNet, a: number, b: number): Leg[] {
 
 const PLOT_MOST = 38000; // points
 const PLOT_CLOSE = 60; // turns that may be on screen in the close shot
-const PLOT_HOP = 3; // the way between two letters counts as this many turns
+const PLOT_HOP = 0.014; // the way between two letters counts as this share of all turns, or the pen would vanish there
 
 /** From letters to one line. `pitch` and `ink` in px. */
 function plotRoute(block: PlotBlock, pitch: number, ink: number): PlotLine {
@@ -2871,7 +2886,6 @@ function plotRoute(block: PlotBlock, pitch: number, ink: number): PlotLine {
 
   // How many points does a turn need, and how many can we afford?
   const inset = ink / 2;
-  let most = 0;
   const cost = (fine: number) => {
     let points = 0;
     for (const tour of tours) for (const leg of tour) for (let k = 3; k < leg.rib.path.length; k += 3) {
@@ -2887,6 +2901,9 @@ function plotRoute(block: PlotBlock, pitch: number, ink: number): PlotLine {
   const over = cost(fine) / PLOT_MOST;
   if (over > 1) pitch *= over;
 
+  let loops = 0;
+  for (const tour of tours) for (const leg of tour) loops += leg.rib.length / (pitch * (leg.once ? 1 : 2));
+  const hop = Math.max(3, loops * PLOT_HOP);
   const X: number[] = [], Y: number[] = [], CX: number[] = [], CY: number[] = [], K: number[] = [], A: number[] = [];
   let turn = 0.62, count = 0;
   const put = (cx: number, cy: number, r: number) => {
@@ -2898,7 +2915,6 @@ function plotRoute(block: PlotBlock, pitch: number, ink: number): PlotLine {
     for (const leg of tour) {
       const p = leg.rib.path, n = p.length / 3, step = pitch * (leg.once ? 1 : 2);
       const id = (k: number) => (leg.back ? n - 1 - k : k) * 3;
-      for (let k = 0; k < n; k++) most = Math.max(most, p[k * 3 + 2]);
       if (!last && !X.length) put(p[id(0)], p[id(0) + 1], Math.max(0, p[id(0) + 2] - inset));
       let f = 0;
       for (let k = 0; k < n - 1;) {
@@ -2934,25 +2950,148 @@ function plotRoute(block: PlotBlock, pitch: number, ink: number): PlotLine {
     const x0 = X[from], y0 = Y[from], x1 = q[s] + c1 * r1, y1 = q[s + 1] + s1 * r1, pull = Math.hypot(x1 - x0, y1 - y0) * 0.8;
     for (let j = 1; j <= 28; j++) {
       const f = j / 28, h = f * f * (3 - 2 * f), g0 = f * (1 - f) * (1 - f) * pull, g1 = f * f * (f - 1) * pull;
-      turn = mix(a0, a1, f); count = k0 + PLOT_HOP * f;
+      turn = mix(a0, a1, f); count = k0 + hop * f;
       put(mix(last[0], q[s], h), mix(last[1], q[s + 1], h), 0);
       X[X.length - 1] = mix(x0, x1, h) - s0 * g0 - s1 * g1;
       Y[Y.length - 1] = mix(y0, y1, h) + c0 * g0 + c1 * g1;
     }
   });
   const f32 = (v: number[]) => Float32Array.from(v);
-  return { count: X.length, x: f32(X), y: f32(Y), cx: f32(CX), cy: f32(CY), k: f32(K), a: f32(A), turns: count, box: block.box, most: Math.max(0, most - inset) };
+  return { count: X.length, x: f32(X), y: f32(Y), cx: f32(CX), cy: f32(CY), k: f32(K), a: f32(A), turns: count, box: block.box };
 }
 
 /** No words, no line: the pen waits at one place. */
 function plotNothing([x, y]: [number, number]): PlotLine {
   const two = (v: number) => Float32Array.of(v, v);
-  return { count: 2, x: two(x), y: two(y), cx: two(x), cy: two(y), k: two(0), a: two(0), turns: 0, box: [x, y, x, y], most: 0 };
+  return { count: 2, x: two(x), y: two(y), cx: two(x), cy: two(y), k: two(0), a: two(0), turns: 0, box: [x, y, x, y] };
 }
 
 /** Read the rows of a text. */
 const plotRows = (lines: string[], font: string, fresh: boolean): PlotRow[] =>
   lines.map((l) => plotRead(l, font, fresh)).filter((r): r is PlotRow => !!r);
+
+/* ============================================================================ pieces/plot/hand */
+
+/** A hand on the machine. Until it is touched for the first time, the score turns the discs. */
+interface PlotHand {
+  touched: boolean;
+  /** Turns drawn, and their speed. */
+  k: number;
+  v: number;
+  /** What is held: a disc, or in the close shot the pen itself (2). */
+  held: number;
+  /** Where the finger was, on the sheet. */
+  x: number;
+  y: number;
+  /** Which way round its loop the pen is seen, see plotFollow. */
+  gait: PlotGait;
+  /** How far the arms are out of the way, and how high the pen is. */
+  aside: number;
+  lift: number;
+  shot: number;
+  /** Seconds since the machine has all but come to rest on its own. */
+  free: number;
+}
+/**
+ * At full speed the pen goes round a thousand times a second and its arms would be fog. So the pen is seen the way a
+ * short shutter sees it: it never seems to turn faster than this, in turns per second. The line keeps its real speed;
+ * the pen is only ever shown on its last turn, at the angle that is due.
+ */
+const PLOT_CAP = 7;
+interface PlotGait {
+  /** Angle at which the pen is seen, and the true one, in turns. */
+  angle: number;
+  real: number;
+  /** Slow enough: both are the same. */
+  locked: boolean;
+}
+/** One step of the angle that is seen after the one that is true. */
+function plotFollow(g: PlotGait, now: number, dt: number) {
+  const most = PLOT_CAP * dt, step = now - g.real;
+  g.real = now;
+  if (g.locked && Math.abs(step) <= most) { g.angle = now; return; }
+  g.locked = false;
+  g.angle += clamp(step, -most, most);
+  if (Math.abs(step) >= most) return;
+  // It has slowed down: finish the turn, and from there on both are one again.
+  const lack = now - g.angle - Math.floor(now - g.angle);
+  g.angle += Math.min(lack, Math.min(PLOT_CAP, 1 + lack * 24) * dt);
+  if (lack < 0.004) { g.angle = now; g.locked = true; }
+}
+interface PlotHandSpec {
+  ready: () => boolean;
+  turns: () => number;
+  script: (track: string, t: number) => number;
+  camera: (shot: number, k: number, out: number[]) => void;
+  onLine: (k: number, out: number[]) => void;
+  gait: (t: number) => PlotGait;
+  rig: () => PlotRig;
+  revs: readonly number[];
+  size: () => [number, number];
+}
+
+const PLOT_DT = 1 / 240;
+
+function plotHands(m: PlotHandSpec): SimSpec<PlotHand> {
+  const cam = [0, 0, 1], spot = [0, 0, 0, 0, 0];
+  return {
+    dt: PLOT_DT,
+    init: () => ({ touched: false, k: 0, v: 0, held: -1, x: 0, y: 0, gait: { angle: 0, real: 0, locked: true }, aside: 0, lift: 0, shot: 0, free: 0 }),
+    clone: (s) => ({ ...s, gait: { ...s.gait } }),
+    advance(s, t, input) {
+      if (!m.ready()) return;
+      const q = input.at(t), turns = m.turns(), rig = m.rig();
+      if (!s.touched) {
+        if (!q.down) return;
+        s.touched = true;
+        s.k = m.script('draw', t);
+        s.gait = m.gait(t);
+        s.aside = clamp(m.script('arms', t)); s.lift = m.script('lift', t); s.shot = m.script('shot', t);
+      }
+      const [W, H] = m.size();
+      if (q.down) {
+        m.camera(s.shot, s.k, cam);
+        const x = (q.x * W - W / 2) / cam[2] + cam[0], y = (q.y * H - H / 2) / cam[2] + cam[1];
+        const fresh = s.held < 0;
+        if (fresh) {
+          const far = rig.axle.map(([ax, ay], i) => Math.hypot(x - ax - rig.slip[0] * s.aside, y - ay - rig.slip[1] * s.aside) / rig.disc[i]);
+          s.held = s.shot < 0.5 ? 2 : far[0] < far[1] ? 0 : 1;
+          s.v = 0;
+        }
+        let cx = 0, cy = 0;
+        if (s.held === 2) { m.onLine(s.k, spot); cx = spot[0]; cy = spot[1]; } else { cx = rig.axle[s.held][0] + rig.slip[0] * s.aside; cy = rig.axle[s.held][1] + rig.slip[1] * s.aside; }
+        // Both angles from where the disc is now: it may be on its way back into the frame.
+        let turn = fresh ? 0 : Math.atan2(y - cy, x - cx) - Math.atan2(s.y - cy, s.x - cx);
+        turn = turn - Math.round(turn / (2 * Math.PI)) * 2 * Math.PI;
+        s.x = x; s.y = y;
+        // Whatever is held stays under the finger. Everything else is geared to it.
+        const per = s.held === 2 ? 1 : turns / m.revs[s.held];
+        const k = clamp(s.k + (turn / (2 * Math.PI)) * per, 0, turns);
+        // Touches come at 60 to 120 a second, steps at 240: speed is smoothed over a few of them.
+        s.v += ((k - s.k) / PLOT_DT - s.v) * 0.045;
+        s.k = k;
+        s.free = 0;
+      } else {
+        s.held = -1;
+        // First it coasts, either way. When it has nearly come to rest the motor takes over and finishes the drawing.
+        s.v = clamp(s.v * Math.exp(-PLOT_DT * 1.7), -turns / 1.2, turns / 1.2);
+        if (s.free > 0 || Math.abs(s.v) < 3 + turns * 0.01) s.free += PLOT_DT;
+        const motor = s.free > 0.25 && s.k < turns ? Math.min(turns / 1.3, 6 + (turns / 1.3) * Math.max(0, s.free - 0.4) ** 2 * 1.2) : 0;
+        if (motor > s.v) s.v += (motor - s.v) * PLOT_DT * 9;
+        s.k += s.v * PLOT_DT;
+        if (s.k <= 0) { s.k = 0; s.v = Math.max(0, s.v); }
+        if (s.k >= turns) { s.k = turns; s.v = 0; }
+        // The close shot lasts until the machine is off on its own.
+        if (s.shot < 0.5 && s.free > 1) s.shot = 1;
+      }
+      m.onLine(s.k, spot);
+      plotFollow(s.gait, spot[4], PLOT_DT);
+      const done = s.k >= turns && !q.down;
+      s.lift += ((done ? 1 : 0) - s.lift) * PLOT_DT * 22;
+      s.aside += ((done && s.free > 0.3 && s.lift > 0.9 ? 1 : 0) - s.aside) * PLOT_DT * (done ? 9 : 26);
+    },
+  };
+}
 
 /* ==================================================================================== core/sim */
 
@@ -3014,95 +3153,6 @@ class Sim<S> {
   }
 }
 
-/* ============================================================================ pieces/plot/hand */
-
-/** A hand on the machine. Until it is touched for the first time, the score turns the discs. */
-interface PlotHand {
-  touched: boolean;
-  /** Turns drawn, and their speed. */
-  k: number;
-  v: number;
-  /** What is held: a disc, or in the close shot the pen itself (2). */
-  held: number;
-  angle: number;
-  /** How far the arms are out of the way, and how high the pen is. */
-  aside: number;
-  lift: number;
-  shot: number;
-  /** Seconds since the machine has all but come to rest on its own. */
-  free: number;
-}
-interface PlotHandSpec {
-  ready: () => boolean;
-  turns: () => number;
-  script: (track: string, t: number) => number;
-  camera: (shot: number, k: number, out: number[]) => void;
-  onLine: (k: number, out: number[]) => void;
-  rig: () => PlotRig;
-  revs: readonly number[];
-  size: () => [number, number];
-}
-
-const PLOT_DT = 1 / 240;
-
-function plotHands(m: PlotHandSpec): SimSpec<PlotHand> {
-  const cam = [0, 0, 1], spot = [0, 0, 0, 0, 0];
-  return {
-    dt: PLOT_DT,
-    init: () => ({ touched: false, k: 0, v: 0, held: -1, angle: 0, aside: 0, lift: 0, shot: 0, free: 0 }),
-    clone: (s) => ({ ...s }),
-    advance(s, t, input) {
-      if (!m.ready()) return;
-      const q = input.at(t), turns = m.turns(), rig = m.rig();
-      if (!s.touched) {
-        if (!q.down) return;
-        s.touched = true;
-        s.k = m.script('draw', t);
-        s.aside = clamp(m.script('arms', t)); s.lift = m.script('lift', t); s.shot = m.script('shot', t);
-      }
-      const [W, H] = m.size();
-      if (q.down) {
-        m.camera(s.shot, s.k, cam);
-        const x = (q.x * W - W / 2) / cam[2] + cam[0], y = (q.y * H - H / 2) / cam[2] + cam[1];
-        const fresh = s.held < 0;
-        if (fresh) {
-          const far = rig.axle.map(([ax, ay], i) => Math.hypot(x - ax, y - ay) / rig.disc[i]);
-          s.held = s.shot < 0.5 ? 2 : far[0] < far[1] ? 0 : 1;
-          s.v = 0;
-        }
-        let cx = 0, cy = 0;
-        if (s.held === 2) { m.onLine(s.k, spot); cx = spot[0]; cy = spot[1]; } else [cx, cy] = rig.axle[s.held];
-        const angle = Math.atan2(y - cy, x - cx);
-        let turn = fresh ? 0 : angle - s.angle;
-        turn = turn - Math.round(turn / (2 * Math.PI)) * 2 * Math.PI;
-        s.angle = angle;
-        // Whatever is held stays under the finger. Everything else is geared to it.
-        const per = s.held === 2 ? 1 : turns / m.revs[s.held];
-        const k = clamp(s.k + (turn / (2 * Math.PI)) * per, 0, turns);
-        // Touches come at 60 to 120 a second, steps at 240: speed is smoothed over a few of them.
-        s.v += ((k - s.k) / PLOT_DT - s.v) * 0.045;
-        s.k = k;
-        s.free = 0;
-      } else {
-        s.held = -1;
-        // First it coasts, either way. When it has nearly come to rest the motor takes over and finishes the drawing.
-        s.v = clamp(s.v * Math.exp(-PLOT_DT * 1.7), -turns / 1.2, turns / 1.2);
-        if (s.free > 0 || Math.abs(s.v) < 3 + turns * 0.01) s.free += PLOT_DT;
-        const motor = s.free > 0.25 && s.k < turns ? Math.min(turns / 1.3, 6 + (turns / 1.3) * Math.max(0, s.free - 0.4) ** 2 * 1.2) : 0;
-        if (motor > s.v) s.v += (motor - s.v) * PLOT_DT * 9;
-        s.k += s.v * PLOT_DT;
-        if (s.k <= 0) { s.k = 0; s.v = Math.max(0, s.v); }
-        if (s.k >= turns) { s.k = turns; s.v = 0; }
-        // The close shot lasts until the machine is off on its own.
-        if (s.shot < 0.5 && s.free > 1) s.shot = 1;
-      }
-      const done = s.k >= turns && !q.down;
-      s.lift += ((done ? 1 : 0) - s.lift) * PLOT_DT * 22;
-      s.aside += ((done && s.free > 0.3 && s.lift > 0.9 ? 1 : 0) - s.aside) * PLOT_DT * (done ? 9 : 26);
-    },
-  };
-}
-
 /* ================================================================================== core/color */
 
 /** Any CSS colour to [r, g, b, a], 0..1, still gamma-encoded. */
@@ -3122,6 +3172,92 @@ function rgba(css: string): [number, number, number, number] {
 }
 const colorCache = new Map<string, [number, number, number, number]>();
 
+/* ============================================================================ pieces/plot/blot */
+
+/**
+ * The dry line, worked out once on the processor. The whole drawing is some two thousand loops lying on each other:
+ * slow for a graphics card to blend again after every jump in time, but only a few million pixels to walk through.
+ * Copies of the unfinished sheet are kept on the way, so any moment is a copy and a short stretch of line.
+ */
+interface PlotBlot {
+  /** What the ink has let through so far, 65535 = bare paper. Top row first. */
+  bare: Uint16Array;
+  width: number;
+  height: number;
+  /** Points of the line that are on it. */
+  laid: number;
+  kept: { laid: number; bare: Uint16Array }[];
+}
+const PLOT_KEEP = 8;
+const PLOT_HUGE = 5e6; // pixels: beyond this the copies would weigh more than they save
+
+const plotBlank = (width: number, height: number): PlotBlot => ({ bare: new Uint16Array(width * height).fill(65535), width, height, laid: 0, kept: [] });
+
+interface PlotStretch {
+  /** x, y, turns, width: four numbers a point, one extra point in front and two behind. */
+  points: Float32Array;
+  count: number;
+  /** Width of the line in px of the sheet, px of the picture per px of the sheet, share of light one pass takes. */
+  ink: number;
+  scale: number;
+  take: number;
+}
+
+/** Bring the sheet to exactly `goal` points. Returns the rows that have changed. */
+function plotInk(b: PlotBlot, line: PlotStretch, goal: number): [number, number] {
+  const rows: [number, number] = [b.height, 0];
+  let from = -1;
+  b.kept.forEach((k, i) => { if (k.laid <= goal) from = i; });
+  const base = from < 0 ? 0 : b.kept[from].laid;
+  if (goal < b.laid || base > b.laid) {
+    if (from < 0) b.bare.fill(65535); else b.bare.set(b.kept[from].bare);
+    b.laid = base;
+    rows[0] = 0; rows[1] = b.height;
+  }
+  const copies = b.width * b.height > PLOT_HUGE ? 0 : PLOT_KEEP;
+  while (b.laid < goal) {
+    const cut = b.kept.length < copies ? Math.round((line.count * (b.kept.length + 1)) / (copies + 1)) : Infinity;
+    const next = Math.min(goal, cut);
+    if (next > b.laid) plotSpread(b, line, b.laid, next, rows);
+    b.laid = next;
+    if (next === cut) b.kept.push({ laid: cut, bare: b.bare.slice() });
+  }
+  return rows;
+}
+
+/** Each stretch between two points as two straight pieces. A pixel belongs to exactly one of them, so a turn never darkens itself. */
+function plotSpread(b: PlotBlot, { points: P, ink, scale, take }: PlotStretch, from: number, to: number, rows: [number, number]) {
+  const { bare, width: W, height: H } = b;
+  for (let i = from; i < to; i++) {
+    const o = i * 4;
+    const x0 = P[o + 4] * scale, y0 = P[o + 5] * scale, x1 = P[o + 8] * scale, y1 = P[o + 9] * scale;
+    const ex = x1 - x0, ey = y1 - y0;
+    if (ex * ex + ey * ey < 1e-9) continue;
+    const mx = (x1 - P[o] * scale) / 2, my = (y1 - P[o + 1] * scale) / 2, nx = (P[o + 12] * scale - x0) / 2, ny = (P[o + 13] * scale - y0) / 2;
+    const cx = (x0 + x1) / 2 + (mx - nx) / 8, cy = (y0 + y1) / 2 + (my - ny) / 8;
+    const tx = 1.5 * ex - (mx + nx) / 4, ty = 1.5 * ey - (my + ny) / 4;
+    for (let half = 0; half < 2; half++) {
+      const ax = half ? cx : x0, ay = half ? cy : y0, bx = half ? x1 : cx, by = half ? y1 : cy;
+      const px = half ? tx : mx, py = half ? ty : my, qx = half ? nx : tx, qy = half ? ny : ty;
+      const dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy) || 1e-6, ux = dx / l, uy = dy / l;
+      const wide = ink * scale * (P[o + 7] * (half ? 0.25 : 0.75) + P[o + 11] * (half ? 0.75 : 0.25));
+      const reach = Math.max(wide, 1) / 2 + 0.5, dark = take * Math.min(wide, 1);
+      const left = Math.max(0, Math.floor(Math.min(ax, bx) - reach)), right = Math.min(W - 1, Math.ceil(Math.max(ax, bx) + reach));
+      const top = Math.max(0, Math.floor(Math.min(ay, by) - reach)), low = Math.min(H - 1, Math.ceil(Math.max(ay, by) + reach));
+      if (top < rows[0]) rows[0] = top;
+      if (low + 1 > rows[1]) rows[1] = low + 1;
+      for (let y = top; y <= low; y++) {
+        const vy = y + 0.5 - ay, wy = y + 0.5 - by;
+        for (let x = left, at = y * W + left; x <= right; x++, at++) {
+          const vx = x + 0.5 - ax, side = Math.abs(vx * uy - vy * ux);
+          if (side >= reach || vx * px + vy * py < 0 || (x + 0.5 - bx) * qx + wy * qy >= 0) continue;
+          bare[at] = bare[at] * (1 - dark * Math.min(1, reach - side)) + 0.5;
+        }
+      }
+    }
+  }
+}
+
 /* ================================================================================= pieces/plot */
 
 /**
@@ -3135,7 +3271,7 @@ const params = {
   font: font('900 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'),
   size: num(1, '字的大小', { min: 0.5, max: 1.05, step: 0.01, unit: '×' }),
   side: pick('auto', '機器位置', { auto: '自動', bottom: '下', right: '右', left: '左', top: '上' }, { hint: '自動：直的畫面在下，橫的在右' }),
-  pitch: num(1, '圈距', { min: 0.6, max: 3, step: 0.05, unit: '×', hint: '小：一圈疊一圈，字是實的；大：看得見每一圈' }),
+  pitch: num(1, '圈距', { min: 0.4, max: 2, step: 0.05, unit: '×', hint: '小：一圈疊一圈，字是實的；大：看得見每一圈' }),
   line: num(1, '線寬', { min: 0.5, max: 2.5, step: 0.05, unit: '×' }),
   pool: num(0.5, '停筆積墨', { min: 0, max: 1, hint: '筆慢下來時線會變粗多少' }),
   near: num(4.4, '特寫倍率', { min: 1, max: 8, step: 0.1, unit: '×', hint: '1 = 從頭到尾都看全景' }),
@@ -3156,8 +3292,8 @@ const plotSlow = (o: Options, turns: number) => Math.min(PLOT_SLOW * (o.wait / 2
 function score(o: Options, turns: number): Score {
   const slow = plotSlow(o, turns);
   const go = 0.2 + o.wait, cut = go + 0.42, stop = go + 1.62;
-  const aside = stop + 0.3, rest = aside + 0.62, hold = rest + 1.75;
-  const yank = hold + 0.42, gone = yank + 0.34, back = yank + 0.16, end = back + 0.98;
+  const aside = stop + 0.68, rest = aside + 0.7, hold = rest + 1.4;
+  const yank = hold + 0.42, gone = yank + 0.34, back = yank + 0.16, end = back + 0.92;
   return {
     tracks: {
       draw: { label: '畫到第幾圈', unit: '圈', count: 1, keys: [
@@ -3165,10 +3301,10 @@ function score(o: Options, turns: number): Score {
       ] },
       shot: { label: '鏡頭：0 特寫，1 全景', count: 1, keys: [{ t: 0, v: 0, e: 'hold' }, { t: cut, v: 1, e: 'hold' }, { t: end - 0.66, v: 1, e: [0.7, 0, 0.22, 1] }, { t: end, v: 0 }] },
       lift: { label: '提筆', count: 1, keys: [
-        { t: 0, v: 0, e: 'hold' }, { t: stop + 0.03, v: 0, e: [0.2, 1.9, 0.4, 1] }, { t: stop + 0.27, v: 1, e: 'hold' }, { t: end - 0.13, v: 1, e: [0.6, 0, 0.9, 0.6] }, { t: end, v: 0 },
+        { t: 0, v: 0, e: 'hold' }, { t: stop + 0.12, v: 0, e: [0.2, 1.9, 0.4, 1] }, { t: stop + 0.32, v: 1, e: 'hold' }, { t: end - 0.13, v: 1, e: [0.6, 0, 0.9, 0.6] }, { t: end, v: 0 },
       ] },
       arms: { label: '機臂讓開', count: 1, keys: [
-        { t: aside, v: 0, e: [0.62, -0.08, 0.2, 1] }, { t: rest - 0.16, v: 1.035, e: [0.4, 0, 0.4, 1] }, { t: rest + 0.06, v: 1, e: [0.3, 0, 0.7, 1] }, { t: hold, v: 0.986 },
+        { t: aside, v: 0, e: [0.62, -0.08, 0.2, 1] }, { t: rest - 0.16, v: 1.035, e: [0.4, 0, 0.5, 1] }, { t: rest + 0.1, v: 1.012, e: [0.4, 0.3, 0.6, 0.8] }, { t: hold, v: 0.955 },
       ] },
       seat: { label: '回到起點', count: 1, keys: [{ t: back, v: 0, e: [0.6, 0, 0.16, 1] }, { t: end - 0.14, v: 1 }] },
       pull: { label: '抽紙', count: 1, keys: [{ t: hold, v: 0, e: [0.5, 0, 0.6, 1] }, { t: hold + 0.3, v: 0.014, e: 'linear' }, { t: yank, v: 0.016, e: [0.55, 0, 0.7, 0.7] }, { t: gone, v: 1 }] },
@@ -3181,6 +3317,7 @@ function score(o: Options, turns: number): Score {
 
 const PLOT_REVS = [7, -12]; // turns of the discs over the whole drawing; their radii stand in the same ratio, so they roll
 const PLOT_SLOTS = [24, 14]; // windows round the rims, in that ratio too: they pass the point of contact in step
+const PLOT_OPEN = 1 / 250; // seconds the shutter is open: the arms move, and stay arms
 /** How many moments are added up. All divide 255, so the sum is full black even where a target has only 8 bits. */
 const PLOT_COPIES = [3, 5, 15, 17, 51];
 
@@ -3193,24 +3330,29 @@ function mount(host: Host<Options>): Renderer {
   const penProg = g.program(quadVert, plotPenFrag);
   const blotProg = g.program(quadVert, plotBlotFrag);
   const sheetProg = g.program(quadVert, plotSheetFrag);
-  const low = g.target(4, 4, { float: true }), high = g.target(4, 4, { float: true });
-  let sheet: Target | null = null; // the ink that is dry, see dry()
+  // Playing, 8 bits are enough (see PLOT_COPIES) and cost half; a still has long soft edges and gets 16.
+  const pads = [false, true].map((float) => [g.target(4, 4, { float }), g.target(4, 4, { float })]);
+  /* The ink that is dry, see dry(). */
+  let blot: PlotBlot | null = null, sheet: Tex | null = null;
+  let bytes = new Uint8Array(0), traced = new Float32Array(0);
   const MAX = PLOT_COPIES[PLOT_COPIES.length - 1] * 2;
-  const bars = new Float32Array(MAX * 4), forms = new Float32Array(MAX * 4), masks = new Float32Array(MAX * 4), shares = new Float32Array(MAX * 4), gaits = new Float32Array(MAX * 2);
+  const bars = new Float32Array(MAX * 4), forms = new Float32Array(MAX * 4), masks = new Float32Array(MAX * 4), shares = new Float32Array(MAX), gaits = new Float32Array(MAX * 4);
   const part = g.mesh({
     corner: { size: 2, data: new Float32Array([0, 0, 0, 1, 1, 0, 1, 1]) },
     bar: { size: 4, data: bars, instanced: true }, form: { size: 4, data: forms, instanced: true },
-    mask: { size: 4, data: masks, instanced: true }, share: { size: 4, data: shares, instanced: true }, gait: { size: 2, data: gaits, instanced: true },
+    mask: { size: 4, data: masks, instanced: true }, share: { size: 1, data: shares, instanced: true }, gait: { size: 4, data: gaits, instanced: true },
   }, ['corner', 'bar', 'form', 'mask', 'share', 'gait']);
   const vao = gl.createVertexArray(), points = gl.createBuffer();
 
   let rig: PlotRig = plotRig(960, 600, 'right', 1, 1);
   let line: PlotLine = plotNothing([0, 0]);
   let ink = 1; // width of the line, px
+  let zoom = 1; // of the close shot: never so close that a loop does not fit
   let focus: [number, number][] = [[0, 0], [0, 0]]; // the close shot, at its beginning and at its end
   let swollen: Score | null = null; // the timing that the widths of the line were worked out for
   let stale = true;
-  let dried = 0, dryKey = '';
+  /** The angle of the pen as it is seen, every 1/240 s of the score. */
+  let walked: PlotGait[] = [];
 
   const build = () => {
     const { opts: o, width: W, height: H } = host;
@@ -3224,27 +3366,36 @@ function mount(host: Host<Options>): Renderer {
     line = plotNothing(rig.park);
     focus = [rig.park, rig.park];
     if (!block) return;
-    rig = plotRig(W, H, side, o.size, o.heavy, block.box);
-    let half = 0, ribs = 0;
-    for (const n of block.nets) for (const r of n.ribs) for (let k = 2; k < r.path.length; k += 3) { half += r.path[k]; ribs++; }
+    let half = 0, ribs = 0, most = 0;
+    for (const n of block.nets) for (const r of n.ribs) for (let k = 2; k < r.path.length; k += 3) { half += r.path[k]; ribs++; most = Math.max(most, r.path[k]); }
+    rig = plotRig(W, H, side, o.size, o.heavy, block.box, most);
     half /= ribs || 1;
     // Fine enough to make a tone, coarse enough to stay a line on this stage.
-    ink = clamp(half * 0.045, 0.6, 1.8) * o.line;
-    line = plotRoute(block, clamp(half * 0.075, 1.1, 3) * o.pitch, ink);
-    rig.rotor = Math.max(rig.rotor, line.most + rig.thick * 1.4); // the pin has to stay on it
+    ink = clamp(half * 0.066, 0.85, 2.6) * o.line;
+    line = plotRoute(block, clamp(half * 0.155, 2, 6) * o.pitch, ink);
     // The close shot follows the pen as far as it goes slowly, and leaves some room towards the machine.
-    const n = reached(plotSlow(o, line.turns)), from = [line.cx[0], line.cy[0]], to = [line.cx[n], line.cy[n]];
-    const [px, py] = rig.park, mx = (from[0] + to[0]) / 2, my = (from[1] + to[1]) / 2, view = Math.min(W, H) / Math.max(1, o.near);
+    const n = reached(plotSlow(o, line.turns)), tip = rig.thick * 1.6 + ink;
+    let wide = 0;
+    for (let i = 0; i <= n; i++) wide = Math.max(wide, Math.hypot(line.x[i] - line.cx[i], line.y[i] - line.cy[i]));
+    zoom = clamp(Math.min(W, H) / (2.3 * (wide + tip)), 1, Math.max(1, o.near));
+    const from = [line.cx[0], line.cy[0]], to = [line.cx[n], line.cy[n]];
+    const [px, py] = rig.park, mx = (from[0] + to[0]) / 2, my = (from[1] + to[1]) / 2, view = Math.min(W, H) / zoom;
     const l = Math.hypot(px - mx, py - my) || 1, sx = ((px - mx) / l) * view * 0.1, sy = ((py - my) / l) * view * 0.1;
     const pan = Math.max(0.25, 1 - (view * 0.27) / (Math.hypot(to[0] - from[0], to[1] - from[1]) || 1)) / 2;
     focus = [[mx + (from[0] - mx) * pan * 2 + sx, my + (from[1] - my) * pan * 2 + sy], [mx + (to[0] - mx) * pan * 2 + sx, my + (to[1] - my) * pan * 2 + sy]];
+    // The pen is never cut off, neither at the start nor when the machine lets go.
+    [0, n].forEach((i, e) => {
+      const r = Math.max(e ? 0 : Math.hypot(line.x[0] - line.cx[0], line.y[0] - line.cy[0]), Math.hypot(line.x[n] - line.cx[n], line.y[n] - line.cy[n])) + tip;
+      const c = [line.cx[i], line.cy[i]], near = zoom * (e ? 1.05 : 1);
+      [W, H].forEach((side, a) => { const room = Math.max(0, side / near / 2 - r); focus[e][a] = clamp(focus[e][a], c[a] - room, c[a] + room); });
+    });
     swollen = null;
   };
 
   /** Upload the line, wider where the pen was slow. The pen's speed is the score's. */
   const swell = () => {
     swollen = host.score;
-    dryKey = '';
+    blot = null;
     const L = line, n = L.count, data = new Float32Array((n + 3) * 4);
     const T = host.score.hold, steps = 1200, turned = new Float64Array(steps + 1);
     for (let i = 0; i <= steps; i++) turned[i] = at(host.score, 'draw', (T * i) / steps);
@@ -3256,9 +3407,13 @@ function mount(host: Host<Options>): Renderer {
       const v = (rate * 2 * Math.PI * Math.max(r, unit * 0.004)) / unit;
       data.set([L.x[i], L.y[i], L.k[i], 1 + pool * 1.1 / (1 + (v / 0.22) ** 2)], (i + 1) * 4);
     }
+    const walk: PlotGait = { angle: L.a[0], real: L.a[0], locked: true };
+    walked = [];
+    for (let i = 0; i <= Math.ceil(T * 240); i++) { onLine(at(host.score, 'draw', Math.min(T, i / 240)), spare); plotFollow(walk, spare[4], 1 / 240); walked.push({ ...walk }); }
     data.copyWithin(0, 4, 8);
     data.copyWithin((n + 1) * 4, n * 4, (n + 1) * 4);
     data.copyWithin((n + 2) * 4, n * 4, (n + 1) * 4);
+    traced = data;
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, points);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
@@ -3280,18 +3435,24 @@ function mount(host: Host<Options>): Renderer {
 
   /** Camera: 0 = close, 1 = the whole machine. */
   const camera = (shot: number, drift: number, out: number[]) => {
-    const W = host.width, H = host.height, near = Math.max(1, host.opts.near) * (1 + 0.05 * drift), z = near ** (1 - shot);
+    const W = host.width, H = host.height, near = zoom * (1 + 0.05 * drift), z = near ** (1 - shot);
     // Closing in on one point: the centre moves with the zoom, not with the clock.
     const f = near < 1.001 ? 1 - shot : (1 - 1 / z) / (1 - 1 / near);
     const cx = mix(focus[0][0], focus[1][0], drift), cy = mix(focus[0][1], focus[1][1], drift);
     out[0] = mix(W / 2, cx, f); out[1] = mix(H / 2, cy, f); out[2] = z;
   };
 
-  const cam = [0, 0, 1], spot = [0, 0, 0, 0, 0], spare = [0, 0, 0, 0, 0], next = [0, 0, 0, 0, 0];
-  const pose: PlotPose = { elbow: [0, 0, 0, 0], q: [0, 0] };
+  const cam = [0, 0, 1], spot = [0, 0, 0, 0, 0], spare = [0, 0, 0, 0, 0];
+  /** How far apart two angles are, in turns. */
+  const apart = (turns: number) => Math.abs(turns - Math.round(turns));
+  const pose: PlotPose = { elbow: [0, 0, 0, 0], axle: [0, 0, 0, 0] };
   /** The pen at one moment: on the line, on its way to the side (arms 0 to 1), or on its way to the new sheet (seat 0 to 1). */
-  const reach = (k: number, arms: number, seat: number, out: number[]) => {
+  const reach = (k: number, gait: PlotGait, arms: number, seat: number, out: number[]) => {
     onLine(k, out);
+    if (!gait.locked) { // the loop is where the line is, the pen at the angle that is due
+      const a = (gait.angle - out[4]) * 2 * Math.PI, c = Math.cos(a), n = Math.sin(a), x = out[2], y = out[3];
+      out[2] = x * c - y * n; out[3] = x * n + y * c; out[4] = gait.angle;
+    }
     out[0] = mix(out[0], rig.park[0] - out[2], arms); out[1] = mix(out[1], rig.park[1] - out[3], arms);
     if (seat <= 0) return;
     onLine(0, spare);
@@ -3303,12 +3464,25 @@ function mount(host: Host<Options>): Renderer {
     out[2] = Math.cos(out[4] * 2 * Math.PI) * r; out[3] = Math.sin(out[4] * 2 * Math.PI) * r;
   };
 
+  const gaitAt = (t: number): PlotGait => {
+    const f = clamp(t * 240, 0, walked.length - 1), i = Math.floor(f), a = walked[i], b = walked[Math.min(i + 1, walked.length - 1)];
+    const step = b.angle - a.angle;
+    return { angle: a.angle + (step - Math.round(step)) * (f - i), real: mix(a.real, b.real, f - i), locked: a.locked && b.locked };
+  };
+  /** Where the line ends when k turns are drawn: there, or less than a turn before it, at the angle at which the pen is seen. */
+  const seen = (k: number, gait: PlotGait) => {
+    if (gait.locked) return k;
+    onLine(k, spare);
+    const lag = spare[4] - gait.angle;
+    return Math.max(0, k - lag + Math.floor(lag));
+  };
+
   const sim = new Sim<PlotHand>(plotHands({
     ready: () => !!line.turns,
     turns: () => line.turns,
     script: (id, t) => at(host.score, id, Math.min(t, host.score.hold)),
     camera: (shot, k, out) => camera(shot, clamp(k / (plotSlow(host.opts, line.turns) || 1)), out),
-    onLine, rig: () => rig, revs: PLOT_REVS,
+    onLine, gait: gaitAt, rig: () => rig, revs: PLOT_REVS,
     size: () => [host.width, host.height],
   }), host.input);
   let simKey: Score | null = null;
@@ -3335,19 +3509,30 @@ function mount(host: Host<Options>): Renderer {
     return z;
   };
   /**
-   * In the wide shot nothing moves but the pen, so ink that is dry stays in a picture of its own and only what is new
-   * is added. The picture depends on nothing but how far the line has come: going back starts it again.
+   * In the wide shot nothing moves but the pen, so ink that is dry stays in a picture of its own. The picture depends on
+   * nothing but how far the line has come.
    */
-  const dry = (upTo: number) => {
-    const w = g.canvas.width, h = g.canvas.height, key = `${w} ${h} ${host.opts.hot}`;
-    if (!sheet) sheet = g.target(w, h, { linear: true });
-    const whole = Math.max(0, reached(upTo) - 1);
-    if (key !== dryKey || whole < dried) { g.resize(sheet, w, h); g.begin(sheet); dried = 0; dryKey = key; }
-    if (whole > dried) { g.begin(sheet, null); stroke(dried, whole, 1e9); dried = whole; }
-    return whole;
+  const dry = (whole: number) => {
+    const w = g.canvas.width, h = g.canvas.height;
+    const fresh = !blot || blot.width !== w || blot.height !== h;
+    if (fresh) {
+      blot = plotBlank(w, h);
+      if (sheet) gl.deleteTexture(sheet.tex);
+      sheet = g.texture({ data: null, width: w, height: h, channels: 1 });
+      bytes = new Uint8Array(w * h);
+      plotInk(blot, laying(), line.count - 1);
+    }
+    let [top, low] = plotInk(blot!, laying(), whole);
+    if (fresh) { top = 0; low = h; }
+    if (low <= top) return;
+    for (let i = top * w; i < low * w; i++) bytes[i] = 255 - ((blot!.bare[i] / 257 + 0.5) | 0);
+    gl.bindTexture(gl.TEXTURE_2D, sheet!.tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, top, w, low - top, gl.RED, gl.UNSIGNED_BYTE, bytes, top * w);
   };
+  const laying = (): PlotStretch => ({ points: traced, count: line.count - 1, ink, scale: g.canvas.width / host.width, take: PLOT_INK });
 
-  let shown = { shot: 1 };
+  const shown = { shot: 1, away: 0 };
   return {
     layout(changed) {
       const o = host.opts;
@@ -3361,7 +3546,7 @@ function mount(host: Host<Options>): Renderer {
     grab: (x, y) => {
       if (!line.turns) return false;
       if (shown.shot < 0.5) return true;
-      return rig.axle.some(([ax, ay], i) => Math.hypot(x * host.width - ax, y * host.height - ay) < rig.disc[i] + 14);
+      return rig.axle.some(([ax, ay], i) => Math.hypot(x * host.width - ax - rig.slip[0] * shown.away, y * host.height - ay - rig.slip[1] * shown.away) < rig.disc[i] + 14);
     },
     draw({ t, clock, still }) {
       const { opts: o, score: s, width: W, height: H } = host;
@@ -3376,85 +3561,82 @@ function mount(host: Host<Options>): Renderer {
 
       const turns = line.turns;
       const kAt = (d: number) => (mine ? clamp(mine.k + mine.v * d, 0, turns) : at(s, 'draw', clamp(t + d, 0, end)));
+      const gaitOf = (d: number): PlotGait => (mine ? { ...mine.gait, angle: mine.gait.angle + clamp(mine.v, -PLOT_CAP, PLOT_CAP) * d } : gaitAt(clamp(t + d, 0, end)));
       const armsAt = (d: number) => (mine ? mine.aside : at(s, 'arms', clamp(t + d, 0, end)));
       const seatAt = (d: number) => (mine ? 0 : at(s, 'seat', clamp(t + d, 0, end)));
       const lift = mine ? mine.lift : at(s, 'lift', t);
       const shot = mine ? mine.shot : at(s, 'shot', t);
       const pull = mine ? 0 : at(s, 'pull', t);
-      const k0 = pull >= 1 ? 0 : kAt(0);
+      const awayAt = (d: number) => armsAt(d) * (1 - clamp(seatAt(d)));
+      const k0 = pull >= 1 ? 0 : seen(kAt(0), gaitOf(0));
       const drift = clamp(k0 / (plotSlow(o, turns) || 1));
-      shown = { shot };
+      shown.shot = shot; shown.away = awayAt(0);
       camera(shot, drift, cam);
-      const hair = Math.max(1, W * 0.0032) * px;
+      const hair = Math.max(4, W * 0.03) * px;
 
       /* ---- the sheet and the line on it ---- */
       g.blend('off');
       g.begin(null, paper);
       if (k0 > 0 && shot === 1) {
-        const whole = dry(k0);
+        const whole = Math.max(0, reached(k0) - 1);
+        dry(whole);
         g.begin(null, null);
         g.blend('over');
         if (pull > 0 && pull < 1) {
-          const open = 0.5 / 24, away = Math.hypot(W, H) * 1.12;
+          const open = 1 / 100, away = Math.hypot(W, H) * 1.12;
           const go = at(s, 'pull', Math.min(t + open / 2, end)) - at(s, 'pull', Math.max(0, t - open / 2));
           const angle = -0.075 * pull;
           sheetProg.use({
-            sheet: sheet!, size: [cw, ch], move: [pull * away * px, go * away * px, 6 * px], lean: [Math.sin(angle), Math.cos(angle)],
-            trim: black, hair, taps: go * away < 1 ? 1 : still ? 16 : 7,
+            sheet: sheet!, size: [cw, ch], move: [pull * away * px, go * away * px, 22 * px], lean: [Math.sin(angle), Math.cos(angle)],
+            ink: red, trim: black, hair, taps: go * away < 1 ? 1 : still ? 16 : 5,
           });
           g.draw();
         } else {
-          blotProg.use({ sheet: sheet! });
+          blotProg.use({ sheet: sheet!, color: [...red, 1] });
           g.draw();
           stroke(whole, whole + 1, k0);
         }
       } else if (k0 > 0) stroke(0, reached(k0), k0);
 
       /* ---- the machine, at several moments while the shutter is open ---- */
-      const open = 0.5 / 24;
-      reach(kAt(-open / 2), armsAt(-open / 2), seatAt(-open / 2), spot);
-      const [ex, ey, fx, fy] = plotSolve(rig, spot[0], spot[1], pose).elbow;
+      const open = PLOT_OPEN;
+      reach(kAt(-open / 2), gaitOf(-open / 2), armsAt(-open / 2), seatAt(-open / 2), spot);
+      const [ex, ey, fx, fy] = plotSolve(rig, spot[0], spot[1], pose, awayAt(-open / 2)).elbow;
       const [ax, ay, , , a0] = spot;
-      reach(kAt(open / 2), armsAt(open / 2), seatAt(open / 2), spot);
-      const spun = Math.abs(spot[4] - a0), loop = Math.hypot(spot[2], spot[3]);
-      const { elbow } = plotSolve(rig, spot[0], spot[1], pose);
+      reach(kAt(open / 2), gaitOf(open / 2), armsAt(open / 2), seatAt(open / 2), spot);
+      const spun = apart(spot[4] - a0), loop = Math.hypot(spot[2], spot[3]);
+      const { elbow } = plotSolve(rig, spot[0], spot[1], pose, awayAt(open / 2));
       const wander = Math.max(Math.hypot(spot[0] - ax, spot[1] - ay), Math.hypot(elbow[0] - ex, elbow[1] - ey), Math.hypot(elbow[2] - fx, elbow[3] - fy));
       const zoomed = Math.abs(at(s, 'shot', Math.min(end, t + open / 2)) - at(s, 'shot', Math.max(0, t - open / 2)));
       const dives = !mine && shot > 0 && shot < 1 && zoomed < 0.9;
-      // The loops themselves are blurred by the shader, exactly. What is left for the copies is the way across the sheet.
-      const arc = loop > 0.1 && kAt(open / 2) !== kAt(-open / 2) && spun * 2 * Math.PI * loop * cam[2] * px > 1.5;
-      const way = (wander * 1.4 + (arc ? 0 : spun) * 2 * Math.PI * loop) * cam[2] * px + (dives ? zoomed * 260 * px : 0);
+      const way = (wander * 1.4 + spun * 2 * Math.PI * loop) * cam[2] * px + (dives ? zoomed * 260 * px : 0);
       const wish = way / ((still ? 1.5 : 6) * px * Math.sqrt(cam[2])), most = still ? 51 : 17;
-      const n = way < 0.6 ? 1 : PLOT_COPIES.find((c) => c >= wish || c >= most)!;
+      const n = way < 0.6 * px ? 1 : PLOT_COPIES.find((c) => c >= wish || c >= most)!;
       // A smear has no detail: while playing it is worked out at half the size.
-      const fine = !still && way + (arc ? Math.min(spun, 1) * 2 * Math.PI * loop * cam[2] * px : 0) > 16 * px ? 0.5 : 1;
+      const fine = !still && way > 16 * px * Math.sqrt(cam[2]) ? 0.5 : 1;
       const cam0 = cam.slice();
-      let turned = 0, sweep = 1;
-      const put = (i: number, x0: number, y0: number, x1: number, y1: number, r0: number, r1: number, disc: number, angle: number, first: boolean, loops = false) => {
+      const put = (i: number, x0: number, y0: number, x1: number, y1: number, r0: number, r1: number, disc: number, angle: number, first: boolean) => {
         const z = cam[2] * px * fine, X = (x: number) => (x - cam[0]) * z + (cw * fine) / 2, Y = (y: number) => (y - cam[1]) * z + (ch * fine) / 2;
         bars.set([X(x0), Y(y0), X(x1), Y(y1)], i * 4);
-        // Two parts share the list, turn about.
-        for (let e = 0; e < 2 && i > 1; e++) {
-          gaits[i * 2 + e] = Math.hypot(bars[i * 4 + e * 2] - bars[(i - 2) * 4 + e * 2], bars[i * 4 + e * 2 + 1] - bars[(i - 2) * 4 + e * 2 + 1]);
-          if (i < 4) gaits[(i - 2) * 2 + e] = gaits[i * 2 + e];
+        // How far it is to the next moment, at both ends: across the bar, and in all. Two parts share the list, turn about.
+        if (n === 1) gaits.fill(0, 0, 8);
+        else if (i > 1) {
+          const o = i * 4, l = Math.hypot(bars[o + 2] - bars[o], bars[o + 3] - bars[o + 1]) || 1, ux = (bars[o + 2] - bars[o]) / l, uy = (bars[o + 3] - bars[o + 1]) / l;
+          for (let e = 0; e < 2; e++) {
+            const dx = bars[o + e * 2] - bars[o - 8 + e * 2], dy = bars[o + e * 2 + 1] - bars[o - 7 + e * 2];
+            gaits[o + e] = Math.abs(dx * uy - dy * ux); gaits[o + 2 + e] = Math.hypot(dx, dy);
+          }
+          if (i < 4) gaits.copyWithin(o - 8, o, o + 4);
         }
-        if (n === 1) gaits.fill(0, 0, 4);
         forms.set([r0 * z, r1 * z, disc * z, angle], i * 4);
         masks.set(first ? [1, 0, 0, 0] : [0, 0, 1, 0], i * 4);
-        shares.set([1 / n, loops && arc ? loop * z : 0, turned, sweep], i * 4);
+        shares[i] = 1 / n;
       };
       const moment = (i: number, fn: () => void) => {
         const d = n > 1 ? ((i + 0.5) / n - 0.5) * open : 0;
-        reach(kAt(d), armsAt(d), seatAt(d), spot);
-        if (arc) {
-          turned = spot[4] * 2 * Math.PI;
-          if (n > 1) { onLine(kAt(d - open / n / 2), spare); onLine(kAt(d + open / n / 2), next); } else { onLine(kAt(-open / 2), spare); onLine(kAt(open / 2), next); }
-          sweep = Math.max(1e-3, Math.abs(next[4] - spare[4]) * 2 * Math.PI);
-          turned -= sweep / 2;
-          spot[2] = spot[3] = 0;
-        }
+        reach(kAt(d), gaitOf(d), armsAt(d), seatAt(d), spot);
         if (dives) camera(at(s, 'shot', clamp(t + d, 0, end)), drift, cam);
-        plotSolve(rig, spot[0], spot[1], pose);
+        plotSolve(rig, spot[0], spot[1], pose, awayAt(d));
         fn();
       };
       const flush = (count: number, hoop: number) => {
@@ -3462,35 +3644,51 @@ function mount(host: Host<Options>): Renderer {
         partProg.use({ halfs: [(cw * fine) / 2, (ch * fine) / 2], rim: Math.max(1.1, rig.thick * 0.34 * cam0[2]) * px * fine, hoop: hoop * fine });
         g.draw(part, gl.TRIANGLE_STRIP, count);
       };
-      const lw = Math.ceil(cw * fine), lh = Math.ceil(ch * fine);
+      const lw = Math.ceil(cw * fine), lh = Math.ceil(ch * fine), [low, high] = pads[still ? 1 : 0];
+      const z = cam[2] * px, hubs = [0, 1].map((i) => [(rig.axle[i][0] + rig.slip[0] * shown.away - cam[0]) * z + cw / 2, (rig.axle[i][1] + rig.slip[1] * shown.away - cam[1]) * z + ch / 2, rig.disc[i] * z]);
+      /** Work only inside a box (px on the canvas, top left to bottom right), on a target `fine` times its size. */
+      const inside = ([x0, y0, x1, y1]: number[], k: number, high: number) => {
+        const l = Math.floor(clamp(x0, 0, cw) * k), r = Math.ceil(clamp(x1, 0, cw) * k), t = Math.floor(clamp(y0, 0, ch) * k), b = Math.ceil(clamp(y1, 0, ch) * k);
+        gl.scissor(l, Math.max(0, high - b), r - l, b - t);
+      };
+      const whole = [0, 0, cw, ch];
+      if (!dives) { // everything the machine covers while the shutter is open
+        const X = [ex, fx, elbow[0], elbow[2], ax, spot[0]].map((x) => (x - cam[0]) * z + cw / 2), Y = [ey, fy, elbow[1], elbow[3], ay, spot[1]].map((y) => (y - cam[1]) * z + ch / 2);
+        const more = (rig.rotor + rig.thick * 3 + loop * 1.2 + wander * 0.5) * z + 12 * px;
+        [Math.min(...X) - more, Math.min(...Y) - more, Math.max(...X) + more, Math.max(...Y) + more].forEach((v, i) => { whole[i] = v; });
+        for (const [x, y, r] of hubs) if (x + r > 0 && y + r > 0 && x - r < cw && y - r < ch) { whole[0] = Math.min(whole[0], x - r - 2 * px); whole[1] = Math.min(whole[1], y - r - 2 * px); whole[2] = Math.max(whole[2], x + r + 2 * px); whole[3] = Math.max(whole[3], y + r + 2 * px); }
+      }
       g.resize(low, lw, lh); g.resize(high, lw, lh);
       const th = rig.thick;
+      gl.enable(gl.SCISSOR_TEST);
+      inside(whole, fine, lh);
       g.blend('off');
       g.begin(low);
       g.blend('add');
       for (let i = 0; i < n; i++) moment(i, () => {
-        for (let j = 0; j < 2; j++) put(i * 2 + j, rig.axle[j][0], rig.axle[j][1], pose.elbow[j * 2], pose.elbow[j * 2 + 1], th * 1.5, th * 1.15, rig.rotor, spot[4] * 2 * Math.PI, !j);
+        for (let j = 0; j < 2; j++) put(i * 2 + j, pose.axle[j * 2], pose.axle[j * 2 + 1], pose.elbow[j * 2], pose.elbow[j * 2 + 1], th * 1.5, th * 1.15, rig.rotor, spot[4] * 2 * Math.PI, !j);
       });
-      flush(n * 2, rig.rotor * 0.13 * cam0[2] * px * (spun > 1 ? -1 : 1));
+      flush(n * 2, rig.rotor * 0.13 * cam0[2] * px);
       g.blend('off');
       g.begin(high);
       g.blend('add');
       const nib = th * 0.62;
       for (let i = 0; i < n; i++) moment(i, () => {
-        for (let j = 0; j < 2; j++) put(i * 2 + j, pose.elbow[j * 2] + spot[2], pose.elbow[j * 2 + 1] + spot[3], spot[0] + spot[2], spot[1] + spot[3], th, th * 0.55, nib * 1.6, 0, !j, true);
+        for (let j = 0; j < 2; j++) put(i * 2 + j, pose.elbow[j * 2] + spot[2], pose.elbow[j * 2 + 1] + spot[3], spot[0] + spot[2], spot[1] + spot[3], th, th * 0.55, nib * 1.6, 0, !j);
       });
       flush(n * 2, 0);
 
       cam.splice(0, 3, ...cam0);
       g.blend('over');
       g.begin(null, null);
-      const z = cam[2] * px, rail = rig.disc[0] * z;
+      inside(whole, 1, ch);
+      const rail = rig.disc[0] * z;
       const geared = (k: number, i: number) => (k / Math.max(turns, 1)) * PLOT_REVS[i] * 2 * Math.PI;
       const ka = pull >= 1 && !mine ? 0 : kAt(-open / 2), kb = pull >= 1 && !mine ? 0 : kAt(open / 2);
       overProg.use({
         low, high, size: [cw, ch], ink: black, rim: Math.max(1.1, th * 0.34 * cam[2]) * px,
-        disc: [0, 1].flatMap((i) => [(rig.axle[i][0] - cam[0]) * z + cw / 2, (rig.axle[i][1] - cam[1]) * z + ch / 2, rig.disc[i] * z - 0.75 * px, 0]),
-        spin: [0, 1].flatMap((i) => [geared(k0, i), Math.abs(geared(kb, i) - geared(ka, i))]),
+        disc: hubs.flatMap(([x, y, r]) => [x, y, r - 0.75 * px, 0]),
+        spin: [0, 1].flatMap((i) => [geared(pull >= 1 && !mine ? 0 : kAt(0), i), Math.abs(geared(kb, i) - geared(ka, i))]),
         track: [0, 1].flatMap((i) => { const R = rig.disc[i] * z; return [R - rail * 0.17, R - rail * 0.06, PLOT_SLOTS[i], 0.34, R * 0.3, R - rail * 0.25, 1, i ? 0.055 : 0.032]; }),
       });
       g.draw();
@@ -3499,15 +3697,14 @@ function mount(host: Host<Options>): Renderer {
       const tip = nib * (1 + 0.75 * lift);
       for (let i = 0; i < n; i++) moment(i, () => {
         const x = spot[0] + spot[2], y = spot[1] + spot[3];
-        put(i * 2, x, y, x, y, tip, tip, 0, 0, true, true);
-        put(i * 2 + 1, x, y, x, y, Math.max(0.001, nib * 0.62 * lift), Math.max(0.001, nib * 0.62 * lift), 0, 0, false, true);
+        put(i * 2, x, y, x, y, tip, tip, 0, 0, true);
+        put(i * 2 + 1, x, y, x, y, Math.max(0.001, nib * 0.62 * lift), Math.max(0.001, nib * 0.62 * lift), 0, 0, false);
       });
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      const reachOf = ((arc ? loop : 0) + tip) * cam0[2] * px * fine * 1.4 + 24;
+      const more = tip * cam0[2] * px * 1.4 + 24;
       for (let i = 0; i < n * 2; i++) { x0 = Math.min(x0, bars[i * 4]); x1 = Math.max(x1, bars[i * 4]); y0 = Math.min(y0, bars[i * 4 + 1]); y1 = Math.max(y1, bars[i * 4 + 1]); }
-      const frame = (k: number, high: number) => gl.scissor(Math.floor((x0 - reachOf) * k), Math.floor(high - (y1 + reachOf) * k), Math.ceil((x1 - x0 + reachOf * 2) * k), Math.ceil((y1 - y0 + reachOf * 2) * k));
-      gl.enable(gl.SCISSOR_TEST);
-      frame(1, lh);
+      const spotlit = [x0 / fine - more, y0 / fine - more, x1 / fine + more, y1 / fine + more];
+      inside(spotlit, fine, lh);
       g.blend('off');
       g.begin(low);
       g.blend('add');
@@ -3515,7 +3712,7 @@ function mount(host: Host<Options>): Renderer {
       cam.splice(0, 3, ...cam0);
       g.blend('over');
       g.begin(null, null);
-      frame(1 / fine, ch);
+      inside(spotlit, 1, ch);
       penProg.use({ low, ink: red, eye: black });
       g.draw();
       gl.disable(gl.SCISSOR_TEST);

@@ -3,6 +3,7 @@ import { h, spring } from '../lib/dom';
 import { choice, key, lamp, notches, repeats } from './controls';
 import { icons, playIcon } from './icons';
 import { createJog } from './jog';
+import { openPage, usable } from './page';
 import type { View } from './stage';
 import { versusKey } from './versus';
 import { FPS, audition, bag, buzz, clock, halt, onTime, openSegment, seek, toFrame } from './util';
@@ -153,7 +154,9 @@ export function createTransport(session: Session, view: View) {
       play,
       repeats(b, key(b, '進一格', icons.next(), () => cmd.step(1)), () => cmd.step(1)),
       key(b, '下一個標記或關鍵影格', icons.nextKey(), () => cmd.jump(1), 'bn-hop')),
-    code, jog.el, side, h('div.bn-looks', null, view.ratioKey, view.guideKey, onion, versusKey(b, session), forget),
+    code, jog.el, side, h('div.bn-looks', null,
+    usable(session) ? key(b, session.entry.create.def.scroll ? '放進會捲動的網頁裡看' : '用實際大小操作', session.entry.create.def.scroll ? '捲捲看' : '用用看', () => openPage(session), 'bn-try') : null,
+      view.ratioKey, view.guideKey, onion, versusKey(b, session), forget),
     h('div.bn-undo', null, undo, redo));
   b.add(view.onion.watch((on) => { lamp(onion, on); el.classList.toggle('skins', on); }));
 

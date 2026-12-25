@@ -16,6 +16,7 @@ export const icons = {
   onion: () => icon(s('circle', { cx: 12.25, cy: 10, r: 4.75, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5 }), line('M9 4.95a5.5 5.5 0 0 0 0 10.1', { opacity: 0.75 }), line('M5.4 5.2a6 6 0 0 0 0 9.6', { opacity: 0.45 })),
   guides: () => icon(line('M2.75 4.25h14.5v11.5H2.75z'), line('M5.75 7.25h8.5v5.5h-8.5z', { 'stroke-dasharray': '1.75 1.25', 'stroke-width': 1 }), line('M10 9v2M9 10h2', { 'stroke-width': 1 })),
   forget: () => icon(line('M2.5 13.5c2.2-6.5 4.6-8.4 5.7-7.2 1.3 1.5-2.2 6.3-.3 7.4 1.1.6 2.1-.6 2.9-1.9'), line('m12.5 12 4.5 4.5M17 12l-4.5 4.5')),
+  close: () => icon(line('m4.5 4.5 11 11M15.5 4.5l-11 11')),
   hand: () => icon(line('M10 3v14M3 10h14M7.8 5.2 10 3l2.2 2.2M7.8 14.8 10 17l2.2-2.2M5.2 7.8 3 10l2.2 2.2M14.8 7.8 17 10l-2.2 2.2')),
   fit: () => icon(line('M3.25 4.5v11M16.75 4.5v11M5.5 10h9M7.9 7.4 5.3 10l2.6 2.6M12.1 7.4l2.6 2.6-2.6 2.6')),
   zoom: () => icon(line('M3.25 4.5v11M16.75 4.5v11M4.5 10h4M15.5 10h-4M6.4 7.6 8.8 10l-2.4 2.4M13.6 7.6 11.2 10l2.4 2.4')),

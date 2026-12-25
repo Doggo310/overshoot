@@ -1,6 +1,6 @@
 /**
  * 光柵  Barrier
- * 紙上的圖從頭到尾沒動；黑柵片滑過去字才翻，片一停，字就停。
+ * 紙上的圖從頭到尾沒動；黑柵片滑過去字才翻面，第二張片補上被遮住的另一半，字就完整。
  *
  * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案（TypeScript），沒有相依套件。
  *
@@ -22,29 +22,29 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　sheet 柵片位置、crawl 爬行、nudge 停住後的滑動、breath 顫動、second 第二張片、wave 波紋
+ * 軌道　sheet 柵片位置、crawl 爬行、slant 歪斜、second 第二張片、knock 撞上、breath 呼吸
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
- * · 每行文字是一個面，最多排到格數的一半；最後一行是停下來的那個字。各行字數相同時逐字翻，不同時整排一起翻。
- * · 畫面沒有藏別的圖：八格畫面切條交錯印在同一張紙上，柵條只負責遮。片快就翻得快，倒著推就倒著翻，停就停。
- * · 粗的字體最好讀。中文筆畫多，柵條會自動加密，一到三個字、舞台寬 800 以上比較清楚。
- * · 退場的第二張片柵距差 8%，兩排柵條時而對齊時而錯開，那幾道黑浪就是差距放大出來的。
+ * · 每行文字是一張畫面，最多四行；最後一行是停下來的那個字。只寫一行時，它和自己的反相輪流出現。
+ * · 兩張畫面切條交錯印在同一張紙上，柵條一次放行一張。片歪一格，翻面就從上到下捲過整個字；擺正，字就站住。
+ * · 柵條再怎麼開也只透得過一半的光，所以有第二張片：它帶著被柵條遮住的那些條，疊準了就補成實心字。關掉「第二張片」會停在條紋。
+ * · 兩張畫面之間的細線印的是最後那個字的反相，片停住時永遠看不到；它讓光溜溜的紙不會先洩漏答案。
+ * · 行數越多，每張分到的光越少，兩行最有力。兩行字共用的部分在紙上會先看得出來。
  *
  * 選項
- *   text         'MOVE\nSTOP'          文字，最多 60 字          文字：每行是一個面，滑動時輪流翻出來；停住時是最後一行
+ *   text         'MOVE\nSTOP'          文字，最多 80 字          文字：每行是一張畫面，最多四行；停住時是最後一行
  *   font         字重與字體名稱                                  字體
  *                '400 Impact, "Arial Narrow", "PingFang TC", "Microsoft JhengHei", sans-serif'
  *   paper        '#f4f4f2'             顏色                      亮色
- *   ink          '#0a0a0a'             顏色                      暗色：底色，也是柵條的顏色
- *   grip         '#f0240a'             顏色                      握邊顏色：會動的那張片的前緣
- *   act          'roll'                roll | turn | pass        翻法
- *   print        'light'               light | dark              印法：底亮：字是黑的，從一片亮線裡空出來
- *   depth        0.5                   0–1.2                     縱深：滾和轉到一半時，遠的那邊縮多少；0 是平的
- *   phases       8                     4–12 格                   格數：印刷品裡交錯幾張畫面；越多越順，也越暗
- *   lines        36                    16–90 條                  柵條數：長邊排幾條；少：粗獷，多：細緻
- *   stand        0.92                  0.6–1.04 寬               停在哪裡：紅邊最後停的位置，字排到這裡為止；右邊還是沒解開的印刷
- *   crawl        1.5                   0.4–3 圈/秒               爬行速度：慢下來的時候，字每秒翻幾圈
- *   moire        8                     2–25 %                    第二張的差距：退場那張片的柵距差多少；越小，波紋越大
+ *   ink          '#0a0a0a'             顏色                      暗色：也是柵條的顏色
+ *   grip         '#f0240a'             顏色                      握邊顏色：會動的片的前緣
+ *   tone         'turn'                turn | back | light | dark  字與底：輪流：字翻面的時候，底也跟著反過來
+ *   way          'right'               right | left | down | up  片往哪裡推：往下、往上時柵條是橫的
+ *   lines        32                    8–120 條                  柵條數：長邊排幾條；少：粗獷，多：細緻
+ *   stand        0.92                  0.6–1.04                  停在哪裡：前緣最後停的位置，字排到這裡為止；再過去是沒解開的印刷
+ *   slack        1                     0–3 格                    歪斜：片滑動時歪掉多少；翻面會斜斜捲過整個字，0 是整面一起翻
+ *   crawl        1.3                   0.3–2 面/秒               翻面速度：慢慢推的時候，每秒翻幾面
+ *   pair         true                  true | false              第二張片：帶著被柵條遮住的另一半，疊上去字就完整；關掉就停在條紋
  *
  * 每件作品都有的選項
  *   speed        1                     0.1–3 ×                   速度：播放速率，不影響曲線形狀
@@ -106,6 +106,23 @@ interface Plates {
   /** The whole transition without a graphics card: one picture slides away from the other. */
   standin(ctx: CanvasRenderingContext2D, from: HTMLCanvasElement, to: HTMLCanvasElement, w: number, h: number, share: number): void;
 }
+
+/* ================================================================================= core/scroll */
+
+type ScrollOptions = { scroll: boolean; screens: number };
+
+interface ScrollHooks {
+  root: HTMLElement;
+  opts(): ScrollOptions;
+  /** How far the reader has come, 0..1. Called on every frame in which it changes. */
+  moved(share: number): void;
+}
+interface ScrollHandle {
+  /** Options changed. */
+  update(): void;
+  dispose(): void;
+}
+type ScrollKit = (hooks: ScrollHooks) => ScrollHandle;
 
 /* ================================================================================= core/params */
 
@@ -206,6 +223,8 @@ interface Touch {
 interface Signal {
   t: number;
   value: number | boolean | string;
+  /** It came from `set({ value })`, not from a key. */
+  page?: boolean;
 }
 
 const nobody: Touch = { t: 0, x: 0.5, y: 0.5, down: false, over: false };
@@ -304,33 +323,6 @@ function measurer(spec: string, px: number): CanvasRenderingContext2D {
   pen ??= document.createElement('canvas').getContext('2d')!;
   pen.font = fontAt(spec, px);
   return pen;
-}
-
-/** Coverage of one string drawn at a size, cropped to its ink plus padding. */
-interface Raster {
-  data: Uint8ClampedArray;
-  width: number;
-  height: number;
-  /** Where the glyph's origin (left edge, baseline) sits inside the bitmap. */
-  ox: number;
-  oy: number;
-}
-function rasterize(ch: string, font: string, px: number, pad = 2): Raster {
-  const m = measurer(font, px).measureText(ch);
-  const ox = Math.ceil(m.actualBoundingBoxLeft) + pad;
-  const oy = Math.ceil(m.actualBoundingBoxAscent) + pad;
-  const width = Math.max(1, ox + Math.ceil(m.actualBoundingBoxRight) + pad);
-  const height = Math.max(1, oy + Math.ceil(m.actualBoundingBoxDescent) + pad);
-  const c = document.createElement('canvas');
-  c.width = width;
-  c.height = height;
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.font = fontAt(font, px);
-  ctx.fillText(ch, ox, oy);
-  const rgba = ctx.getImageData(0, 0, width, height).data;
-  const data = new Uint8ClampedArray(width * height);
-  for (let i = 0; i < data.length; i++) data[i] = rgba[i * 4 + 3];
-  return { data, width, height, ox, oy };
 }
 
 /* ============================================================================= core/understudy */
@@ -593,10 +585,12 @@ interface Host<O> {
   canvas(): HTMLCanvasElement;
   /** Make sure a font is there for this text; layout() runs again when it arrives. */
   needFont(font: string, text: string): void;
-  /** The picture in a `media` option, cropped to the stage. For pieces defined with `media: mediaKit`. */
-  plate(key: string): Plate;
+  /** The picture in a `media` option, cropped to the stage or to a size of your own (CSS pixels). For pieces defined with `media: mediaKit`. */
+  plate(key: string, width?: number, height?: number): Plate;
   /** Ask for a redraw while paused. */
   invalidate(): void;
+  /** For layouts: the page's scrolling moves `t`; `clock` runs only while a hand's doing settles. */
+  readonly scrolled: boolean;
   /** For components: in somebody's product, no demo and no score. `t` stands at `hold`, `clock` runs while something moves. */
   readonly live: boolean;
   /** For components: the keyboard is here, show it. */
@@ -613,6 +607,8 @@ interface Renderer {
   onInput?(t: number): void;
   /** For components: the value at this moment on the clock. A drag moves it as it goes; a signal has it at once, however long the picture takes. */
   value?(t: number): Held;
+  /** For components: true while something still goes on by itself, like a record that plays. Keeps a live clock running. */
+  running?(t: number): boolean;
   dispose?(): void;
 }
 
@@ -638,6 +634,10 @@ interface Definition<P extends Params> {
   demo?: (o: Values<P> & CommonOptions, score: Score) => Touch[];
   /** For pieces with `media` options called `from` and `to`: pass `mediaKit`. */
   media?: MediaKit;
+  /** For layouts driven by scrolling: spread `scrollParams` into `params` and pass `scrollKit`. */
+  scroll?: ScrollKit;
+  /** Share of the way scrolled (0..1) to share of the score. Without it they are the same. */
+  pace?: (share: number, score: Score) => number;
   /** For components, which have a `value` option: pass `control({ … })`. */
   control?: ControlKit<Values<P> & CommonOptions>;
   /** For components: the values the demo pass sets without a hand. */
@@ -805,7 +805,13 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const quality = () => opts.quality || (fixed ? 1 : Math.min(still ? 1 : steps[tier], renderer && !failed && onCard() ? allow : 1));
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
     const live = () => !!def.control && (opts as unknown as ControlOptions).live;
-    const length = () => (live() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
+    const scrolled = () => !!def.scroll && (opts as unknown as ScrollOptions).scroll;
+    /** Nobody plays the score: time only passes while something moves by itself. */
+    const free = () => live() || scrolled();
+    let share = 0; // how far the page has been scrolled past the piece
+    /** Two pictures, one becoming the other. */
+    const pair = !!def.media && 'from' in def.params;
+    const length = () => (free() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host: Host<Values<P>> = {
       root: art,
@@ -835,13 +841,14 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         if (have) return;
         fonts.push(document.fonts.load(css, sample).then(() => { if (!dead) { mark('font'); } }, () => {}));
       },
-      plate(key) {
-        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, width, height, sharp());
+      plate(key, w = width, h = height) {
+        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, w, h, sharp());
         if (p.wait) fonts.push(p.wait);
         return p;
       },
       invalidate: () => wake(),
       get live() { return live(); },
+      get scrolled() { return scrolled(); },
       get focused() { return hands?.focused ?? false; },
     };
     const fonts: Promise<unknown>[] = [];
@@ -944,7 +951,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (failed) units = Math.max(1, graphemes(def.say(opts).replace(/\s/g, '')).length);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) {
-        input.touches = def.demo && !live() ? def.demo(opts, score) : [];
+        input.touches = def.demo && !free() ? def.demo(opts, score) : [];
         input.signals = def.script && !live() ? def.script(opts, score) : [];
       }
       // A live component speaks through the control behind it.
@@ -963,7 +970,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     function paint(t: number, must = false) {
       relayout(must || !!fixed);
       if (failed) {
-        if (plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
+        if (pair && plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
         else extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
         return;
       }
@@ -976,7 +983,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       }
       const asked = quality();
       const from = performance.now();
-      try { renderer.draw({ t: live() ? score.hold : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
+      try { renderer.draw({ t: live() ? score.hold : scrolled() ? (def.pace?.(share, score) ?? share) * (opts.exit ? score.end : score.hold) : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
       catch (err) { stumble(err); return paint(t, must); }
       examine(asked, from);
     }
@@ -1036,11 +1043,12 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         time += dt;
         // A finger that holds still sends no events; keep the take open for it.
         if (takeEnd && input.at(time).down) takeEnd = Math.max(takeEnd, time + (def.settle ?? 2));
+        if (live() && time >= takeEnd && renderer?.running?.(time)) { begin(); takeEnd = Math.max(takeEnd, time + (def.settle ?? 2)); }
         const end = length();
         if (time >= end) {
           time = end;
-          if (live() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
-          else if (opts.loop && !live()) {
+          if (free() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
+          else if (opts.loop && !free()) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
@@ -1164,10 +1172,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (!first && takeEnd) emit('value');
     };
     /** A value from outside the stage goes on the record like a gesture. */
-    const send = (value: Held) => {
+    const send = (value: Held, page?: boolean) => {
       if (dead || (live() && !roomy())) return;
       begin();
-      input.signals.push({ t: time + 1e-4, value });
+      input.signals.push(page ? { t: time + 1e-4, value, page } : { t: time + 1e-4, value });
       extend();
       // Without motion the change has already happened.
       if (live() && reduced.matches) { time = takeEnd; dirty = true; }
@@ -1175,8 +1183,8 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     };
     /** At rest the picture depends on the value alone, so the record can start again from here. */
     const settleDown = () => {
-      if (!live() || !takeEnd) return;
-      opts = { ...opts, value: now() };
+      if (!free() || !takeEnd) return;
+      if (live()) opts = { ...opts, value: now() };
       takeEnd = time = 0;
       input.touches = [];
       input.signals = [];
@@ -1197,7 +1205,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const begin = () => {
       const first = !takeEnd;
       if (first) {
-        if (score && !live()) time = Math.min(time, score.hold);
+        if (score && !free()) time = Math.min(time, score.hold);
         input.touches = input.touches.filter((q) => q.t < time);
       }
       input.signals = input.signals.filter((q) => q.t <= time);
@@ -1231,7 +1239,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const at = spot(e);
         if (!at || !renderer || !opts.interactive || (opts as unknown as ControlOptions).disabled) return;
         begin();
-        input.record({ t: time + 1e-4, ...at, down, over });
+        // When frames come slowly the clock may stand between press and release: both must stay on the record.
+        const last = input.touches[input.touches.length - 1];
+        const t = !down && last?.down && last.t >= time ? last.t + 0.03 : time + 1e-4;
+        input.record({ t, ...at, down, over });
         extend();
       };
       let since = 0;
@@ -1298,18 +1309,26 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
 
     /* ---- the outside world ---- */
     // A transition waits on its first picture; for someone who wants no motion it has already happened.
-    const poster = () => (live() ? time : score ? score.hold : 0) * (def.media ? Number(opts.trigger === 'visible') : def.poster ?? 1);
+    const poster = () => (free() ? time : (score ? score.hold : 0) * (pair ? Number(opts.trigger === 'visible') : def.poster ?? 1));
     const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
       if (begun || !visible || !roomy()) return;
       relayout();
-      if (live() || reduced.matches || opts.trigger !== 'visible') return pose();
+      if (free() || reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
       const go = () => { if (!dead && !playing && !stopped && opts.trigger === 'visible' && (posing || time === 0)) play(); };
       if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
+    const paper = def.scroll?.({ root, opts: () => opts as unknown as ScrollOptions, moved(to) {
+      if (!scrolled() || to === share) return;
+      share = to;
+      draft = true;
+      clearTimeout(refine);
+      refine = setTimeout(() => { draft = false; wake(); }, 130) as unknown as number;
+      wake();
+    } });
     const sizes = new ResizeObserver(() => {
       if (fixed || !measure()) return;
       mark('size');
@@ -1357,7 +1376,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
       await within(patience, all());
       if (dead) return;
-      if (!begun && (live() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!begun && (free() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
       if (!fixed) paint(time);
       if (!proven && watch) await within(3000, new Promise<void>((f) => proofs.push(f)));
       if (dead) return;
@@ -1394,26 +1413,31 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const entries = Object.entries(tidy(rest));
         // The page sets a value: the component goes there by its own means, as if a key had asked for it.
         const asked = live() && renderer && hands && !next.live ? entries.find(([k]) => k === 'value') : undefined;
-        if (asked) {
-          entries.splice(entries.indexOf(asked), 1);
-          const v = hands!.clean(asked[1] as Held);
-          if (v !== now()) { held = v; hands!.show(v, false); send(v); }
-        }
+        if (asked) entries.splice(entries.indexOf(asked), 1);
         // Anything else rebuilds the component where it stands.
         if (entries.some(([k, v]) => opts[k as keyof O] !== v && !clockOnly.has(k))) settleDown();
+        const wound = 'scroll' in next || 'screens' in next;
         for (const [k, v] of entries) {
           if (opts[k as keyof O] === v) continue;
           opts = { ...opts, [k]: v };
           if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if (wound) { paper?.update(); time = 0; takeEnd = 0; }
         if ('trigger' in next) wantStart();
-        if (!pending.size) return;
-        relayoutIfSized();
-        pending.size || (dirty = true);
-        time = Math.min(time, score ? length() : time);
-        if (posing) time = poster();
-        wake();
+        if (pending.size) {
+          relayoutIfSized();
+          pending.size || (dirty = true);
+          time = Math.min(time, score ? length() : time);
+          if (posing) time = poster();
+          wake();
+        }
+        // After the other options: a new range must be in force before the value is held against it.
+        if (asked) {
+          const v = hands!.clean(asked[1] as Held);
+          if (v !== now()) { held = v; hands!.show(v, false); send(v, true); }
+        }
+        if (live() && !playing && renderer?.running?.(time)) { begin(); extend(); }
       },
       clearTake() {
         if (!takeEnd) return;
@@ -1505,6 +1529,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
         hands?.dispose();
+        paper?.dispose();
         renderer?.dispose?.();
         root.remove();
       },
@@ -1841,17 +1866,19 @@ const longIndex = new WeakMap<Mesh, boolean>();
 /* ========================================================================= pieces/barrier/look */
 
 /**
- * Print, sheet, second sheet. The print is fetched pixel for pixel; how much of a pixel lies open under the bars,
- * averaged over the time the shutter is open, is an exact integral, so bars of any width slide without a flicker.
+ * Paper, grating, second sheet. The paper is fetched pixel for pixel. How much of a pixel lies open under the bars, averaged
+ * over the time the shutter is open, is an exact integral, so bars of any width slide without a flicker. The second sheet
+ * carries a picture of its own, followed in short steps while it flies.
  */
 const barrierFrag = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 out vec4 o;
-uniform sampler2D print_;
-uniform float flip;           // 1 when the ground is the light part of the print
-uniform vec4 one, two;         // pitch in px, offset in pitches at shutter opening, how far it runs until it closes, open share
-uniform vec4 oneAt, twoAt;     // trailing and leading edge when the shutter opens, how far they run, width of the grip
+uniform sampler2D print_, whole_;
+uniform vec4 axis;             // unit vector along which the sheets slide, where it starts, half the stage across it
+uniform vec4 one, two;         // leading edge in px when the shutter opens, how far it runs, slant over half the stage, how far the slant runs
+uniform vec4 rule;             // pitch, slit under the grating: start behind the edge and width, how far the second sheet laps over it
+uniform vec4 size;             // length of a sheet, width of the grip, home of the second sheet, steps
 uniform vec3 paper, ink, grip;
 ${glslKit}
 /* Second integral of a train of slits, without the parts that cancel out below. */
@@ -1861,168 +1888,73 @@ float train(float x, float d) {
   float all_ = 0.5 * d * (1.0 - d);
   return p - all_ * f;
 }
-float slits(float x, vec4 s) {
-  float a = (x - 0.5) / s.x - s.y, w = 1.0 / s.x;
-  float run = abs(s.z) < 0.004 ? 0.004 : s.z;
-  a -= abs(s.z) < 0.004 ? 0.5 * (s.z - run) : 0.0;
-  return clamp(s.w + (train(a + w, s.w) - train(a + w - run, s.w) - train(a, s.w) + train(a - run, s.w)) / (w * run), 0.0, 1.0);
+/* Share of this pixel and this moment that sees through the slits of a sheet whose edge runs from e to e + run. */
+float slits(float x, float e, float run, float start, float wide) {
+  float w = 1.0 / rule.x, d = wide * w, r = run * w, a = (x - 0.5 - e - start) * w, seen = 0.0;
+  if (abs(r) < 0.004) {
+    a -= 0.5 * r;
+    seen = (floor(a + w) * d + min(fract(a + w), d) - floor(a) * d - min(fract(a), d)) / w;
+  } else {
+    seen = d + (train(a + w, d) - train(a + w - r, d) - train(a, d) + train(a - r, d)) / (w * r);
+  }
+  return clamp(seen, 0.0, 1.0);
 }
-/* Share of the exposure in which this pixel lies right of an edge that runs from e to e + run. */
+/* Share of the exposure in which this pixel lies beyond an edge that runs from e to e + run. */
 float past(float x, float e, float run) {
   float r = max(abs(run), 1.0);
   return clamp((x - (e + 0.5 * run)) / r + 0.5, 0.0, 1.0);
 }
 void main() {
-  float x = gl_FragCoord.x;
-  float white = texelFetch(print_, ivec2(int(x), int(gl_FragCoord.y)), 0).r;
-  white = mix(white, 1.0 - white, flip);
-  float under1 = past(x, oneAt.x, oneAt.z) - past(x, oneAt.y, oneAt.z);
-  float under2 = past(x, twoAt.x, twoAt.z) - past(x, twoAt.y, twoAt.z);
-  float light = (1.0 - under1 + under1 * slits(x, one)) * (1.0 - under2 + under2 * slits(x, two));
-  vec3 c = mix(ink, paper, white * light);
-  float g1 = past(x, oneAt.y, oneAt.z) - past(x, oneAt.y + oneAt.w, oneAt.z);
-  float g2 = past(x, twoAt.x - twoAt.w, twoAt.z) - past(x, twoAt.x, twoAt.z);
-  c = mix(c, grip, g1);
-  c = mix(c, grip, g2);
-  o = vec4(toSrgb(c), 1.0);
+  vec2 p = gl_FragCoord.xy;
+  float x = dot(p, axis.xy) + axis.z;
+  float lean = dot(p, vec2(axis.y, axis.x)) / axis.w - 1.0;
+  float white = texelFetch(print_, ivec2(p), 0).r;
+  vec2 cell = 1.0 / vec2(textureSize(whole_, 0));
+  float e1 = one.x + one.z * lean, r1 = one.y + one.w * lean;
+  float e2 = two.x + two.z * lean, r2 = two.y + two.w * lean;
+  // Light in x, red in y. The grating over the paper, and its grip.
+  float under = past(x, e1 - size.x, r1) - past(x, e1, r1);
+  vec2 c = vec2(white * (1.0 - under + under * slits(x, e1, r1, rule.y, rule.z)), 0.0);
+  c = mix(c, vec2(0.0, 1.0), past(x, e1, r1) - past(x, e1 + size.y, r1));
+  float over = past(x, e2 - size.x, r2) - past(x, e2, r2);
+  if (over > 0.0) {
+    // What the second sheet carries past this pixel. No two neighbours look at the same moments, so no copies can be counted.
+    float stir = 0.5 + 128.0 * dither(p), own = 0.0, all_ = 0.0;
+    for (int i = 0; i < 16; i++) {
+      float k = float(i);
+      if (k >= size.w) { break; }
+      float b = e2 + r2 * (size.w < 1.5 ? 0.5 : (k + stir) / size.w);
+      float here = clamp(b - x + 0.5, 0.004, 1.0);
+      own += here * textureLod(whole_, (p - axis.xy * (b - size.z)) * cell, 0.0).r;
+      all_ += here;
+    }
+    c = mix(c, vec2(own / all_, 0.0), over * (1.0 - slits(x, e2, r2, rule.y + rule.w, rule.z - 2.0 * rule.w)));
+  }
+  c = mix(c, vec2(0.0, 1.0), past(x, e2, r2) - past(x, e2 + size.y, r2));
+  o = vec4(toSrgb(ink + c.x * (paper - ink) + c.y * (grip - ink)), 1.0);
 }`;
-
-/* ================================================================================ core/contour */
-
-/** A closed outline as [x0, y0, x1, y1, …] in bitmap pixels. `hole` is true for counters. */
-interface Outline {
-  points: number[];
-  hole: boolean;
-  area: number;
-}
-
-/**
- * Trace a coverage bitmap into sub-pixel outlines (marching squares at 50%).
- * This is how pieces get real vector shapes out of any font the browser can draw, no font parser needed.
- */
-function trace(r: Pick<Raster, 'data' | 'width' | 'height'>, tolerance = 0.25): Outline[] {
-  const { data, width: w, height: h } = r;
-  const v = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : data[y * w + x]);
-  const iso = 127.5;
-  const cut = (a: number, b: number) => (iso - a) / (b - a);
-  // Each cell edge that crosses the iso level gets an id; segments link edge to edge, ink on the right.
-  const next = new Map<number, number>();
-  const pos = new Map<number, [number, number]>();
-  const W = w + 2;
-  const H = (x: number, y: number) => ((y + 1) * W + x + 1) * 2; // horizontal edge from (x,y) to (x+1,y)
-  const V = (x: number, y: number) => ((y + 1) * W + x + 1) * 2 + 1; // vertical edge from (x,y) to (x,y+1)
-  for (let y = -1; y < h; y++) {
-    for (let x = -1; x < w; x++) {
-      const a = v(x, y), b = v(x + 1, y), c = v(x + 1, y + 1), d = v(x, y + 1);
-      const code = (a > iso ? 8 : 0) | (b > iso ? 4 : 0) | (c > iso ? 2 : 0) | (d > iso ? 1 : 0);
-      if (code === 0 || code === 15) continue;
-      const T = () => { const e = H(x, y); pos.set(e, [x + cut(a, b), y]); return e; };
-      const B = () => { const e = H(x, y + 1); pos.set(e, [x + cut(d, c), y + 1]); return e; };
-      const L = () => { const e = V(x, y); pos.set(e, [x, y + cut(a, d)]); return e; };
-      const R = () => { const e = V(x + 1, y); pos.set(e, [x + 1, y + cut(b, c)]); return e; };
-      const link = (p: number, q: number) => next.set(p, q);
-      switch (code) {
-        case 1: link(L(), B()); break;
-        case 2: link(B(), R()); break;
-        case 3: link(L(), R()); break;
-        case 4: link(R(), T()); break;
-        case 6: link(B(), T()); break;
-        case 7: link(L(), T()); break;
-        case 8: link(T(), L()); break;
-        case 9: link(T(), B()); break;
-        case 11: link(T(), R()); break;
-        case 12: link(R(), L()); break;
-        case 13: link(R(), B()); break;
-        case 14: link(B(), L()); break;
-        case 5: if ((a + b + c + d) / 4 > iso) { link(L(), T()); link(R(), B()); } else { link(L(), B()); link(R(), T()); } break;
-        case 10: if ((a + b + c + d) / 4 > iso) { link(T(), R()); link(B(), L()); } else { link(T(), L()); link(B(), R()); } break;
-      }
-    }
-  }
-  const out: Outline[] = [];
-  while (next.size) {
-    const first = next.keys().next().value as number;
-    let e = first;
-    const pts: number[] = [];
-    while (next.has(e)) {
-      const [x, y] = pos.get(e)!;
-      pts.push(x + 0.5, y + 0.5); // pixel centres to bitmap coordinates
-      const to = next.get(e)!;
-      next.delete(e);
-      e = to;
-    }
-    const points = tolerance > 0 ? simplify(pts, tolerance) : pts;
-    const area = signedArea(points);
-    if (points.length >= 6 && Math.abs(area) > 0.5) out.push({ points, area: Math.abs(area), hole: area < 0 });
-  }
-  return out;
-}
-
-/** Shoelace area; positive when the outline runs clockwise on screen (y down). */
-function signedArea(p: readonly number[]): number {
-  let s = 0;
-  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) s += p[j] * p[i + 1] - p[i] * p[j + 1];
-  return s / 2;
-}
-
-/** Douglas–Peucker on a closed outline. */
-function simplify(p: number[], tol: number): number[] {
-  const n = p.length / 2;
-  if (n < 4) return p;
-  // Split at the two points farthest apart from point 0, so the ring has stable anchors.
-  let far = 0;
-  let best = -1;
-  for (let i = 1; i < n; i++) {
-    const d = (p[i * 2] - p[0]) ** 2 + (p[i * 2 + 1] - p[1]) ** 2;
-    if (d > best) { best = d; far = i; }
-  }
-  const keep = new Uint8Array(n + 1);
-  keep[0] = keep[far] = keep[n] = 1;
-  const X = (i: number) => p[(i % n) * 2];
-  const Y = (i: number) => p[(i % n) * 2 + 1];
-  const stack = [0, far, far, n];
-  while (stack.length) {
-    const b = stack.pop()!;
-    const a = stack.pop()!;
-    const dx = X(b) - X(a);
-    const dy = Y(b) - Y(a);
-    const len = Math.hypot(dx, dy) || 1e-9;
-    let worst = tol;
-    let at = -1;
-    for (let i = a + 1; i < b; i++) {
-      const d = Math.abs((X(i) - X(a)) * dy - (Y(i) - Y(a)) * dx) / len;
-      if (d > worst) { worst = d; at = i; }
-    }
-    if (at > 0) { keep[at] = 1; stack.push(a, at, at, b); }
-  }
-  const out: number[] = [];
-  for (let i = 0; i < n; i++) if (keep[i]) out.push(p[i * 2], p[i * 2 + 1]);
-  return out;
-}
 
 /* ======================================================================== pieces/barrier/print */
 
-/** How the word gets from one line to the next while the sheet moves. */
-type BarrierAct = 'roll' | 'turn' | 'pass';
+/** Which way the sheets come in. */
+type BarrierWay = 'right' | 'left' | 'down' | 'up';
+/** Light words, dark words, or taking turns so that the ground flips together with the word. */
+type BarrierTone = 'turn' | 'back' | 'light' | 'dark';
 
 interface BarrierSpec {
   text: string;
   font: string;
-  act: BarrierAct;
-  /** How many pictures are cut up into the print. */
-  phases: number;
-
-  /** How much the far edge of a turning side shrinks. */
-  depth: number;
+  way: BarrierWay;
+  tone: BarrierTone;
   /** Space between letters, as a share of the short side. */
   gap: number;
-  /** Where the word ends, as a share of the width. Past it the print goes on with the next copy. */
+  /** Where the word ends, as a share of the way. Past it the print goes on with the next copy. */
   stand: number;
 }
 
 interface BarrierInk { left: number; right: number; up: number; down: number }
-/** One drum: the same place on the stage, one piece of text for every line. */
-interface BarrierDrum { x: number; y: number; w: number; h: number; says: string[]; inks: BarrierInk[]; way: number }
+/** The same place on the stage, one piece of text for every line. */
+interface BarrierCell { x: number; y: number; w: number; h: number; says: string[]; inks: BarrierInk[] }
 
 const BARRIER_EM = 200;
 
@@ -2069,163 +2001,126 @@ function barrierInk(s: string, font: string): BarrierInk {
   return { left, right: Math.max(right, left + 1), up, down };
 }
 
-/** Where the drums stand and what is on their sides. */
-function barrierDrums(spec: BarrierSpec, full: number, H: number): BarrierDrum[] {
-  const faces = spec.text.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, Math.max(1, Math.floor(spec.phases / 2)));
-  if (!faces.length) return [];
-  const W = full * Math.min(1, spec.stand);
-  const gap = Math.round(spec.gap * Math.min(full, H));
-  const dense = /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]|\p{Extended_Pictographic}/u.test(faces.join(''));
+const barrierLines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 4);
+
+/** The pictures cut up into the paper, in the order in which the slits find them. A single line takes turns with its own negative, or with nothing. */
+function barrierPictures(text: string, tone: BarrierTone): { line: number; dark: boolean }[] {
+  const n = barrierLines(text).length;
+  const last = tone === 'back' || tone === 'dark', turns = tone === 'turn' || tone === 'back';
+  if (n < 2) return [{ line: turns ? 0 : -1, dark: turns ? !last : last }, { line: 0, dark: last }];
+  return Array.from({ length: n }, (_, i) => ({ line: i, dark: turns && (n - 1 - i) % 2 ? !last : last }));
+}
+
+/** Where the letters stand. */
+function barrierCells(spec: BarrierSpec, full: number, tall: number): BarrierCell[] {
+  const lines = barrierLines(spec.text);
+  if (!lines.length) return [];
+  const lying = spec.way === 'right' || spec.way === 'left', part = Math.min(1, spec.stand);
+  const W = lying ? Math.round(full * part) : full, H = lying ? tall : Math.round(tall * part);
+  const gap = Math.max(2, Math.round(spec.gap * Math.min(full, tall)));
+  const dense = /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]|\p{Extended_Pictographic}/u.test(lines.join(''));
   // How far a letter may be pulled out of its own proportion, wide and tall.
-  const wide = dense ? 1.3 : 2, tall = dense ? 0.72 : 0.4;
+  const most = dense ? 1.3 : 2, least = dense ? 0.72 : 0.4;
   type Row = { says: string[][]; inks: BarrierInk[][]; widths: number[]; width: number; height: number };
   let best: { rows: Row[]; off: number; w: number; h: number } | null = null;
   for (let n = 1; n <= 8; n++) {
-    const cut = faces.map((f) => barrierRows(f, n));
-    if (cut.some((c) => !c)) { if (n > 1) continue; else return []; }
+    const cut = lines.map((f) => barrierRows(f, n));
+    if (cut.some((c) => !c)) continue;
     const rows: Row[] = [];
     for (let r = 0; r < n; r++) {
       const said = cut.map((c) => c![r]);
       const letters = said.map((s) => graphemes(s));
       const alike = letters.every((l) => l.length === letters[0].length) && !said.some((s) => /\s/.test(s));
-      // Lines of the same length turn letter by letter, others as one long drum.
+      // Lines of the same length share their columns letter by letter, others only the row.
       const says = alike ? letters[0].map((_, i) => letters.map((l) => l[i])) : [said];
       const inks = says.map((c) => c.map((s) => barrierInk(s, spec.font)));
       const widths = inks.map((c) => c.reduce((a, k) => a + k.right - k.left, 0) / c.length);
       rows.push({ says, inks, widths, width: widths.reduce((a, b) => a + b, 0), height: Math.max(...inks.flat().map((k) => k.up + k.down)) });
     }
     let w = W, h = H;
-    const room = (r: Row) => w - gap * (r.widths.length + 1);
-    const pull = () => rows.map((r) => (room(r) / r.width) / (((h - gap * (n + 1)) / n) / r.height));
-    const most = Math.max(...pull()), least = Math.min(...pull());
-    const off = Math.max(Math.abs(Math.log(most)), Math.abs(Math.log(least))) + (n > 1 && faces.every((f) => !/\s/.test(f)) && !dense ? 0.25 : 0);
-    if (most > wide) w = Math.max(W * 0.12, (w * wide) / most);
-    if (least < tall) h = Math.max(H * 0.12, (h * least) / tall);
+    const pull = rows.map((r) => ((w - gap * (r.widths.length + 1)) / r.width) / (((h - gap * (n + 1)) / n) / r.height));
+    const wide = Math.max(...pull), slim = Math.min(...pull);
+    const off = Math.max(Math.abs(Math.log(wide)), Math.abs(Math.log(slim))) + (n > 1 && lines.every((f) => !/\s/.test(f)) && !dense ? 0.25 : 0);
+    if (wide > most) w = Math.max(W * 0.12, (w * most) / wide);
+    if (slim < least) h = Math.max(H * 0.12, (h * slim) / least);
     if (!best || off < best.off) best = { rows, off, w, h };
   }
   const { rows, w, h } = best!;
-  const drums: BarrierDrum[] = [];
-  // A word that does not fill the width stands against the grip.
-  const x0 = W - w, y0 = (H - h) / 2, rh = (h - gap * (rows.length + 1)) / rows.length;
+  const cells: BarrierCell[] = [];
+  // A word that does not fill its field stands against the grip.
+  const x0 = spec.way === 'left' ? full - W : spec.way === 'right' ? W - w : (W - w) / 2;
+  const y0 = spec.way === 'up' ? tall - H : spec.way === 'down' ? H - h : (H - h) / 2;
+  const rh = (h - gap * (rows.length + 1)) / rows.length;
   rows.forEach((r, j) => {
     const k = (w - gap * (r.widths.length + 1)) / r.width;
     let x = x0 + gap;
     r.widths.forEach((width, i) => {
-      drums.push({ x, y: y0 + gap + j * (rh + gap), w: width * k, h: rh, says: r.says[i], inks: r.inks[i], way: (i + j) % 2 ? -1 : 1 });
+      cells.push({ x, y: y0 + gap + j * (rh + gap), w: width * k, h: rh, says: r.says[i], inks: r.inks[i] });
       x += width * k + gap;
     });
   });
-  // The print is a frieze: where the word is over, it begins again.
-  const once = drums.length;
-  for (let i = 0; i < once; i++) if (drums[i].x + w < full) drums.push({ ...drums[i], x: drums[i].x + w, way: -drums[i].way });
-  return drums;
-}
-
-/** Draw a text so that its ink fills a box exactly. */
-function barrierSet(ctx: CanvasRenderingContext2D, s: string, k: BarrierInk, x: number, y: number, w: number, h: number) {
-  if (w < 0.3 || h < 0.3) return;
-  const sx = w / (k.right - k.left), sy = h / (k.up + k.down);
-  ctx.save();
-  ctx.transform(sx, 0, 0, sy, x - k.left * sx, y + k.up * sy);
-  ctx.fillText(s, 0, 0);
-  ctx.restore();
-}
-
-const barrierShapes = new Map<string, { points: number[]; w: number; h: number }[]>();
-/** Outlines of a text in the unit square of its ink box. */
-function barrierShape(s: string, font: string, k: BarrierInk) {
-  const key = `${font}|${s}`;
-  let hit = barrierShapes.get(key);
-  if (!hit) {
-    const px = Math.min(420, (1800 / Math.max(k.right - k.left, 1)) * BARRIER_EM), u = px / BARRIER_EM;
-    const r = rasterize(s, font, px, 3);
-    const w = (k.right - k.left) * u, h = (k.up + k.down) * u, x0 = r.ox + k.left * u, y0 = r.oy - k.up * u;
-    hit = trace(r, 0.12).map((o) => ({ points: o.points.map((v, i) => (i % 2 ? (v - y0) / h : (v - x0) / w)), w, h }));
-    if (barrierShapes.size > 200) barrierShapes.clear();
-    barrierShapes.set(key, hit);
-  }
-  return hit;
-}
-
-/** A side of the drum that is turned away: its far edge is smaller than its near one. Scales are those of the top and bottom edge, or left and right. */
-function barrierSide(ctx: CanvasRenderingContext2D, s: string, font: string, k: BarrierInk, x: number, y: number, w: number, h: number, first: number, last: number, lying: boolean) {
-  if (w < 0.3 || h < 0.3) return;
-  ctx.beginPath();
-  for (const { points } of barrierShape(s, font, k)) {
-    for (let i = 0; i < points.length; i += 2) {
-      let u = points[i], v = points[i + 1];
-      if (lying) v = 0.5 + (v - 0.5) * (first + (last - first) * u); else u = 0.5 + (u - 0.5) * (first + (last - first) * v);
-      if (i) ctx.lineTo(x + u * w, y + v * h); else ctx.moveTo(x + u * w, y + v * h);
-    }
-    ctx.closePath();
-  }
-  ctx.fill();
-}
-
-/** Picture number `phase` of the movement. One full round shows every line once. */
-function barrierPhase(ctx: CanvasRenderingContext2D, drums: BarrierDrum[], spec: BarrierSpec, phase: number, gap: number) {
-  const open = barrierOpen(spec.text, spec.phases);
-  for (const d of drums) {
-    const n = d.says.length, per = spec.phases / n;
-    const pos = phase / per, side = Math.floor(pos + 1e-6);
-    // The line stands for as many pictures as a slit shows, then turns through the rest.
-    const f = Math.max(0, ((pos - side) * per - open + 1) / (per - open + 1));
-    const i = side % n, j = (i + 1) % n;
-    if (f < 1e-6) { barrierSet(ctx, d.says[i], d.inks[i], d.x, d.y, d.w, d.h); continue; }
-    if (spec.act === 'pass') {
-      ctx.save();
-      ctx.beginPath(); ctx.rect(d.x - gap, d.y, d.w + 2 * gap, d.h); ctx.clip();
-      barrierSet(ctx, d.says[i], d.inks[i], d.x, d.y - d.way * f * (d.h + gap), d.w, d.h);
-      barrierSet(ctx, d.says[j], d.inks[j], d.x, d.y + d.way * (1 - f) * (d.h + gap), d.w, d.h);
-      ctx.restore();
-      continue;
-    }
-    // A square drum: two sides at a time, together always as large as one, meeting in the edge that is nearest.
-    const a = Math.cos((f * Math.PI) / 2), b = Math.sin((f * Math.PI) / 2), share = a / (a + b);
-    const farA = 1 / (1 + spec.depth * b), farB = 1 / (1 + spec.depth * a), ahead = d.way > 0;
-    const lying = spec.act === 'turn', g = lying ? Math.min(gap, d.w * 0.12) : gap, all = lying ? d.w : d.h;
-    const one = share * (all + g) - g, two = all - one - g;
-    const put = (q: number, from: number, long: number, far: number, farFirst: boolean) => {
-      const box = lying ? ([d.x + from, d.y, long, d.h] as const) : ([d.x, d.y + from, d.w, long] as const);
-      barrierSide(ctx, d.says[q], spec.font, d.inks[q], ...box, farFirst ? far : 1, farFirst ? 1 : far, lying);
-    };
-    put(i, ahead ? 0 : two + g, one, farA, ahead);
-    put(j, ahead ? one + g : 0, two, farB, !ahead);
-  }
+  return cells;
 }
 
 /** Bars per long side that these letters need to be read: a few for each, more for a Chinese character. */
-const barrierNeed = (drums: BarrierDrum[], long: number) => Math.max(0, ...drums.map((d) => {
-  const count = Math.max(...d.says.map((s) => graphemes(s).reduce((a, ch) => a + (isCjk(ch) ? 14 : 5), 0)));
-  return (count * long) / d.w;
+const barrierNeed = (cells: BarrierCell[], lying: boolean, long: number) => Math.max(0, ...cells.map((d) => {
+  const each = (s: string) => graphemes(s).reduce((a, ch) => a + (isCjk(ch) ? 10 : 4.5), 0);
+  return lying ? (Math.max(...d.says.map(each)) * long) / d.w : ((d.says.some((s) => graphemes(s).some(isCjk)) ? 12 : 7) * long) / d.h;
 }));
 
-/** The print: strip after strip, `strip` whole pixels wide, each cut out of the next picture. */
-function barrierPrint(canvas: HTMLCanvasElement, W: number, H: number, spec: BarrierSpec, drums: BarrierDrum[], strip: number) {
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
+/** One picture: a line of the text over its ground, and past the end of the field the same again. Light is white. */
+function barrierPicture(ctx: CanvasRenderingContext2D, W: number, H: number, cells: BarrierCell[], spec: BarrierSpec, line: number, dark: boolean) {
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#fff';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.font = fontAt(spec.font, BARRIER_EM);
-  const pitch = strip * spec.phases, gap = Math.max(2, Math.round(spec.gap * Math.min(W, H)));
-  for (let k = 0; k < spec.phases; k++) {
+  const lying = spec.way === 'right' || spec.way === 'left', on = Math.round((lying ? W : H) * Math.min(1, spec.stand));
+  const back = spec.way === 'left' || spec.way === 'up' ? -1 : 1;
+  if (line >= 0) for (const d of cells) for (let r = 0; r < 2; r++) {
+    const k = d.inks[line], sx = d.w / (k.right - k.left), sy = d.h / (k.up + k.down), by = r * on * back;
     ctx.save();
-    ctx.beginPath();
-    for (let x = k * strip; x < W; x += pitch) ctx.rect(x, 0, strip, H);
-    ctx.clip();
-    barrierPhase(ctx, drums, spec, k, gap);
+    ctx.transform(sx, 0, 0, sy, d.x - k.left * sx + (lying ? by : 0), d.y + k.up * sy + (lying ? 0 : by));
+    ctx.fillText(d.says[line], 0, 0);
     ctx.restore();
   }
+  if (!dark) return;
+  // A true negative, so that a picture with tones of its own, like an emoji, turns over as well.
+  ctx.save();
+  ctx.globalCompositeOperation = 'difference';
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
 }
-/** How many lines the print can hold, and so how many times per round the word stands whole. */
-const barrierFaces = (text: string, phases: number) =>
-  Math.max(1, Math.min(Math.floor(phases / 2), text.split('\n').filter((l) => l.trim()).length));
 
-/** Strips under one slit: with pictures to spare, a line stands for two of them and lets twice the light through. */
-const barrierOpen = (text: string, phases: number) =>
-  Math.max(1, Math.min(2, Math.floor(phases / (2 * barrierFaces(text, phases)))));
+/** The paper: strip after strip, `strip` whole pixels wide, each cut out of the next picture. And the last picture in one piece, for the second sheet. */
+function barrierPrint(paper: HTMLCanvasElement, whole: HTMLCanvasElement, W: number, H: number, spec: BarrierSpec, cells: BarrierCell[], strip: number, guard: number) {
+  const pictures = barrierPictures(spec.text, spec.tone), n = pictures.length;
+  const lying = spec.way === 'right' || spec.way === 'left', long = lying ? W : H, turned = spec.way === 'left' || spec.way === 'up';
+  for (const canvas of [paper, whole]) {
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d')!;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = fontAt(spec.font, BARRIER_EM);
+    /** Strip number k of every round, less the lines on both sides. */
+    const cut = (k: number) => {
+      ctx.beginPath();
+      for (let a = k * strip; a < long; a += strip * n) {
+        const from = (turned ? long - a - strip : a) + guard, wide = strip - 2 * guard;
+        if (lying) ctx.rect(from, 0, wide, H); else ctx.rect(0, from, W, wide);
+      }
+      ctx.clip();
+    };
+    const { line, dark } = pictures[n - 1], any = cells.length > 0;
+    // Between two pictures runs a line no slit ever stops at. The last word stands there in negative, so that the bare paper does not give it away.
+    barrierPicture(ctx, W, H, cells, spec, any ? line : -1, canvas === paper ? !dark : dark);
+    if (canvas === paper) pictures.forEach((q, k) => {
+      ctx.save();
+      cut(k);
+      barrierPicture(ctx, W, H, cells, spec, any ? q.line : -1, q.dark);
+      ctx.restore();
+    });
+  }
+}
 
 /* ==================================================================================== core/sim */
 
@@ -2293,60 +2188,92 @@ const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
 
 /* ========================================================================= pieces/barrier/hand */
 
-/** The sheet in somebody's hand. Lengths in stage widths. */
-interface BarrierHand {
-  /** Leading edge. */
+/** Both sheets on the table. Lengths in stages, along the way they slide; slants in pitches from one side of the stage to the other. */
+interface BarrierTable {
+  /** Leading edge of the grating. */
   x: number;
   v: number;
+  slant: number;
+  turn: number;
+  /** Leading edge of the second sheet. */
+  y: number;
+  w: number;
   owned: boolean;
   down: boolean;
-  /** Where the hand wants the edge. */
+  /** Where the hand wants the grating. */
   want: number;
   px: number;
+  /** Seconds since the hand let go. */
+  idle: number;
 }
+interface BarrierPose { x: number; y: number; slant: number }
 const BARRIER_DT = 1 / 240;
 
 interface BarrierRoom {
-  script: (t: number) => number;
-  /** Where the word stands whole: one such place, and the distance to the next. */
+  script: (t: number) => BarrierPose;
+  /** Where the last word stands whole, and the distance to the next place where any word does. */
   home: () => number;
   step: () => number;
+  /** Position of a touch along the way, and across it from -1 to 1. */
+  along: (x: number, y: number) => number;
+  across: (x: number, y: number) => number;
+  slack: () => number;
+  /** Is there a second sheet at all? */
+  pair: () => boolean;
 }
 
-/** A sheet of film on paper: it follows the hand with a little drag, slides on when thrown, and stops where the picture is whole. */
-function barrierHand(room: BarrierRoom): SimSpec<BarrierHand> {
+/**
+ * Film on paper: it follows the hand with a little drag, goes askew when pushed off centre, slides on when thrown and stops where
+ * a word stands whole. Left alone it squares up, goes home, and the second sheet comes back to complete the word.
+ */
+function barrierHand(room: BarrierRoom): SimSpec<BarrierTable> {
   const dt = BARRIER_DT;
   return {
     dt, every: 60,
-    init: () => ({ x: 0, v: 0, owned: false, down: false, want: 0, px: 0 }),
+    init: () => ({ x: 0, v: 0, slant: 0, turn: 0, y: 0, w: 0, owned: false, down: false, want: 0, px: 0, idle: 0 }),
     clone: (s) => ({ ...s }),
     advance(s, t, input: InputTrack) {
-      const touch = input.at(t);
-      if (!s.owned) { const x = room.script(t); s.v = (x - s.x) / dt; s.x = x; }
-      if (touch.down && !s.down) {
-        if (!s.owned) s.v = clamp((room.script(t) - room.script(Math.max(0, t - dt))) / dt, -6, 6);
-        s.owned = true; s.want = s.x; s.px = touch.x;
+      const touch = input.at(t), at = room.along(touch.x, touch.y);
+      if (!s.owned) {
+        const a = room.script(t);
+        s.v = clamp((a.x - s.x) / dt, -6, 6); s.w = clamp((a.y - s.y) / dt, -6, 6);
+        s.x = a.x; s.y = a.y; s.slant = a.slant;
       }
+      if (touch.down && !s.down) { s.owned = true; s.want = s.x; s.px = at; }
       s.down = touch.down;
       if (!s.owned) return;
+      const home = room.home();
+      let lean = 0;
       if (s.down) {
-        s.want = clamp(s.want + touch.x - s.px, 0.02, 1.04);
-        s.px = touch.x;
+        s.idle = 0;
+        s.want = clamp(s.want + at - s.px, 0.02, 1.04);
+        s.px = at;
         const k = 64;
         s.v = (s.v + (s.want - s.x) * k * k * dt) / (1 + 2 * k * dt);
+        // The side that is held leads, the other lags behind.
+        lean = clamp(s.v * room.across(touch.x, touch.y) * 1.6, -1, 1) * room.slack();
       } else {
-        const step = room.step(), slow = 1 / (1 + (s.v / (step * 9)) ** 2);
-        // Slides on; once slow it is drawn to the nearest place where a line stands whole.
-        const off = s.x - (room.home() + Math.round((s.x - room.home()) / step) * step);
-        s.v += (-off * 1500 * slow - s.v * (2.6 + 34 * slow)) * dt;
-        const rub = 0.03 * dt;
-        s.v -= clamp(s.v, -rub, rub);
+        s.idle += dt;
+        if (s.idle < 1) {
+          const step = room.step(), slow = 1 / (1 + (s.v / (step * 9)) ** 2);
+          const off = s.x - (home + Math.round((s.x - home) / step) * step);
+          s.v += (-off * 1500 * slow - s.v * (2.6 + 34 * slow)) * dt;
+          const rub = 0.03 * dt;
+          s.v -= clamp(s.v, -rub, rub);
+        } else s.v += ((home - s.x) * 160 - s.v * 26) * dt;
         if (s.x < 0.06) s.v += (0.06 - s.x) * 500 * dt;
         // The grip stays in the picture.
-        const wall = Math.max(room.home(), 0.965);
+        const wall = Math.max(home, 0.965);
         if (s.x > wall) s.v -= ((s.x - wall) * 900 + s.v * 14) * dt;
       }
       s.x += s.v * dt;
+      s.turn += ((lean - s.slant) * 900 - s.turn * 40) * dt;
+      s.slant += s.turn * dt;
+      // The second sheet makes way for the hand and comes back when the grating is home.
+      const back = room.pair() && !s.down && s.idle > 1 && Math.abs(home - s.x) < 0.004;
+      const goal = back ? home : -0.12;
+      s.w += ((goal - s.y) * (back ? 420 : 150) - s.w * (back ? 34 : 24)) * dt;
+      s.y += s.w * dt;
     },
   };
 }
@@ -2380,111 +2307,133 @@ function linear(css: string): [number, number, number, number] {
 /* ============================================================================== pieces/barrier */
 
 /**
- * Barrier: a barrier-grid print. Six pictures of a turning word are cut into strips and laid side by side on one sheet
- * of paper; nothing on it ever moves. A sheet with black bars slides over it, its slits show one picture at a time,
- * and that is all the animation there is: every frame follows from where the sheet lies.
+ * Barrier: a barrier-grid print. Two pictures are cut into strips and laid side by side on one sheet of paper; nothing on it ever
+ * moves. A film with black bars slides over it and its slits find one picture, then the other. While the film lies askew the flip
+ * rolls through the word; square, a word stands. Then a second film, which carries the strips the bars had covered, locks onto the first.
  */
 const params = {
-  text: text('MOVE\nSTOP', '文字', { max: 60, multiline: true, hint: '每行是一個面，滑動時輪流翻出來；停住時是最後一行' }),
+  text: text('MOVE\nSTOP', '文字', { max: 80, multiline: true, hint: '每行是一張畫面，最多四行；停住時是最後一行' }),
   font: font('400 Impact, "Arial Narrow", "PingFang TC", "Microsoft JhengHei", sans-serif'),
   paper: color('#f4f4f2', '亮色'),
-  ink: color('#0a0a0a', '暗色', { hint: '底色，也是柵條的顏色' }),
-  grip: color('#f0240a', '握邊顏色', { hint: '會動的那張片的前緣' }),
-  act: pick('roll', '翻法', { roll: '上下滾', turn: '左右轉', pass: '往上推' }),
-  print: pick('light', '印法', { light: '字亮', dark: '底亮' }, { hint: '底亮：字是黑的，從一片亮線裡空出來' }),
-  depth: num(0.5, '縱深', { min: 0, max: 1.2, step: 0.05, hint: '滾和轉到一半時，遠的那邊縮多少；0 是平的' }),
-  phases: num(8, '格數', { min: 4, max: 12, step: 1, unit: '格', hint: '印刷品裡交錯幾張畫面；越多越順，也越暗' }),
-  lines: num(36, '柵條數', { min: 16, max: 90, step: 1, unit: '條', hint: '長邊排幾條；少：粗獷，多：細緻' }),
-  stand: num(0.92, '停在哪裡', { min: 0.6, max: 1.04, step: 0.01, unit: '寬', hint: '紅邊最後停的位置，字排到這裡為止；右邊還是沒解開的印刷' }),
-  crawl: num(1.5, '爬行速度', { min: 0.4, max: 3, step: 0.1, unit: '圈/秒', hint: '慢下來的時候，字每秒翻幾圈' }),
-  moire: num(8, '第二張的差距', { min: 2, max: 25, step: 1, unit: '%', hint: '退場那張片的柵距差多少；越小，波紋越大' }),
+  ink: color('#0a0a0a', '暗色', { hint: '也是柵條的顏色' }),
+  grip: color('#f0240a', '握邊顏色', { hint: '會動的片的前緣' }),
+  tone: pick('turn', '字與底', { turn: '輪流，最後亮字', back: '輪流，最後暗字', light: '都是亮字', dark: '都是暗字' }, { hint: '輪流：字翻面的時候，底也跟著反過來' }),
+  way: pick('right', '片往哪裡推', { right: '往右', left: '往左', down: '往下', up: '往上' }, { hint: '往下、往上時柵條是橫的' }),
+  lines: num(32, '柵條數', { min: 8, max: 120, step: 1, unit: '條', hint: '長邊排幾條；少：粗獷，多：細緻' }),
+  stand: num(0.92, '停在哪裡', { min: 0.6, max: 1.04, step: 0.01, hint: '前緣最後停的位置，字排到這裡為止；再過去是沒解開的印刷' }),
+  slack: num(1, '歪斜', { min: 0, max: 3, step: 0.1, unit: '格', hint: '片滑動時歪掉多少；翻面會斜斜捲過整個字，0 是整面一起翻' }),
+  crawl: num(1.3, '翻面速度', { min: 0.3, max: 2, step: 0.1, unit: '面/秒', hint: '慢慢推的時候，每秒翻幾面' }),
+  pair: flag(true, '第二張片', { hint: '帶著被柵條遮住的另一半，疊上去字就完整；關掉就停在條紋' }),
 };
 
 function score(o: Values<typeof params>): Score {
-  const V = o.stand;
-  const p1 = V * 0.36, p2 = V * 0.7;
-  const in1 = 0.84, out1 = in1 + 0.86, in2 = out1 + 0.34, out2 = in2 + 0.85, in3 = out2 + 0.36, stop = in3 + 0.92;
-  const flip = stop + 1, back = flip + 0.5, hold = back + 1.1;
-  const cross = hold + 0.06, over = cross + 0.42, part = over + 0.72, end = part + 0.56;
+  const V = o.stand, n = barrierPictures(o.text, o.tone as BarrierTone).length;
+  // A short push, a rest, one long run. It lands one round and one picture before the end.
+  const push = 0.4, rest = push + 0.3, run = rest + 0.42, land = run + 0.4, square = land + 0.3;
+  const beat = 1 / o.crawl, creep = square + 0.75, stop = creep + (n + 1) * beat - beat * 0.38, second = stop + 0.36, lock = second + 0.4;
+  const hold = lock + 1.9, off = hold + 0.2, end = off + 0.8;
+  // Every picture rolls in askew, squares up and is allowed to be read.
+  const flips = Array.from({ length: n + 1 }, (_, i) => creep + i * beat), roll = beat * 0.62;
+  const S = o.slack;
   return {
     tracks: {
       sheet: { label: '柵片位置', unit: '寬', count: 1, keys: [
         // The grip looks in first, then the push.
-        { t: 0.06, v: -0.04, e: [0.3, 0, 0.2, 1] }, { t: 0.34, v: 0.006, e: curves.swing }, { t: 0.46, v: -0.002, e: [0.5, 0, 0.2, 1] }, { t: in1, v: p1, e: 'hold' },
-        { t: out1, v: p1, e: [0.6, 0, 0.2, 1] }, { t: in2, v: p2, e: 'hold' },
-        { t: out2, v: p2, e: [0.6, 0, 0.2, 1] }, { t: in3, v: V, e: 'hold' },
-        { t: part, v: V, e: [0.6, 0, 0.62, 0.75] }, { t: end - 0.03, v: 2.18 },
+        { t: 0.05, v: -0.04, e: [0.3, 0, 0.2, 1] }, { t: 0.28, v: 0.008, e: curves.swing }, { t: push, v: -0.002, e: [0.5, 0, 0.2, 1] }, { t: rest, v: V * 0.26, e: 'linear' },
+        { t: run, v: V * 0.275, e: [0.62, 0, 0.12, 1] }, { t: land, v: V, e: 'hold' },
+        { t: off, v: V, e: [0.55, 0, 0.7, 0.6] }, { t: end - 0.04, v: -0.041 },
       ] },
-      // Under the pushes it never quite stands still, until it does. A round is one pitch: every line once.
-      crawl: { label: '爬行', unit: '圈', count: 1, keys: [
-        { t: 0.46, v: 0, e: [0.5, 0, 0.2, 1] }, { t: in1, v: -o.crawl * (stop - in1), e: 'linear' }, { t: stop, v: 0 },
+      crawl: { label: '爬行', unit: '面', count: 1, keys: [
+        { t: run, v: 0, e: [0.62, 0, 0.12, 1] }, { t: land, v: -(n + 1), e: 'hold' }, ...flips.flatMap((t, i): Key[] => [{ t, v: i - n - 1, e: [0.45, 0, 0.3, 1] }, { t: t + roll, v: i - n, e: 'hold' }]),
       ] },
-      nudge: { label: '停住後的滑動', unit: '格', count: 1, keys: [
-        { t: stop, v: 0, e: curves.toss }, { t: stop + 0.07, v: 0.8, e: curves.swing }, { t: stop + 0.2, v: -0.22, e: curves.swing }, { t: stop + 0.34, v: 0, e: 'hold' },
-        { t: flip, v: 0, e: [0.6, 0, 0.3, 1] }, { t: flip + 0.2, v: -o.phases / 2, e: 'hold' },
-        { t: back, v: -o.phases / 2, e: [0.6, 0, 0.3, 1] }, { t: back + 0.2, v: 0.3, e: curves.swing }, { t: back + 0.36, v: 0 },
-      ] },
-      breath: { label: '顫動', count: 1, keys: [
-        { t: stop + 0.3, v: 0, e: curves.swing }, { t: stop + 0.7, v: 1, e: curves.swing }, { t: flip, v: 0, e: 'hold' },
-        { t: back + 0.4, v: 0, e: curves.swing }, { t: back + 0.75, v: 1, e: curves.swing }, { t: hold, v: 0 },
+      slant: { label: '歪斜', unit: '格', count: 1, keys: [
+        { t: push, v: 0, e: curves.settle }, { t: rest, v: -0.8 * S, e: curves.swing }, { t: run + 0.2, v: 1.4 * S, e: curves.swing }, { t: land + 0.06, v: 0.5 * S, e: [0.4, 0, 0.2, 1.3] }, { t: square, v: 0, e: 'hold' },
+        ...flips.flatMap((t, i): Key[] => [{ t, v: 0, e: [0.3, 0, 0.4, 1] }, { t: t + roll * 0.45, v: i % 2 ? -S : S, e: [0.5, 0, 0.3, 1] }, { t: t + roll, v: 0, e: 'hold' }]),
       ] },
       second: { label: '第二張片', unit: '寬', count: 1, keys: [
-        { t: cross, v: 1.04, e: [0.45, 0, 0.2, 1] }, { t: over, v: 0.05, e: 'hold' }, { t: part - 0.05, v: 0.05, e: [0.6, 0, 0.62, 0.75] }, { t: end - 0.08, v: -1.16 },
+        { t: second, v: -0.04, e: [0.5, 0, 0.16, 1] }, { t: lock, v: V, e: 'hold' }, { t: off - 0.08, v: V, e: [0.5, 0, 0.7, 0.55] }, { t: end - 0.1, v: 2.2 },
       ] },
-      // It creeps on by less than two bars, and its waves run across the whole stage.
-      wave: { label: '波紋', unit: '圈', count: 1, keys: [{ t: over - 0.12, v: 2, e: 'linear' }, { t: part + 0.1, v: 0 }] },
+      knock: { label: '撞上', unit: '面', count: 1, keys: [
+        { t: lock - 0.02, v: 0, e: curves.toss }, { t: lock + 0.05, v: 0.5, e: curves.swing }, { t: lock + 0.16, v: -0.16, e: curves.swing }, { t: lock + 0.28, v: 0, e: 'hold' },
+        { t: hold + 0.02, v: 0, e: curves.swing }, { t: off - 0.08, v: -1, e: 'hold' }, { t: off + 0.3, v: 0 },
+      ] },
+      breath: { label: '呼吸', count: 1, keys: [{ t: lock + 0.3, v: 0, e: curves.swing }, { t: lock + 0.7, v: 1, e: 'hold' }, { t: hold - 0.5, v: 1, e: curves.swing }, { t: hold - 0.14, v: 0 }] },
     },
-    marks: [{ t: 0.46, label: '推' }, { t: stop, label: '停' }, { t: flip, label: '滑半圈' }, { t: cross, label: '第二張' }, { t: part, label: '抽走' }],
+    marks: [{ t: push, label: '推' }, { t: run, label: '衝' }, { t: square, label: '擺正' }, { t: stop, label: '停' }, { t: lock, label: '疊上' }, { t: off, label: '分開' }],
     hold,
     end,
   };
 }
 
-const BARRIER_LONG = 1.14; // length of a sheet, in stage widths
+const BARRIER_LONG = 1.16; // length of a sheet, in stages
 
 function mount(host: Host<Values<typeof params>>): Renderer {
   const g = new GL(host.canvas());
   const { gl } = g;
   const look = g.program(quadVert, barrierFrag);
-  const paper = document.createElement('canvas');
-  let print: Tex | null = null;
+  const paper = document.createElement('canvas'), whole = document.createElement('canvas');
+  let print: Tex | null = null, last: Tex | null = null;
   let made = '';
   let fonts = 0;
-  let drums = 1;
-  let strip = 4;
+  let cells = 1;
+  let strip = 4, pictures = 2;
 
   const width = () => Math.max(1, Math.round(host.width * host.dpr));
   const height = () => Math.max(1, Math.round(host.height * host.dpr));
+  const lying = () => host.opts.way === 'right' || host.opts.way === 'left';
+  const turned = () => host.opts.way === 'left' || host.opts.way === 'up';
+  /** The way the sheets slide, in device pixels. */
+  const long = () => (lying() ? width() : height());
   const make = () => {
     const o = host.opts, W = width(), H = height();
-    const key = JSON.stringify([o.text, o.font, o.act, o.depth, o.phases, o.lines, o.stand, W, H, fonts]);
+    const key = JSON.stringify([o.text, o.font, o.tone, o.way, o.lines, o.stand, W, H, fonts]);
     if (key === made) return;
     made = key;
-    const spec: BarrierSpec = { text: o.text, font: o.font, act: o.act as BarrierSpec['act'], phases: o.phases, depth: o.depth, gap: 0.022, stand: o.stand };
-    const long = Math.max(W, H), row = barrierDrums(spec, W, H);
+    const spec: BarrierSpec = { text: o.text, font: o.font, way: o.way as BarrierWay, tone: o.tone as BarrierTone, gap: 0.022, stand: o.stand };
+    const most = Math.max(W, H), all = barrierCells(spec, W, H);
+    pictures = barrierPictures(o.text, spec.tone).length;
     // Strips are whole device pixels, so the print is exact at any size; a slit is never a hairline.
-    strip = Math.max(Math.ceil(2 / barrierOpen(o.text, o.phases)), Math.round(long / (Math.max(o.lines, barrierNeed(row, long)) * o.phases)));
-    drums = row.length;
-    barrierPrint(paper, W, H, spec, row, strip);
+    strip = Math.max(4, Math.round(most / (Math.max(o.lines, barrierNeed(all, lying(), most)) * pictures)));
+    cells = all.length;
+    barrierPrint(paper, whole, W, H, spec, all, strip, guard());
     if (print) gl.deleteTexture(print.tex);
+    if (last) gl.deleteTexture(last.tex);
     print = g.texture(paper, { linear: false, flip: true });
+    last = g.texture(whole, { flip: true });
   };
 
-  /** Slits to stage widths. */
-  const slit = () => strip / width();
+  /** One picture further, in stages. */
+  const step = () => strip / long();
+  /** A hair on each side of a slit, so that a word stands without a trace of its neighbour. */
+  const guard = () => Math.max(1, Math.round(strip * 0.08));
+  /** How far the second sheet laps over the slits: the word stays closed while it breathes. */
+  const lap = () => Math.max(1, Math.round((strip - 2 * guard()) * 0.24));
+  const home = () => Math.round(host.opts.stand * long()) / long();
   /** 0.04 before the edge of the stage always means: grip and all just out of sight, however wide it is. */
-  const outside = (v: number) => (v < 0 && v > -0.041 ? (v / 0.04) * (slit() * host.opts.phases + 0.01) : v);
-  const script = (time: number) => {
+  const outside = (v: number) => (v < 0 && v > -0.0411 ? (v / 0.04) * (step() * (pictures + 1) + 0.012) : v);
+  const place = (v: number) => outside(v) + home() - host.opts.stand;
+  const script = (time: number): BarrierPose => {
     const s = host.score, t = Math.min(time, s.end);
-    const b = at(s, 'breath', t) * 0.45;
-    const shake = b * (0.62 * Math.sin(t * 7.1) + 0.38 * Math.sin(t * 12.7 + 1));
-    return outside(at(s, 'sheet', t)) + (at(s, 'crawl', t) * host.opts.phases + at(s, 'nudge', t) + shake) * slit();
+    // The hidden grating slides a little under the closed word: only the red edge tells.
+    const b = at(s, 'breath', t) * ((lap() - 0.5) / long());
+    return {
+      x: place(at(s, 'sheet', t)) + at(s, 'crawl', t) * step() + (host.opts.pair ? b * (0.5 - 0.5 * Math.cos((t - s.hold) * 5.4)) : 0),
+      y: host.opts.pair ? place(at(s, 'second', t)) + at(s, 'knock', t) * step() : -0.2,
+      slant: at(s, 'slant', t),
+    };
   };
-  const cross = (t: number) => 1 - outside(1 - at(host.score, 'second', t)) + at(host.score, 'wave', t) * host.opts.phases * slit();
-  const sim = new Sim<BarrierHand>(barrierHand({
+  const sim = new Sim<BarrierTable>(barrierHand({
     script: (t) => script(Math.min(t, host.score.hold)),
-    home: () => host.opts.stand,
-    step: () => (slit() * host.opts.phases) / barrierFaces(host.opts.text, host.opts.phases),
+    home,
+    step,
+    along: (x, y) => {
+      // A finger on a phone scrolls the page up and down, so pulling sideways moves a blind as well.
+      const a = lying() ? x : y;
+      return (turned() ? -a : a) + (lying() ? 0 : (x * host.width) / host.height);
+    },
+    across: (x, y) => (lying() ? 1 - 2 * y : 2 * x - 1),
+    slack: () => host.opts.slack,
+    pair: () => host.opts.pair,
   }), host.input);
   let simKey = '';
 
@@ -2494,37 +2443,38 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       host.needFont(o.font, o.text);
       if (changed.has('font')) fonts++;
       make();
-      return Math.max(1, drums);
+      return Math.max(1, cells);
     },
     onInput: (t) => sim.forget(t),
     draw({ t, clock }) {
       const { opts: o, score: s } = host;
       make();
-      const W = width(), n = o.phases, pitch = strip * n;
-      const key = JSON.stringify([o.stand, W, n, s]);
+      const L = long(), pitch = strip * pictures;
+      const key = JSON.stringify([o.stand, o.way, o.pair, o.slack, L, host.height, pitch, s]);
       if (key !== simKey) { simKey = key; sim.forget(0); }
       const hand = host.input.touches.length ? sim.at(clock) : null;
       const open = 1 / 48, top = t === clock ? s.end : s.hold;
-      let a: number, b: number;
+      let a: BarrierPose, b: BarrierPose;
       if (hand?.owned) {
-        const x = hand.x + hand.v * (clock - Math.floor(clock / BARRIER_DT + 1e-6) * BARRIER_DT);
-        a = x - (hand.v * open) / 2; b = x + (hand.v * open) / 2;
+        const late = clock - Math.floor(clock / BARRIER_DT + 1e-6) * BARRIER_DT;
+        const pose = (q: number): BarrierPose => ({ x: hand.x + hand.v * q, y: hand.y + hand.w * q, slant: hand.slant + hand.turn * q });
+        a = pose(late - open / 2); b = pose(late + open / 2);
       } else { a = script(clamp(t - open / 2, 0, top)); b = script(clamp(t + open / 2, 0, top)); }
-      // The slits are ruled on the sheet so that the last line shows when the grip is where it stops.
-      const faces = barrierFaces(o.text, n);
-      const rule = (x: number) => ((x - o.stand) * W) / pitch + (faces - 1) / faces;
-      const u = rule(a);
-      const pitch2 = pitch * (1 + o.moire / 100);
-      const c = cross(clamp(t - open / 2, 0, top)), d = cross(clamp(t + open / 2, 0, top));
-      const grip = pitch;
+      const edge = Math.round(home() * L), slit = strip - 2 * guard();
+      // Where the slits lie behind the edge: over the last picture when the edge is home.
+      const start = (((pictures - 1) * strip + guard() - edge) % pitch + pitch) % pitch;
+      const seen = Math.max(a.y, b.y) * L > -pitch && Math.min(a.y, b.y) < 1 + BARRIER_LONG;
+      const steps = seen ? clamp(Math.ceil(Math.abs(b.y - a.y) * L / 2.5), 1, 16) : 1;
+      const sign = turned() ? -1 : 1, off = (v: number) => (v * pitch) / 2;
       g.blend('off');
       g.begin(null, null);
       look.use({
-        print_: print!, flip: o.print === 'dark' ? 1 : 0,
-        one: [pitch, u - Math.floor(u), rule(b) - u, barrierOpen(o.text, n) / n],
-        oneAt: [(a - BARRIER_LONG) * W, a * W, (b - a) * W, grip],
-        two: [pitch2, ((c * W) / pitch2) % 1, ((d - c) * W) / pitch2, 0.5], // bars half as wide as its pitch: light and dark waves of equal width
-        twoAt: [c * W, (c + BARRIER_LONG) * W, (d - c) * W, grip],
+        print_: print!, whole_: last!,
+        axis: lying() ? [sign, 0, turned() ? L : 0, height() / 2] : [0, -sign, turned() ? 0 : L, width() / 2],
+        one: [a.x * L, (b.x - a.x) * L, off(a.slant), off(b.slant - a.slant)],
+        two: [a.y * L, (b.y - a.y) * L, 0, 0],
+        rule: [pitch, start, slit, lap()],
+        size: [BARRIER_LONG * L, pitch, edge, steps],
         paper: linear(o.paper).slice(0, 3), ink: linear(o.ink).slice(0, 3), grip: linear(o.grip).slice(0, 3),
       });
       g.draw();
@@ -2538,13 +2488,13 @@ const barrier = define({
   params,
   score,
   mount,
-  poster: 0.7,
+  poster: 0.86,
   // One fetch per pixel: there is never a reason to draw it smaller than the screen.
   least: () => 2,
   ratio: 0.55,
   interactive: 'press',
   touch: 'pan-y',
-  settle: 3,
+  settle: 3.4,
   say: (o) => o.text.replace(/\s*\n\s*/g, ' '),
 });
 

@@ -1,6 +1,6 @@
 /**
  * 作圖  Construct
- * 標誌不是畫的，是切的：大圓和直線一刀刀下去，剩下的就是它。
+ * 標誌不是畫的，是切的：圓和直線一刀刀切進去又抽走，剩下的就是它。
  *
  * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案（TypeScript），沒有相依套件。
  *
@@ -8,7 +8,7 @@
  *
  *   import { construct } from './construct';
  *   const piece = construct('#stage', {
- *     mark: 'M-60 -58H-21.138A86 86 0 0 0 59.806 5.972A92 92 0 0 1 32.578 53.439L-48.882 64.843A68 68 0 0 0 -60 -34.991ZM34 24A17 17 0 1 0 0 24A17 17 0 1 0 34 24Z',
+ *     mark: 'M63.379 62L33.871 32.493A51 51 0 0 0 37.189 -1L15.117 -1A30 30 0 0 1 17.227 15.848L-7.393 -8.772A30 30 0 1 0 -53.497 -19.171A51 51 0 0 0 20.366 50.1L32.266 62ZM5.418 35.152A30 30 0 0 1 -36.53 -6.796ZM-38.17 -39.548A14 14 0 1 1 -18.83 -20.209Z',
  *   });
  *
  * 網頁　這個檔案要經過 Vite 之類的建置工具；沒有建置工具就改用 construct.js。
@@ -24,7 +24,7 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　first 第一刀、beat 下刀、cut 大刀、nick 細部、last 最後一刀、open 開口、camera 鏡頭、through 穿過去
+ * 軌道　first 第一刀、beat 下刀、cut 大刀、nick 細部、last 最後一刀、open 抽刀、camera 鏡頭、through 穿過去
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
  * · 貼 SVG 路徑或整段 <svg> 就能換成自己的標誌；群組、位移旋轉、圓形和矩形都讀得懂，外框線（stroke）不算。
@@ -34,7 +34,7 @@
  *
  * 選項
  *   mark         文字                                            標誌：貼上 SVG 路徑，或整段 <svg>
- *                'M-60 -58H-21.138A86 86 0 0 0 59.806 5.972A92 92 0 0 1 32.578 53.439L-48.882 64.843A68 68 0 0 0 -60 -34.991ZM34 24A17 17 0 1 0 0 24A17 17 0 1 0 34 24Z'
+ *                'M63.379 62L33.871 32.493A51 51 0 0 0 37.189 -1L15.117 -1A30 30 0 0 1 17.227 15.848L-7.393 -8.772A30 30 0 1 0 -53.497 -19.171A51 51 0 0 0 20.366 50.1L32.266 62ZM5.418 35.152A30 30 0 0 1 -36.53 -6.796ZM-38.17 -39.548A14 14 0 1 1 -18.83 -20.209Z'
  *   text         ''                    文字，最多 30 字          改用文字：填了就用這幾個字的外形，不用上面的標誌
  *   font         字重與字體名稱                                  字體：只用在文字
  *                '900 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif'
@@ -43,11 +43,11 @@
  *   open         2.1                   1–4 ×                     開場放大：開場離得多近，之後邊切邊退
  *   turn         -40                   -90–90 °                  鏡頭轉角：從這個角度轉正
  *   pace         1                     0.6–1.8 ×                 節奏：刀與刀之間隔多久
- *   blade        0.16                  0–0.35 秒                 白邊：底色晚多久補上；越久，切過去的白越寬
+ *   dwell        0.14                  0–0.35 秒                 停刀：每一刀切到底之後停多久才抽走
  *   weight       0.5                   0–1                       重量：到位時衝過頭多少，拖曳放開時也一樣
- *   ground       '#f0240a'             顏色或 'transparent'      底色
+ *   ground       '#f4f4f2'             顏色或 'transparent'      底色
  *   ink          '#0a0a0a'             顏色                      標誌顏色
- *   white        '#f4f4f2'             顏色                      刀的顏色
+ *   cutter       '#f0240a'             顏色                      刀的顏色
  *
  * 每件作品都有的選項
  *   speed        1                     0.1–3 ×                   速度：播放速率，不影響曲線形狀
@@ -110,6 +110,23 @@ interface Plates {
   /** The whole transition without a graphics card: one picture slides away from the other. */
   standin(ctx: CanvasRenderingContext2D, from: HTMLCanvasElement, to: HTMLCanvasElement, w: number, h: number, share: number): void;
 }
+
+/* ================================================================================= core/scroll */
+
+type ScrollOptions = { scroll: boolean; screens: number };
+
+interface ScrollHooks {
+  root: HTMLElement;
+  opts(): ScrollOptions;
+  /** How far the reader has come, 0..1. Called on every frame in which it changes. */
+  moved(share: number): void;
+}
+interface ScrollHandle {
+  /** Options changed. */
+  update(): void;
+  dispose(): void;
+}
+type ScrollKit = (hooks: ScrollHooks) => ScrollHandle;
 
 /* ================================================================================= core/params */
 
@@ -210,6 +227,8 @@ interface Touch {
 interface Signal {
   t: number;
   value: number | boolean | string;
+  /** It came from `set({ value })`, not from a key. */
+  page?: boolean;
 }
 
 const nobody: Touch = { t: 0, x: 0.5, y: 0.5, down: false, over: false };
@@ -700,10 +719,12 @@ interface Host<O> {
   canvas(): HTMLCanvasElement;
   /** Make sure a font is there for this text; layout() runs again when it arrives. */
   needFont(font: string, text: string): void;
-  /** The picture in a `media` option, cropped to the stage. For pieces defined with `media: mediaKit`. */
-  plate(key: string): Plate;
+  /** The picture in a `media` option, cropped to the stage or to a size of your own (CSS pixels). For pieces defined with `media: mediaKit`. */
+  plate(key: string, width?: number, height?: number): Plate;
   /** Ask for a redraw while paused. */
   invalidate(): void;
+  /** For layouts: the page's scrolling moves `t`; `clock` runs only while a hand's doing settles. */
+  readonly scrolled: boolean;
   /** For components: in somebody's product, no demo and no score. `t` stands at `hold`, `clock` runs while something moves. */
   readonly live: boolean;
   /** For components: the keyboard is here, show it. */
@@ -720,6 +741,8 @@ interface Renderer {
   onInput?(t: number): void;
   /** For components: the value at this moment on the clock. A drag moves it as it goes; a signal has it at once, however long the picture takes. */
   value?(t: number): Held;
+  /** For components: true while something still goes on by itself, like a record that plays. Keeps a live clock running. */
+  running?(t: number): boolean;
   dispose?(): void;
 }
 
@@ -745,6 +768,10 @@ interface Definition<P extends Params> {
   demo?: (o: Values<P> & CommonOptions, score: Score) => Touch[];
   /** For pieces with `media` options called `from` and `to`: pass `mediaKit`. */
   media?: MediaKit;
+  /** For layouts driven by scrolling: spread `scrollParams` into `params` and pass `scrollKit`. */
+  scroll?: ScrollKit;
+  /** Share of the way scrolled (0..1) to share of the score. Without it they are the same. */
+  pace?: (share: number, score: Score) => number;
   /** For components, which have a `value` option: pass `control({ … })`. */
   control?: ControlKit<Values<P> & CommonOptions>;
   /** For components: the values the demo pass sets without a hand. */
@@ -912,7 +939,13 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const quality = () => opts.quality || (fixed ? 1 : Math.min(still ? 1 : steps[tier], renderer && !failed && onCard() ? allow : 1));
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
     const live = () => !!def.control && (opts as unknown as ControlOptions).live;
-    const length = () => (live() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
+    const scrolled = () => !!def.scroll && (opts as unknown as ScrollOptions).scroll;
+    /** Nobody plays the score: time only passes while something moves by itself. */
+    const free = () => live() || scrolled();
+    let share = 0; // how far the page has been scrolled past the piece
+    /** Two pictures, one becoming the other. */
+    const pair = !!def.media && 'from' in def.params;
+    const length = () => (free() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host: Host<Values<P>> = {
       root: art,
@@ -942,13 +975,14 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         if (have) return;
         fonts.push(document.fonts.load(css, sample).then(() => { if (!dead) { mark('font'); } }, () => {}));
       },
-      plate(key) {
-        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, width, height, sharp());
+      plate(key, w = width, h = height) {
+        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, w, h, sharp());
         if (p.wait) fonts.push(p.wait);
         return p;
       },
       invalidate: () => wake(),
       get live() { return live(); },
+      get scrolled() { return scrolled(); },
       get focused() { return hands?.focused ?? false; },
     };
     const fonts: Promise<unknown>[] = [];
@@ -1051,7 +1085,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (failed) units = Math.max(1, graphemes(def.say(opts).replace(/\s/g, '')).length);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) {
-        input.touches = def.demo && !live() ? def.demo(opts, score) : [];
+        input.touches = def.demo && !free() ? def.demo(opts, score) : [];
         input.signals = def.script && !live() ? def.script(opts, score) : [];
       }
       // A live component speaks through the control behind it.
@@ -1070,7 +1104,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     function paint(t: number, must = false) {
       relayout(must || !!fixed);
       if (failed) {
-        if (plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
+        if (pair && plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
         else extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
         return;
       }
@@ -1083,7 +1117,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       }
       const asked = quality();
       const from = performance.now();
-      try { renderer.draw({ t: live() ? score.hold : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
+      try { renderer.draw({ t: live() ? score.hold : scrolled() ? (def.pace?.(share, score) ?? share) * (opts.exit ? score.end : score.hold) : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
       catch (err) { stumble(err); return paint(t, must); }
       examine(asked, from);
     }
@@ -1143,11 +1177,12 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         time += dt;
         // A finger that holds still sends no events; keep the take open for it.
         if (takeEnd && input.at(time).down) takeEnd = Math.max(takeEnd, time + (def.settle ?? 2));
+        if (live() && time >= takeEnd && renderer?.running?.(time)) { begin(); takeEnd = Math.max(takeEnd, time + (def.settle ?? 2)); }
         const end = length();
         if (time >= end) {
           time = end;
-          if (live() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
-          else if (opts.loop && !live()) {
+          if (free() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
+          else if (opts.loop && !free()) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
@@ -1271,10 +1306,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (!first && takeEnd) emit('value');
     };
     /** A value from outside the stage goes on the record like a gesture. */
-    const send = (value: Held) => {
+    const send = (value: Held, page?: boolean) => {
       if (dead || (live() && !roomy())) return;
       begin();
-      input.signals.push({ t: time + 1e-4, value });
+      input.signals.push(page ? { t: time + 1e-4, value, page } : { t: time + 1e-4, value });
       extend();
       // Without motion the change has already happened.
       if (live() && reduced.matches) { time = takeEnd; dirty = true; }
@@ -1282,8 +1317,8 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     };
     /** At rest the picture depends on the value alone, so the record can start again from here. */
     const settleDown = () => {
-      if (!live() || !takeEnd) return;
-      opts = { ...opts, value: now() };
+      if (!free() || !takeEnd) return;
+      if (live()) opts = { ...opts, value: now() };
       takeEnd = time = 0;
       input.touches = [];
       input.signals = [];
@@ -1304,7 +1339,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const begin = () => {
       const first = !takeEnd;
       if (first) {
-        if (score && !live()) time = Math.min(time, score.hold);
+        if (score && !free()) time = Math.min(time, score.hold);
         input.touches = input.touches.filter((q) => q.t < time);
       }
       input.signals = input.signals.filter((q) => q.t <= time);
@@ -1338,7 +1373,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const at = spot(e);
         if (!at || !renderer || !opts.interactive || (opts as unknown as ControlOptions).disabled) return;
         begin();
-        input.record({ t: time + 1e-4, ...at, down, over });
+        // When frames come slowly the clock may stand between press and release: both must stay on the record.
+        const last = input.touches[input.touches.length - 1];
+        const t = !down && last?.down && last.t >= time ? last.t + 0.03 : time + 1e-4;
+        input.record({ t, ...at, down, over });
         extend();
       };
       let since = 0;
@@ -1405,18 +1443,26 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
 
     /* ---- the outside world ---- */
     // A transition waits on its first picture; for someone who wants no motion it has already happened.
-    const poster = () => (live() ? time : score ? score.hold : 0) * (def.media ? Number(opts.trigger === 'visible') : def.poster ?? 1);
+    const poster = () => (free() ? time : (score ? score.hold : 0) * (pair ? Number(opts.trigger === 'visible') : def.poster ?? 1));
     const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
       if (begun || !visible || !roomy()) return;
       relayout();
-      if (live() || reduced.matches || opts.trigger !== 'visible') return pose();
+      if (free() || reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
       const go = () => { if (!dead && !playing && !stopped && opts.trigger === 'visible' && (posing || time === 0)) play(); };
       if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
+    const paper = def.scroll?.({ root, opts: () => opts as unknown as ScrollOptions, moved(to) {
+      if (!scrolled() || to === share) return;
+      share = to;
+      draft = true;
+      clearTimeout(refine);
+      refine = setTimeout(() => { draft = false; wake(); }, 130) as unknown as number;
+      wake();
+    } });
     const sizes = new ResizeObserver(() => {
       if (fixed || !measure()) return;
       mark('size');
@@ -1464,7 +1510,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
       await within(patience, all());
       if (dead) return;
-      if (!begun && (live() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!begun && (free() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
       if (!fixed) paint(time);
       if (!proven && watch) await within(3000, new Promise<void>((f) => proofs.push(f)));
       if (dead) return;
@@ -1501,26 +1547,31 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const entries = Object.entries(tidy(rest));
         // The page sets a value: the component goes there by its own means, as if a key had asked for it.
         const asked = live() && renderer && hands && !next.live ? entries.find(([k]) => k === 'value') : undefined;
-        if (asked) {
-          entries.splice(entries.indexOf(asked), 1);
-          const v = hands!.clean(asked[1] as Held);
-          if (v !== now()) { held = v; hands!.show(v, false); send(v); }
-        }
+        if (asked) entries.splice(entries.indexOf(asked), 1);
         // Anything else rebuilds the component where it stands.
         if (entries.some(([k, v]) => opts[k as keyof O] !== v && !clockOnly.has(k))) settleDown();
+        const wound = 'scroll' in next || 'screens' in next;
         for (const [k, v] of entries) {
           if (opts[k as keyof O] === v) continue;
           opts = { ...opts, [k]: v };
           if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if (wound) { paper?.update(); time = 0; takeEnd = 0; }
         if ('trigger' in next) wantStart();
-        if (!pending.size) return;
-        relayoutIfSized();
-        pending.size || (dirty = true);
-        time = Math.min(time, score ? length() : time);
-        if (posing) time = poster();
-        wake();
+        if (pending.size) {
+          relayoutIfSized();
+          pending.size || (dirty = true);
+          time = Math.min(time, score ? length() : time);
+          if (posing) time = poster();
+          wake();
+        }
+        // After the other options: a new range must be in force before the value is held against it.
+        if (asked) {
+          const v = hands!.clean(asked[1] as Held);
+          if (v !== now()) { held = v; hands!.show(v, false); send(v, true); }
+        }
+        if (live() && !playing && renderer?.running?.(time)) { begin(); extend(); }
       },
       clearTake() {
         if (!takeEnd) return;
@@ -1612,6 +1663,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
         hands?.dispose();
+        paper?.dispose();
         renderer?.dispose?.();
         root.remove();
       },
@@ -2218,7 +2270,10 @@ function constructPlan(shape: ConstructShape, width: number, height: number, mos
 
   /* Order: the block it is all cut from first and the largest opening last. In between the big ones early, */
   // then from the middle outwards, because that is how the camera draws back.
-  const worth = (c: ConstructCut, close = 0.3) => Math.abs(c.area) / (close + Math.max(...c.prims.map((p) => Math.max(0, -constructSide(p, 0, 0)))));
+  // What nothing else would take counts: a cut that only finishes off what others have left can wait.
+  // A notch comes soon after the cut that opened its way, a hole late.
+  const worth = (c: ConstructCut, close = 0.3) => (Math.abs(c.area) * 0.15 + c.own) /
+    (c.area > 0 && c.own < c.area * 0.5 ? 0.3 * (0.1 + Math.hypot(c.x, c.y)) ** 2 : close + Math.max(...c.prims.map((p) => Math.max(0, -constructSide(p, 0, 0)))));
   const rest = cuts.slice().sort((a, b) => worth(b) - worth(a));
   const order: ConstructCut[] = [];
   const take = (c?: ConstructCut) => { if (c) { rest.splice(rest.indexOf(c), 1); order.push(c); } };
@@ -2242,15 +2297,16 @@ function constructPlan(shape: ConstructShape, width: number, height: number, mos
   let px = Math.cos(seed * 2.4), py = Math.sin(seed * 2.4), way = seed % 2 ? 1 : -1;
   for (const cut of order) {
     let best = Infinity;
-    const p = cut.prims[0], off = Math.hypot(cut.x, cut.y);
+    const p = cut.prims[0], off = Math.hypot(cut.x, cut.y), flats = cut.prims.flatMap((q) => (q.kind === 'line' ? [q] : []));
     if (cut.kind === 'plane' && p.kind === 'line') { cut.dx = p.nx; cut.dy = p.ny; }
     else if (cut.kind === 'disc' && off > 0.1 && (cut.reach > 0.4 || (off > cut.reach * 0.7 && off > 0.35))) { cut.dx = cut.x / off; cut.dy = cut.y / off; } // it bites from its own side
+    else if (cut.kind === 'cell' && cut.area > 0 && flats.length === 1) { cut.dx = flats[0].nx; cut.dy = flats[0].ny; } // its flat side runs up against the mark
     else for (let k = 0; k < 16; k++) {
       const a = ((k + 0.5) / 16) * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a);
       let hits = 0;
       // How much of the mark it slides over on its way; a slot is entered from its open end.
       if (cut.kind === 'cell') for (const [x, y] of dots) for (let s = 0.12; s < 1.3; s += 0.2) if (cut.prims.every((p) => constructSide(p, x - dx * s, y - dy * s) > 0)) { hits++; break; }
-      const v = hits / (dots.length || 1) * 4 + (dx * px + dy * py) * 0.3;
+      const v = hits / (dots.length || 1) * 4 + (dx * px + dy * py) * 0.3 - (cut.area < 0 ? (dx * cut.x + dy * cut.y) / (off || 1) : 0);
       if (v < best) { best = v; cut.dx = dx; cut.dy = dy; }
     }
     cut.turn = way;
@@ -2506,7 +2562,7 @@ type ConstructSpot = [number, number];
 function constructLetters(text: string, font: string, aspect: number): ConstructShape | null {
   if (!text.trim()) return null;
   const long = 1100, w = aspect >= 1 ? long : long * aspect, h = aspect >= 1 ? long / aspect : long;
-  const block = fitText(text.trim(), { font, tracking: -0.025, leading: 0.9, align: 'center' }, { width: w, height: h, max: 900 });
+  const block = fitText(text.trim(), { font, tracking: 0.012, leading: 0.9, align: 'center' }, { width: w, height: h, max: 900 });
   const pad = Math.ceil(block.size * 0.25);
   const c = document.createElement('canvas');
   c.width = Math.ceil(block.width) + pad * 2;
@@ -2651,14 +2707,15 @@ function constructEdge(raw: number[]): ConstructSeg[] {
 /* ============================================================================ pieces/construct */
 
 /**
- * Construct: a mark that is cut, not drawn. One black disc or slab comes in, far larger than the picture; discs and
- * half-planes are driven into it, and the last thing left standing is the mark.
+ * Construct: a mark that is cut, not drawn. One black disc or slab comes in, far larger than the picture; discs,
+ * half-planes and what they have in common are driven into it, and the last thing left standing is the mark.
  *
  * path.ts reads SVG, letters.ts reads a font. plan.ts finds the circles and lines the outline is really made of and
- * the few big cuts that leave it over. A cut runs ahead in white, the ground closes up behind it.
+ * the few big cuts that leave it over. A blade goes in in its own colour, stands, and is pulled out again; behind the last one
+ * the mark is whole.
  */
 const params = {
-  mark: text('M-60 -58H-21.138A86 86 0 0 0 59.806 5.972A92 92 0 0 1 32.578 53.439L-48.882 64.843A68 68 0 0 0 -60 -34.991ZM34 24A17 17 0 1 0 0 24A17 17 0 1 0 34 24Z', '標誌', { multiline: true, hint: '貼上 SVG 路徑，或整段 <svg>' }),
+  mark: text('M63.379 62L33.871 32.493A51 51 0 0 0 37.189 -1L15.117 -1A30 30 0 0 1 17.227 15.848L-7.393 -8.772A30 30 0 1 0 -53.497 -19.171A51 51 0 0 0 20.366 50.1L32.266 62ZM5.418 35.152A30 30 0 0 1 -36.53 -6.796ZM-38.17 -39.548A14 14 0 1 1 -18.83 -20.209Z', '標誌', { multiline: true, hint: '貼上 SVG 路徑，或整段 <svg>' }),
   text: text('', '改用文字', { max: 30, multiline: true, hint: '填了就用這幾個字的外形，不用上面的標誌' }),
   font: font('900 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif', '字體', { hint: '只用在文字' }),
   size: num(1, '大小', { min: 0.4, max: 1.3, step: 0.01, unit: '×', hint: '完成時標誌佔畫面多少' }),
@@ -2666,17 +2723,19 @@ const params = {
   open: num(2.1, '開場放大', { min: 1, max: 4, step: 0.05, unit: '×', hint: '開場離得多近，之後邊切邊退' }),
   turn: num(-40, '鏡頭轉角', { min: -90, max: 90, step: 1, unit: '°', hint: '從這個角度轉正' }),
   pace: num(1, '節奏', { min: 0.6, max: 1.8, step: 0.05, unit: '×', hint: '刀與刀之間隔多久' }),
-  blade: num(0.16, '白邊', { min: 0, max: 0.35, step: 0.01, unit: '秒', hint: '底色晚多久補上；越久，切過去的白越寬' }),
+  dwell: num(0.14, '停刀', { min: 0, max: 0.35, step: 0.01, unit: '秒', hint: '每一刀切到底之後停多久才抽走' }),
   weight: num(0.5, '重量', { min: 0, max: 1, hint: '到位時衝過頭多少，拖曳放開時也一樣' }),
-  ground: color('#f0240a', '底色', { clear: true }),
+  ground: color('#f4f4f2', '底色', { clear: true }),
   ink: color('#0a0a0a', '標誌顏色'),
-  white: color('#f4f4f2', '刀的顏色'),
+  cutter: color('#f0240a', '刀的顏色'),
 };
 type Options = Values<typeof params> & CommonOptions;
 
 /** Seconds between one cut and the next: phrases, not a metronome. */
-const CONSTRUCT_GAPS = [0.14, 0.56, 0.24, 0.56, 0.22, 0.42];
+const CONSTRUCT_GAPS = [0.03, 0.62, 0.34, 0.6, 0.42, 0.24];
 const CONSTRUCT_BIG = 6;
+/** How far in the block already stands in the first frame. */
+const CONSTRUCT_START = 0.64;
 
 function score(o: Options, units: number): Score {
   const n = Math.max(2, units), p = o.pace, over = 0.008 + 0.034 * o.weight;
@@ -2685,22 +2744,22 @@ function score(o: Options, units: number): Score {
   for (let i = 1; i <= Math.min(CONSTRUCT_BIG, n - 2); i++) beats.push({ t: (s += CONSTRUCT_GAPS[i - 1] * p), v: i });
   if (n - 2 > CONSTRUCT_BIG) beats.push({ t: (s += Math.min(1.1, 0.07 * (n - 2 - CONSTRUCT_BIG)) * p), v: n - 2 });
   const cut = beats[1]?.t ?? 0, nick = beats[CONSTRUCT_BIG + 1] ? beats[CONSTRUCT_BIG].t + 0.05 : 0;
-  const last = s + (n > 2 ? 0.52 : 0.5) * p, slam = last + 0.92, open = slam + 0.3;
-  const hold = open + 1.95, go = hold + 0.2, end = go + 1.1;
+  const last = s + (n > 2 ? 0.52 : 0.5) * p, slam = last + 0.92, open = slam + o.dwell + 0.8;
+  const hold = open + 1.8, go = hold + 0.2, end = go + 1.1;
   return {
     tracks: {
       first: { label: '第一刀', count: 1, keys: [
-        { t: 0, v: 0.5, e: [0.3, 0.3, 0.16, 1] }, { t: 0.86, v: 1 + over * 0.5, e: [0.4, 0, 0.4, 1] }, { t: 1.12, v: 1, e: 'hold' },
-        { t: end - 0.62, v: 0, e: [0.4, 0.1, 0.75, 0.7] }, { t: end, v: 0.5 },
+        { t: 0, v: CONSTRUCT_START, e: [0.3, 0.3, 0.45, 1] }, { t: 0.95, v: 1 + over * 0.5, e: [0.4, 0, 0.4, 1] }, { t: 1.2, v: 1, e: 'hold' },
+        { t: end - 0.8, v: 0, e: [0.4, 0.1, 0.75, 0.7] }, { t: end, v: CONSTRUCT_START },
       ] },
       beat: { label: '下刀', unit: '刀', count: 1, keys: beats },
-      cut: { label: '大刀', count: 1, keys: [{ t: cut, v: 0, e: [0.34, 0.05, 0.1, 1] }, { t: cut + 0.74, v: 1 + over, e: [0.4, 0, 0.4, 1] }, { t: cut + 1.0, v: 1 }] },
+      cut: { label: '大刀', count: 1, keys: [{ t: cut, v: 0, e: [0.45, 0.1, 0.6, 0.94] }, { t: cut + 0.46, v: 1 + over, e: [0.4, 0, 0.4, 1] }, { t: cut + 0.62, v: 1 }] },
       nick: { label: '細部', count: 1, keys: [{ t: nick, v: 0, e: [0.3, 0.1, 0.1, 1] }, { t: nick + 0.5, v: 1 + over * 0.6, e: [0.4, 0, 0.4, 1] }, { t: nick + 0.68, v: 1 }] },
       last: { label: '最後一刀', count: 1, keys: [
-        { t: last, v: 0, e: [0.2, 0.3, 0.1, 1] }, { t: last + 0.55, v: 0.8, e: [0.4, 0, 0.6, 1] }, { t: slam - 0.13, v: 0.785, e: [0.6, 0, 0.7, 0.8] },
+        { t: last, v: 0, e: [0.2, 0.3, 0.1, 1] }, { t: last + 0.42, v: 0.62, e: [0.4, 0, 0.5, 1] }, { t: slam - 0.16, v: 0.54, e: [0.6, 0, 0.8, 0.8] },
         { t: slam, v: 1 + over, e: [0.3, 0, 0.4, 1] }, { t: slam + 0.2, v: 1 },
       ] },
-      open: { label: '開口', count: 1, keys: [{ t: slam + 0.16, v: 0, e: [0.7, 0, 0.12, 1] }, { t: open + 0.16, v: 1 }] },
+      open: { label: '抽刀', count: 1, keys: [{ t: slam + o.dwell, v: 0, e: [0.55, 0, 0.7, 0.75] }, { t: open, v: 1 }] },
       camera: { label: '鏡頭', count: 1, keys: [
         { t: 0, v: 1, e: [0.5, 0, 0.3, 1] }, { t: last * 0.45, v: 0.62, e: [0.6, 0, 0.3, 1] }, { t: last + 0.35, v: 0.12, e: 'linear' },
         { t: slam - 0.02, v: 0.1, e: [0.1, 0.9, 0.3, 1] }, { t: slam + 0.3, v: 0.07, e: [0.3, 0.3, 0.6, 0.8] }, { t: hold, v: 0 },
@@ -2729,6 +2788,7 @@ function constructPlanFor(o: Options, aspect: number, fresh: boolean): Construct
   return plan;
 }
 
+const CONSTRUCT_BAND = 0.42; // width of the last blade when it has to sweep the whole picture, as part of it
 const CONSTRUCT_WIDE = 80; // half the size of a plane without end, in units of the mark
 
 function mount(host: Host<Values<typeof params>>): Renderer {
@@ -2742,7 +2802,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let starts: number[] = [];
 
   /** Pixels per unit of the finished mark, and how far the corners of the picture are from its middle. */
-  const scale = () => Math.min((host.width * 0.76) / plan.width, (host.height * 0.78) / plan.height) * host.opts.size;
+  const scale = () => Math.min((host.width * 0.8) / plan.width, (host.height * 0.84) / plan.height) * host.opts.size;
   const far = () => Math.hypot(host.width, host.height) / 2 / scale();
 
   const camera = (t: number) => {
@@ -2781,9 +2841,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       k = Math.max(1.2, (R * 2.1 + away) / c.reach) ** u;
       shift = R * u;
     } else {
-      const big = c.kind === 'disc' ? (c.reach > 0.3 ? 1.5 : 8) : c.area > 0 ? 2.4 : 1;
+      // With one flat side it comes straight at the edge that stops it; anything else turns into its place.
+      const flat = c.kind === 'cell' && c.prims.filter((p) => p.kind === 'line').length === 1;
+      const big = c.kind === 'disc' ? (c.reach > 0.3 ? 1.5 : 8) : c.area > 0 ? (flat ? 1.7 : 2.4) : 1;
       k = big ** u;
-      if (c.area > 0 && c.kind === 'cell') a = c.turn * 0.9 * u;
+      if (c.area > 0 && c.kind === 'cell' && !flat) a = c.turn * 0.9 * u;
       shift = (R + away + c.reach * big) * u;
       const swing = c.kind === 'disc' ? c.turn * (c.reach > 0.3 ? 0.4 : 1.1) * Math.max(0, u) : 0;
       [dx, dy] = [dx * Math.cos(swing) - dy * Math.sin(swing), dx * Math.sin(swing) + dy * Math.cos(swing)];
@@ -2793,27 +2855,28 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     ctx.scale(k, k);
     ctx.translate(-c.x, -c.y);
   };
-  const outline = (p: ConstructCut['prims'][number]) => {
+  /** `more` widens it a little, so that two blacks overlap where they meet. */
+  const outline = (p: ConstructCut['prims'][number], more = 0) => {
     const B = CONSTRUCT_WIDE;
     ctx.beginPath();
     if (p.kind === 'line') {
-      const x = p.nx * p.d, y = p.ny * p.d;
+      const x = p.nx * (p.d - more), y = p.ny * (p.d - more);
       ctx.moveTo(x - p.ny * B, y + p.nx * B);
       ctx.lineTo(x - p.ny * B + p.nx * B, y + p.nx * B + p.ny * B);
       ctx.lineTo(x + p.ny * B + p.nx * B, y - p.nx * B + p.ny * B);
       ctx.lineTo(x + p.ny * B, y - p.nx * B);
       ctx.closePath();
     } else {
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, p.r + (p.out ? -more : more), 0, Math.PI * 2);
       if (p.out) ctx.rect(-B, -B, B * 2, B * 2);
     }
   };
   /** Fill what a cut takes away. */
-  const stamp = (i: number, u: number, x: number, y: number) => {
+  const stamp = (i: number, u: number, x: number, y: number, more = 0) => {
     const { prims } = plan.cuts[i];
     ctx.save();
     carry(i, u, x, y);
-    prims.forEach((p, k) => { outline(p); if (k < prims.length - 1) ctx.clip('evenodd'); else ctx.fill('evenodd'); });
+    prims.forEach((p, k) => { outline(p, more); if (k < prims.length - 1) ctx.clip('evenodd'); else ctx.fill('evenodd'); });
     ctx.restore();
   };
 
@@ -2844,8 +2907,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   /** The blade, thinning out into the ground when it is no wider than a hair. */
   const blade = (px: number) => {
     const o = host.opts;
-    if (px >= 1 || o.ground === 'transparent') return solid(o.white);
-    const a = rgba(o.white), b = rgba(o.ground), k = px * px;
+    if (px >= 1 || o.ground === 'transparent') return solid(o.cutter);
+    const a = rgba(o.cutter), b = rgba(o.ground), k = px * px;
     solid(`rgb(${[0, 1, 2].map((i) => Math.round((b[i] + (a[i] - b[i]) * k) * 255)).join(' ')})`);
   };
   const flood = () => ctx.fillRect(-CONSTRUCT_WIDE, -CONSTRUCT_WIDE, CONSTRUCT_WIDE * 2, CONSTRUCT_WIDE * 2);
@@ -2891,7 +2954,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     onInput: (t) => sim?.forget(t),
     draw({ t, clock }) {
       const { opts: o, score: s, width: W, height: H } = host;
-      const lag = o.blade;
+      const lag = o.dwell;
       // When cut i goes in: the moment the staircase of the beat track reaches its number.
       const keys = s.tracks.beat.keys;
       starts = Array.from({ length: units }, (_, i) => {
@@ -2900,7 +2963,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         const a = keys[k - 1], b = keys[k];
         return a.t + ((b.t - a.t) * (i - a.v)) / (b.v - a.v || 1);
       });
-      const hand = host.input.touches.length ? (sim ??= new Sim(constructHands({ count: plan.cuts.length, spot, pick, weight: () => host.opts.weight, trail: () => host.opts.blade }), host.input)).at(clock) : null;
+      const hand = host.input.touches.length ? (sim ??= new Sim(constructHands({ count: plan.cuts.length, spot, pick, weight: () => host.opts.weight, trail: () => host.opts.dwell }), host.input)).at(clock) : null;
       const moved = (i: number) => !!hand && (hand.held === i || !!hand.x[i] || !!hand.y[i] || !!hand.tx[i] || !!hand.ty[i]);
       const view = camera(Math.min(t, s.hold));
       const size = scale();
@@ -2909,12 +2972,49 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       ctx.globalCompositeOperation = 'source-over';
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+      /** How far the blade has gone again, 0..1: the last track, seen from the moment this cut went home. */
+      const gone = (i: number) => {
+        const home = s.tracks.last.keys[3].t;
+        if (i === units - 1) return at(s, 'open', t);
+        const c = s.tracks[i > CONSTRUCT_BIG ? 'nick' : 'cut'].keys;
+        return Math.min(1, at(s, 'open', t - (starts[i] + c[1].t - c[0].t) + home) * 1.8); // the last one takes its time
+      };
+      /** One cut at work: the blade goes in, stands, and leaves the ground showing. */
+      const bite = (i: number) => {
+        const c = plan.cuts[i], u = 1 - reach(i, t), v = gone(i), x = hand?.x[i] ?? 0, y = hand?.y[i] ?? 0;
+        if (u >= 1) return;
+        if (v >= 1) return;
+        const sharp = v * (c.area > 0 ? c.reach * 2 : 1) * size * view.zoom > 1.2; // before that it would only put a pale rim round the blade
+        if (v > 0 && !sharp) { solid(o.cutter); stamp(i, 0, x, y); return; }
+        if (sharp && i === units - 1 && c.kind === 'cell' && c.area > 0) {
+          // The last one was struck right through: it flies on behind the finished mark.
+          ground(); flood();
+          ctx.save();
+          const l = v * (far() / view.zoom + Math.hypot(c.x, c.y) + c.reach);
+          ctx.translate(-c.dx * l, -c.dy * l);
+          solid(o.cutter); stamp(i, 0, x, y);
+          ctx.restore();
+          solid(o.ink); ctx.fill(plan.path, plan.shape.rule);
+          return;
+        }
+        if (v > 0) { ground(); stamp(i, 0, x, y); }
+        solid(o.cutter);
+        if (c.area < 0 || !v) { stamp(i, v || u, x, y); return; }
+        // Out of a hole it does not come back the way it came: it goes on, under the mark.
+        ctx.save();
+        carry(i, 0, x, y);
+        for (const p of c.prims) { outline(p); ctx.clip('evenodd'); }
+        ctx.translate(-c.dx * v * c.reach * 2.1, -c.dy * v * c.reach * 2.1);
+        c.prims.forEach((p, k) => { outline(p); if (k < c.prims.length - 1) ctx.clip('evenodd'); else ctx.fill('evenodd'); });
+        ctx.restore();
+      };
+
       const exact = () => { ground(); flood(); solid(o.ink); ctx.fill(plan.path, plan.shape.rule); };
       const cut = (i: number, now: number, first = i === 0) => {
         const u = 1 - reach(i, now), v = 1 - reach(i, now - lag);
         const x = hand?.x[i] ?? 0, y = hand?.y[i] ?? 0, tx = hand?.tx[i] ?? 0, ty = hand?.ty[i] ?? 0;
         if (hand?.held === i) {
-          solid(o.white);
+          solid(o.cutter);
           if (first) { flood(); solid(o.ink); block(u, x, y); } else stamp(i, u, x, y);
           return;
         }
@@ -2942,7 +3042,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           const { path, shape: { rule } } = plan;
           frame(1, 0); ground(); flood();
           if (through < 1) {
-            solid(o.white);
+            // Less than a pixel apart they would only put a rim round the mark.
+            if (Math.abs(ahead - through) * need * size < 3) { go(through); solid(o.ink); ctx.fill(path, rule); return; }
+            solid(o.cutter);
             go(ahead); ctx.fill(path, rule);
             go(through); ctx.fill(path, rule);
             ctx.save();
@@ -2969,7 +3071,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         ground(); flood();
         solid(o.ink); ctx.fill(plan.path, plan.shape.rule);
         ctx.restore();
-        for (const i of away) if (plan.cuts[i].prims.length > 1) { solid(o.ink); stamp(i, 0, 0, 0); }
+        for (const i of away) if (plan.cuts[i].prims.length > 1) { solid(o.ink); stamp(i, 0, 0, 0, 1 / size); }
         plan.cuts.forEach((_, i) => { if (!moved(i)) { ground(); stamp(i, 0, 0, 0); } });
         for (const i of away) cut(i, t, false);
         return;
@@ -2977,26 +3079,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
       frame(view.zoom, view.angle);
       ground(); flood();
-      const whole = plan.cuts.length === units;
-      for (let i = 0; i < plan.cuts.length - (whole ? 1 : 0); i++) cut(i, t);
+      cut(0, t);
+      // What has been cut first, the blades on top of it.
+      const at0 = plan.cuts.length === units ? units : units - 1;
+      for (let i = 1; i < at0; i++) if (gone(i) > 0.02) { ground(); stamp(i, 0, hand?.x[i] ?? 0, hand?.y[i] ?? 0); }
+      for (let i = 1; i < at0; i++) bite(i);
+      if (at0 === units) return;
       const u = 1 - reach(units - 1, t);
       if (u >= 1) return;
-      if (whole) {
-        const i = units - 1, c = plan.cuts[i], x = hand?.x[i] ?? 0, y = hand?.y[i] ?? 0;
-        solid(o.white);
-        stamp(i, u, x, y);
-        if (opened <= 0) return;
-        // The ground slides in under it, and the opening is open.
-        ctx.save();
-        carry(i, u, x, y);
-        for (const p of c.prims) { outline(p); ctx.clip('evenodd'); }
-        const l = (1 - opened) * c.reach * 2.1;
-        ctx.translate(-c.dx * l, -c.dy * l);
-        ground();
-        flood();
-        ctx.restore();
-        return;
-      }
       // One straight edge right through the picture, and behind it the mark as it was given.
       const R = far() * 1.02, side = (p: number) => {
         ctx.beginPath();
@@ -3005,11 +3095,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         ctx.rect(-CONSTRUCT_WIDE, -CONSTRUCT_WIDE, CONSTRUCT_WIDE - R + 2 * R * p, CONSTRUCT_WIDE * 2);
         ctx.restore();
       };
-      // It waits at the edge of the picture, then goes across in one stroke.
-      const v = 1 - u;
-      solid(o.white); side(v < 0.8 ? v * 0.24 : 0.19 + (v - 0.8) * 4.05); ctx.fill();
+      // It waits at the edge, then goes across in one stroke, as a broad band: some of the word can be read at any moment.
+      const v = 1 - u, lead = (v < 0.62 ? v * 0.24 : 0.149 + (v - 0.62) * 2.24) + opened * CONSTRUCT_BAND;
+      solid(o.cutter); side(lead); ctx.fill();
       ctx.save();
-      side(opened); ctx.clip();
+      side(lead - CONSTRUCT_BAND); ctx.clip();
       exact();
       ctx.restore();
     },

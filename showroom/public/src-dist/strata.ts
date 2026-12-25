@@ -22,14 +22,15 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　loose 字塊鬆動、dig 挖到第幾張、red 底層掀開、light 光的方位、low 光的斜度、lean 攤開、fan 抽紙、camera 鏡頭遠近
+ * 軌道　loose 字塊深度、dig 挖到第幾張、red 底層掀開、light 光的方位、low 光的斜度、shut 坑口收攏、rise 字塊升起、camera 鏡頭遠近
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
  * · 一到四個粗體字最深；字越細，紅的面積越小。中文、emoji 都能挖，筆畫密的地方幾圈會自己併成一片。
  * · 每一圈都是字形外框真正的等距線，影子逐點從上面每張紙的洞算出來，落差越大，邊緣越散。
  * · 切口顏色和紙不同時，坑壁會變成線稿，& 就是黑紙白芯。
  * · 張數多、坑口窄時，小尺寸會糊成灰階；手機上 10 到 14 張剛好。
- * · 最後抽進來的那張白紙就是下一輪的第一格，循環間隔設 0 看不出接點。
+ * · 直式版面裡，拉丁字會躺下來佔滿高度；中文照字分行，不會躺。
+ * · 結尾坑口一圈圈收攏、字塊升回來，正好是下一輪的第一格，循環間隔設 0 看不出接點。
  *
  * 選項
  *   text         'DIG'                 文字，最多 30 字          文字：一到四個粗體字最深；換行會疊成幾排
@@ -44,7 +45,7 @@
  *   bowl         1.15                  0.6–2                     坑壁弧度：1 = 等寬；大：底下陡、上面緩
  *   drop         0.9                   0.1–1.4 × 階寬            每張落差：紙和紙之間的高度，影子和視差都跟著變
  *   sun          36                    18–75 °                   光的高度：低：影子長，坑看起來更深
- *   soft         0.35                  0–1                       影子柔度：燈的大小；落得越深，影子邊緣越散
+ *   soft         0.22                  0–1                       影子柔度：燈的大小；落得越深，影子邊緣越散
  *   stiff        0.6                   0–1                       紙的硬度：軟：慢慢讓開；硬：一下彈開還會抖
  *
  * 每件作品都有的選項
@@ -108,6 +109,23 @@ interface Plates {
   /** The whole transition without a graphics card: one picture slides away from the other. */
   standin(ctx: CanvasRenderingContext2D, from: HTMLCanvasElement, to: HTMLCanvasElement, w: number, h: number, share: number): void;
 }
+
+/* ================================================================================= core/scroll */
+
+type ScrollOptions = { scroll: boolean; screens: number };
+
+interface ScrollHooks {
+  root: HTMLElement;
+  opts(): ScrollOptions;
+  /** How far the reader has come, 0..1. Called on every frame in which it changes. */
+  moved(share: number): void;
+}
+interface ScrollHandle {
+  /** Options changed. */
+  update(): void;
+  dispose(): void;
+}
+type ScrollKit = (hooks: ScrollHooks) => ScrollHandle;
 
 /* ================================================================================= core/params */
 
@@ -208,6 +226,8 @@ interface Touch {
 interface Signal {
   t: number;
   value: number | boolean | string;
+  /** It came from `set({ value })`, not from a key. */
+  page?: boolean;
 }
 
 const nobody: Touch = { t: 0, x: 0.5, y: 0.5, down: false, over: false };
@@ -703,10 +723,12 @@ interface Host<O> {
   canvas(): HTMLCanvasElement;
   /** Make sure a font is there for this text; layout() runs again when it arrives. */
   needFont(font: string, text: string): void;
-  /** The picture in a `media` option, cropped to the stage. For pieces defined with `media: mediaKit`. */
-  plate(key: string): Plate;
+  /** The picture in a `media` option, cropped to the stage or to a size of your own (CSS pixels). For pieces defined with `media: mediaKit`. */
+  plate(key: string, width?: number, height?: number): Plate;
   /** Ask for a redraw while paused. */
   invalidate(): void;
+  /** For layouts: the page's scrolling moves `t`; `clock` runs only while a hand's doing settles. */
+  readonly scrolled: boolean;
   /** For components: in somebody's product, no demo and no score. `t` stands at `hold`, `clock` runs while something moves. */
   readonly live: boolean;
   /** For components: the keyboard is here, show it. */
@@ -723,6 +745,8 @@ interface Renderer {
   onInput?(t: number): void;
   /** For components: the value at this moment on the clock. A drag moves it as it goes; a signal has it at once, however long the picture takes. */
   value?(t: number): Held;
+  /** For components: true while something still goes on by itself, like a record that plays. Keeps a live clock running. */
+  running?(t: number): boolean;
   dispose?(): void;
 }
 
@@ -748,6 +772,10 @@ interface Definition<P extends Params> {
   demo?: (o: Values<P> & CommonOptions, score: Score) => Touch[];
   /** For pieces with `media` options called `from` and `to`: pass `mediaKit`. */
   media?: MediaKit;
+  /** For layouts driven by scrolling: spread `scrollParams` into `params` and pass `scrollKit`. */
+  scroll?: ScrollKit;
+  /** Share of the way scrolled (0..1) to share of the score. Without it they are the same. */
+  pace?: (share: number, score: Score) => number;
   /** For components, which have a `value` option: pass `control({ … })`. */
   control?: ControlKit<Values<P> & CommonOptions>;
   /** For components: the values the demo pass sets without a hand. */
@@ -915,7 +943,13 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const quality = () => opts.quality || (fixed ? 1 : Math.min(still ? 1 : steps[tier], renderer && !failed && onCard() ? allow : 1));
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
     const live = () => !!def.control && (opts as unknown as ControlOptions).live;
-    const length = () => (live() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
+    const scrolled = () => !!def.scroll && (opts as unknown as ScrollOptions).scroll;
+    /** Nobody plays the score: time only passes while something moves by itself. */
+    const free = () => live() || scrolled();
+    let share = 0; // how far the page has been scrolled past the piece
+    /** Two pictures, one becoming the other. */
+    const pair = !!def.media && 'from' in def.params;
+    const length = () => (free() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host: Host<Values<P>> = {
       root: art,
@@ -945,13 +979,14 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         if (have) return;
         fonts.push(document.fonts.load(css, sample).then(() => { if (!dead) { mark('font'); } }, () => {}));
       },
-      plate(key) {
-        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, width, height, sharp());
+      plate(key, w = width, h = height) {
+        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, w, h, sharp());
         if (p.wait) fonts.push(p.wait);
         return p;
       },
       invalidate: () => wake(),
       get live() { return live(); },
+      get scrolled() { return scrolled(); },
       get focused() { return hands?.focused ?? false; },
     };
     const fonts: Promise<unknown>[] = [];
@@ -1054,7 +1089,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (failed) units = Math.max(1, graphemes(def.say(opts).replace(/\s/g, '')).length);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) {
-        input.touches = def.demo && !live() ? def.demo(opts, score) : [];
+        input.touches = def.demo && !free() ? def.demo(opts, score) : [];
         input.signals = def.script && !live() ? def.script(opts, score) : [];
       }
       // A live component speaks through the control behind it.
@@ -1073,7 +1108,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     function paint(t: number, must = false) {
       relayout(must || !!fixed);
       if (failed) {
-        if (plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
+        if (pair && plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
         else extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
         return;
       }
@@ -1086,7 +1121,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       }
       const asked = quality();
       const from = performance.now();
-      try { renderer.draw({ t: live() ? score.hold : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
+      try { renderer.draw({ t: live() ? score.hold : scrolled() ? (def.pace?.(share, score) ?? share) * (opts.exit ? score.end : score.hold) : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
       catch (err) { stumble(err); return paint(t, must); }
       examine(asked, from);
     }
@@ -1146,11 +1181,12 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         time += dt;
         // A finger that holds still sends no events; keep the take open for it.
         if (takeEnd && input.at(time).down) takeEnd = Math.max(takeEnd, time + (def.settle ?? 2));
+        if (live() && time >= takeEnd && renderer?.running?.(time)) { begin(); takeEnd = Math.max(takeEnd, time + (def.settle ?? 2)); }
         const end = length();
         if (time >= end) {
           time = end;
-          if (live() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
-          else if (opts.loop && !live()) {
+          if (free() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
+          else if (opts.loop && !free()) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
@@ -1274,10 +1310,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (!first && takeEnd) emit('value');
     };
     /** A value from outside the stage goes on the record like a gesture. */
-    const send = (value: Held) => {
+    const send = (value: Held, page?: boolean) => {
       if (dead || (live() && !roomy())) return;
       begin();
-      input.signals.push({ t: time + 1e-4, value });
+      input.signals.push(page ? { t: time + 1e-4, value, page } : { t: time + 1e-4, value });
       extend();
       // Without motion the change has already happened.
       if (live() && reduced.matches) { time = takeEnd; dirty = true; }
@@ -1285,8 +1321,8 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     };
     /** At rest the picture depends on the value alone, so the record can start again from here. */
     const settleDown = () => {
-      if (!live() || !takeEnd) return;
-      opts = { ...opts, value: now() };
+      if (!free() || !takeEnd) return;
+      if (live()) opts = { ...opts, value: now() };
       takeEnd = time = 0;
       input.touches = [];
       input.signals = [];
@@ -1307,7 +1343,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const begin = () => {
       const first = !takeEnd;
       if (first) {
-        if (score && !live()) time = Math.min(time, score.hold);
+        if (score && !free()) time = Math.min(time, score.hold);
         input.touches = input.touches.filter((q) => q.t < time);
       }
       input.signals = input.signals.filter((q) => q.t <= time);
@@ -1341,7 +1377,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const at = spot(e);
         if (!at || !renderer || !opts.interactive || (opts as unknown as ControlOptions).disabled) return;
         begin();
-        input.record({ t: time + 1e-4, ...at, down, over });
+        // When frames come slowly the clock may stand between press and release: both must stay on the record.
+        const last = input.touches[input.touches.length - 1];
+        const t = !down && last?.down && last.t >= time ? last.t + 0.03 : time + 1e-4;
+        input.record({ t, ...at, down, over });
         extend();
       };
       let since = 0;
@@ -1408,18 +1447,26 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
 
     /* ---- the outside world ---- */
     // A transition waits on its first picture; for someone who wants no motion it has already happened.
-    const poster = () => (live() ? time : score ? score.hold : 0) * (def.media ? Number(opts.trigger === 'visible') : def.poster ?? 1);
+    const poster = () => (free() ? time : (score ? score.hold : 0) * (pair ? Number(opts.trigger === 'visible') : def.poster ?? 1));
     const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
       if (begun || !visible || !roomy()) return;
       relayout();
-      if (live() || reduced.matches || opts.trigger !== 'visible') return pose();
+      if (free() || reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
       const go = () => { if (!dead && !playing && !stopped && opts.trigger === 'visible' && (posing || time === 0)) play(); };
       if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
+    const paper = def.scroll?.({ root, opts: () => opts as unknown as ScrollOptions, moved(to) {
+      if (!scrolled() || to === share) return;
+      share = to;
+      draft = true;
+      clearTimeout(refine);
+      refine = setTimeout(() => { draft = false; wake(); }, 130) as unknown as number;
+      wake();
+    } });
     const sizes = new ResizeObserver(() => {
       if (fixed || !measure()) return;
       mark('size');
@@ -1467,7 +1514,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
       await within(patience, all());
       if (dead) return;
-      if (!begun && (live() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!begun && (free() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
       if (!fixed) paint(time);
       if (!proven && watch) await within(3000, new Promise<void>((f) => proofs.push(f)));
       if (dead) return;
@@ -1504,26 +1551,31 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const entries = Object.entries(tidy(rest));
         // The page sets a value: the component goes there by its own means, as if a key had asked for it.
         const asked = live() && renderer && hands && !next.live ? entries.find(([k]) => k === 'value') : undefined;
-        if (asked) {
-          entries.splice(entries.indexOf(asked), 1);
-          const v = hands!.clean(asked[1] as Held);
-          if (v !== now()) { held = v; hands!.show(v, false); send(v); }
-        }
+        if (asked) entries.splice(entries.indexOf(asked), 1);
         // Anything else rebuilds the component where it stands.
         if (entries.some(([k, v]) => opts[k as keyof O] !== v && !clockOnly.has(k))) settleDown();
+        const wound = 'scroll' in next || 'screens' in next;
         for (const [k, v] of entries) {
           if (opts[k as keyof O] === v) continue;
           opts = { ...opts, [k]: v };
           if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if (wound) { paper?.update(); time = 0; takeEnd = 0; }
         if ('trigger' in next) wantStart();
-        if (!pending.size) return;
-        relayoutIfSized();
-        pending.size || (dirty = true);
-        time = Math.min(time, score ? length() : time);
-        if (posing) time = poster();
-        wake();
+        if (pending.size) {
+          relayoutIfSized();
+          pending.size || (dirty = true);
+          time = Math.min(time, score ? length() : time);
+          if (posing) time = poster();
+          wake();
+        }
+        // After the other options: a new range must be in force before the value is held against it.
+        if (asked) {
+          const v = hands!.clean(asked[1] as Held);
+          if (v !== now()) { held = v; hands!.show(v, false); send(v, true); }
+        }
+        if (live() && !playing && renderer?.running?.(time)) { begin(); extend(); }
       },
       clearTake() {
         if (!takeEnd) return;
@@ -1615,6 +1667,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
         hands?.dispose();
+        paper?.dispose();
         renderer?.dispose?.();
         root.remove();
       },
@@ -1975,35 +2028,43 @@ const STRATA_MAX = 20;
 
 interface StrataTiming { sheets: number; stiff: number }
 
-/** Quiet, one sheet, another, then all the rest in one go; a silence on the white floor; red. */
+const STRATA_SUNK = 3.6; // how many sheets deep the letters lie on the first page: deep enough for a shadow one sees from afar
+
+/**
+ * The letters lie sunk in the page. Quiet, one sheet gives, three more, then all the rest in one go; a silence on the white
+ * floor; red. Then the pit shuts, ring by ring from below, until every sheet stands at the edge of the letters and
+ * they are a shaft; the floor closes and comes up, to where it all began.
+ */
 function strataScore(o: StrataTiming): Score {
   const n = o.sheets, at1 = (k: number) => k / n;
-  const first = 0.86, second = 1.3, run = 1.6, down = 2.5 + n * 0.012;
-  const red = down + 0.44, calm = red + 0.62, hold = calm + 2.05;
-  const lean = hold + 0.05, pull = lean + 0.42, each = 0.62 / (n + 1), one = 0.86, end = pull + each * (n - 1) + one + 0.06;
+  const first = 0.74, second = 1.14, run = 1.42, down = 2.26 + n * 0.012;
+  const red = down + 0.42, calm = red + 0.62, hold = calm + 2.05;
+  const shut = hold + 0.08, each = 0.42 / (n - 1), one = 0.36, tight = shut + 0.42 + one, lid = tight + 0.36, rise = lid + 0.17, end = rise + 0.74;
   return {
     tracks: {
-      loose: { label: '字塊鬆動', unit: '張', count: 1, keys: [
-        { t: 0, v: 0.8, e: [0.4, 0, 0.4, 1] }, { t: 0.52, v: 0.1, e: [0.5, 0, 0.7, 0.4] }, { t: first, v: 0.55, e: curves.swing }, { t: first + 0.2, v: 0 },
+      loose: { label: '字塊深度', unit: '張', count: 1, keys: [
+        { t: 0, v: STRATA_SUNK, e: [0.5, 0, 0.6, 1] }, { t: first - 0.12, v: STRATA_SUNK - 0.9, e: curves.gather }, { t: first, v: STRATA_SUNK - 0.6, e: 'hold' }, { t: run, v: STRATA_SUNK - 0.6, e: [0.4, 0, 0.6, 1] }, { t: down, v: 0 },
       ] },
       dig: { label: '挖到第幾張', count: 1, keys: [
-        { t: first - 0.02, v: 0, e: 'linear' }, { t: first + 0.02, v: at1(1), e: 'hold' }, { t: second - 0.02, v: at1(1), e: 'linear' }, { t: second + 0.02, v: at1(2), e: 'hold' },
-        { t: run, v: at1(2), e: [0.42, 0, 0.72, 0.62] }, { t: down, v: 1 },
+        { t: first - 0.02, v: 0, e: 'linear' }, { t: first + 0.02, v: at1(1), e: 'hold' }, { t: second - 0.02, v: at1(1), e: 'linear' }, { t: second + 0.02, v: at1(4), e: 'hold' },
+        { t: run, v: at1(4), e: [0.42, 0, 0.72, 0.62] }, { t: down, v: 1 },
       ] },
-      red: { label: '底層掀開', count: 1, keys: [{ t: red, v: 0, e: [0.5, 0, 0.3, 1] }, { t: red + 0.2, v: 1 }] },
+      red: { label: '底層掀開', count: 1, keys: [
+        { t: red, v: 0, e: [0.5, 0, 0.3, 1] }, { t: red + 0.34, v: 1, e: 'hold' }, { t: lid, v: 1, e: [0.6, 0, 0.7, 1] }, { t: lid + 0.24, v: 0 },
+      ] },
       light: { label: '光的方位', unit: '°', count: 1, keys: [
-        { t: 0, v: 128, e: 'linear' }, { t: first, v: 121, e: [0.5, 0, 0.4, 1] }, { t: down, v: 146, e: [0.4, 0, 0.5, 1] }, { t: red + 0.1, v: 142, e: [0.3, 0, 0.6, 1] }, { t: hold, v: 64, e: [0.4, 0.4, 0.3, 1] }, { t: end - 0.1, v: 128 },
+        { t: 0, v: 128, e: 'linear' }, { t: first, v: 122, e: [0.5, 0, 0.4, 1] }, { t: down, v: 146, e: [0.4, 0, 0.5, 1] }, { t: red + 0.1, v: 142, e: [0.3, 0, 0.6, 1] }, { t: hold, v: 64, e: [0.4, 0.4, 0.3, 1] }, { t: end, v: 128 },
       ] },
       low: { label: '光的斜度', count: 1, keys: [
-        { t: 0, v: 1.5, e: [0.5, 0, 0.4, 1] }, { t: down, v: 0.95, e: [0.4, 0, 0.3, 1] }, { t: calm, v: 1.15, e: [0.4, 0, 0.6, 1] }, { t: hold, v: 1.5, e: curves.swing }, { t: end, v: 1.5 },
+        { t: 0, v: 2, e: [0.5, 0, 0.4, 1] }, { t: down, v: 0.95, e: [0.4, 0, 0.3, 1] }, { t: calm, v: 1.15, e: [0.4, 0, 0.6, 1] }, { t: hold, v: 1.5, e: curves.swing }, { t: end, v: 2 },
       ] },
-      lean: { label: '攤開', count: 1, keys: [{ t: lean, v: 0, e: [0.45, 0, 0.2, 1] }, { t: lean + 0.62, v: 1 }] },
-      fan: { label: '抽紙', each, count: n, keys: [{ t: pull, v: 0, e: [0.6, 0, 0.2, 1] }, { t: pull + one, v: 1 }] },
+      shut: { label: '坑口收攏', each, count: n, keys: [{ t: shut, v: 0, e: [0.66, 0, 0.36, 1] }, { t: shut + one, v: 1 }] },
+      rise: { label: '字塊升起', count: 1, keys: [{ t: rise, v: 0, e: [0.5, 0, 0.16, 1.12] }, { t: end - 0.04, v: 1 }] },
       camera: { label: '鏡頭遠近', count: 1, keys: [
         { t: 0, v: 1, e: curves.swing }, { t: first, v: 1.012, e: [0.5, 0, 0.3, 1] }, { t: down, v: 0.955, e: 'hold' }, { t: red, v: 0.955, e: [0.1, 0.8, 0.3, 1] }, { t: red + 0.3, v: 0.94, e: [0.3, 0, 0.6, 1] }, { t: hold, v: 0.965, e: curves.swing }, { t: end, v: 1 },
       ] },
     },
-    marks: [{ t: first, label: '第一張' }, { t: down, label: '見底' }, { t: red, label: '紅' }, { t: pull, label: '抽紙' }],
+    marks: [{ t: first, label: '第一張' }, { t: down, label: '見底' }, { t: red, label: '紅' }, { t: tight, label: '收緊' }, { t: rise, label: '升起' }],
     hold,
     end,
   };
@@ -2029,73 +2090,71 @@ function strataGive(t: number, stiff: number): number {
 /**
  * One ray per pixel, straight down through the stack. Every sheet is a plane with a hole, and every hole is the same
  * distance field cut at another height, so where the ray lands, what stands in the way of the light and how much sky is
- * left are all questions to one texture.
- *
- * Two programs from one text. While the sheets lie, the holes shrink steadily downwards and the ray can jump straight
- * to the sheet it hits. While they are being pulled away nothing is certain and it has to climb down one by one.
+ * left are all questions to one texture. The holes shrink steadily downwards, so the ray can jump straight to the sheet
+ * it hits.
  *
  * Every question is asked in one place only, inside a loop: some drivers work through both sides of every branch, and
  * for them the length of the text is the price of the picture.
  */
-const strataFrag = (pulled: boolean) => `#version 300 es
+const strataFrag = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 in vec2 uv;
 out vec4 o;
 const int MOST = ${STRATA_MAX};
-uniform vec4 sheet[MOST + 1]; // half width of the hole beyond the letter; how far that moves in one exposure; how far the sheet is pulled; and moves
-uniform vec2 halfs, home, box, eye, sun, pull, finger, shear;
-uniform float px, zoom, count, lying;   // sheets in all; how many of them, from the top, are not being pulled
-uniform float gap, thick, bevel, soft, block, ledge, open_, pitch, ajar, press, tooth, hasWord, lens, slope, every;
+uniform vec2 sheet[MOST + 1]; // half width of the hole beyond the letter; how far that moves in one exposure
+uniform vec2 halfs, home, scale, eye, sun, finger;
+uniform float px, zoom, count;
+uniform float gap, thick, bevel, soft, block, ledge, open_, press, tooth, rough, sure, lens, slope, every;
 uniform vec3 paper, ground, core;
-uniform vec2 reach;           // steps of the list for one unit of the world, and the last one
+uniform vec3 reach;           // the list: where it begins, steps for one unit of the world, the last one
 uniform sampler2D field, fibre, stair;
 ${glslKit}
 
 /* Distance to the letters. */
-float sdf(vec2 q) {
-  vec2 a = max(abs(q) - box, 0.0);
-  return mix(9.0, textureLod(field, vec2(q.x, -q.y) / box * 0.5 + 0.5, 0.0).r + 2.0 * (a.x + a.y), hasWord);
-}
+float sdf(vec2 q) { return textureLod(field, q * scale + 0.5, 0.0).r; }
 float cover(float d, float w) { return clamp(0.5 + d / w, 0.0, 1.0); }
 /* The knife goes in at a slant: how much narrower the hole is at the bottom of a sheet than at the top. */
 float slant(float r) { return min(bevel, bevel * 0.5 + max(r, 0.0) * 0.5); }
 
 float dent;   // how far the paper is pushed down here
 float wide;   // and how much further the holes stand open
+float noise;  // slow and uneven
 vec2 lean;    // how the ray drifts sideways on its way down
-vec2 lamp;    // the way to the lamp, for every unit of height
 
-float rim(float k) { return sheet[int(k + 0.5)].x + wide; }
+/* To and fro between -1 and 1, once for every 1. */
+float sway(float x) { return abs(fract(x) * 4.0 - 2.0) - 1.0; }
+
+/* What the kit's toSrgb does, to a thousandth, with roots in place of powers: this runs on every pixel. */
+vec3 encode(vec3 c) { vec3 a = sqrt(c), b = sqrt(a); return 0.662002687 * a + 0.684122060 * b - 0.323583601 * sqrt(b) - 0.0225411470 * c; }
+
+/* No two sheets are cut the same: every edge wanders by a hair, in its own way. */
+float rim(float k) { return sheet[int(k + 0.5)].x + wide + rough * sway(noise * 0.8 + k * 0.382); }
 
 /* Which sheet does one meet this far out from the letter? Asked of a list, counted on between two rims. */
-float level(float s) { return texelFetch(stair, ivec2(clamp((s - wide) * reach.x, 0.0, reach.y), 0), 0).r; }
-${pulled ? `
-/* The hole of a sheet that is pulled. The other half of a sheet is the next page: cut, but nothing has moved yet. */
-float hole(vec2 q, float slip) {
-  q -= pull * slip;
-  return max(sdf(q), dot(q, pull) < -0.5 * pitch ? 9.0 : -9.0);
-}
-` : ''}
+float level(float s) { return texelFetch(stair, ivec2(clamp((s - wide - reach.x) * reach.y, 0.0, reach.z), 0), 0).r; }
+
 /*
- From a place at depth z: how much of the lamp, how much of the room. The sheets just above draw the sharp shadows, the
- ones far up only soft ones, so while it plays those are asked more and more
- sparsely. A standing picture asks them all.
+ From a place at depth z: how much of the lamp, how much of the room. While it plays only two sheets are asked: the one
+ just above draws the short sharp shadow, the topmost the long one; in a shaft one more, between them. A standing picture asks them all.
 */
-vec2 light(vec2 q, float z, float sd, float above) {
-  float lit = 1.0, rise = 0.0;
+vec2 light(vec2 q, float z, float at, float above) {
+  float lit = 1.0, last = 1.0, rise = 0.0;
   for (int n = 0; n < MOST; n++) {
-    if (every < 0.5 && n >= 3) break;
-    float i = above - (every > 0.5 ? float(n) : float(n * (n + 1)) * ${pulled ? '0.5' : '1.0'});
+    if (every < 0.5 && n >= (sure > 0.5 ? 2 : 3)) break;
+    float i = above - float(n);
+    if (every < 0.5) i = floor(above * (1.0 - (sure > 0.5 ? 1.0 : 0.5) * float(n)));
+    if (every < 0.5 && n > 0 && above < 0.5) break;
     if (i < -0.5 || lit < 0.01) break;
+    // Paper never lies quite flat: the sheet above stands off a little more here, a little less there.
     float h = z - i * gap;
-    vec4 s = sheet[int(i + 0.5)];
-    float r = s.x + wide, w = soft * h * (0.6 + slope) + s.y + px * 0.6 + gap * slope * mix(float(n) * 0.9, min(float(n), 3.0) * 0.25, every);
-${pulled ? `    float d = hole(q + lamp * h, s.z) - r;
-    rise = max(rise, h / max(s.z == 0.0 ? r - sd : slope * h * 0.6 - d, h * 0.05));
-    lit = min(lit, 1.0 - smoothstep(-w, w + s.w * 0.25, d));`
-    : `    rise = max(rise, h / max(r - sd, h * 0.05));
-    lit = min(lit, 1.0 - smoothstep(-w, w, sdf(q + lamp * h) - r));`}
+    h += min(h, gap) * 0.05 * sway(noise * 0.64 + i * 0.27);
+    float r = rim(i), w = soft * h * (0.6 + slope) + sheet[int(i + 0.5)].y + px * 0.6 + gap * slope * 0.25 * min(float(n), 3.0);
+    rise = max(rise, 0.6 * h / max(r - at, h * 0.05));
+    // Between the shadows of two neighbours there is a wall, not a gap: together they are one soft edge, not a comb.
+    float a = 1.0 - smoothstep(-w, w, sdf(q + sun * h) - r), least = min(last, a), m = max(1.0 - abs(last - a) * 1.6, 0.0);
+    lit = min(lit, least * (1.0 - 0.6 * m * m * (1.0 - least)));
+    last = a;
   }
   return vec2(lit, 1.0 / sqrt(1.0 + rise * rise));
 }
@@ -2106,139 +2165,84 @@ float tone(vec2 l, float fog) { return 0.73 * l.x * (0.90 + 0.10 * l.y) + 0.27 *
 /* The cut itself, the thickness of the paper: bright where it turns to the lamp. */
 float cut(vec2 l, float face) { return 0.20 * (0.4 + 0.6 * l.y) + 0.12 * (0.5 + 0.5 * face) + 0.95 * l.x * max(face + 0.10, 0.0); }
 
-/* How far the cut turns to the lamp: 1 straight at it, -1 away from it. d is the distance at q. */
-float facing(vec2 q, float d) {
-  float e = max(px, 0.003);
-  return clamp((d - sdf(q + lamp / max(slope, 1e-3) * e)) / e, -1.0, 1.0);
-}
-
-/* Fibres under a raking lamp. */
-float grain(vec2 q, float seed) { return 1.0 + tooth * dot(texture(fibre, q * 0.9 + vec2(seed * 0.37, seed * 0.71)).rg - 0.5, sun); }
-
 void main() {
   vec2 p = (uv * 2.0 - 1.0) * halfs * zoom - home;
   vec2 f = p - finger;
   float g = press * exp(-dot(f, f) * 7.0);
   dent = g * 0.10; wide = g * 0.13;
-  lean = (p - eye) * lens - shear;
-  lamp = sun + shear;
-  float bottom = ${pulled ? 'lying * gap' : 'block < 0.0 ? count * gap + thick : block'};
-  float near = sdf(p + lean * dent);
+  lean = (p - eye) * lens;
+  float bottom = block < 0.0 ? count * gap + thick : block;
+  noise = (textureLod(fibre, p * 0.29, 1.0).r - 0.5) * 5.0;
+  float sb = sdf(p + lean * dent), sa = sb;
   vec3 x = vec3(0.0);
-  float T = 1.0, sum = 0.0;
+  vec2 seen = vec2(1.0);
+  float T = 1.0;
 
-  /* Which sheet does the ray meet? Guess from above, look from that depth, and with what was learnt there guess again. */
-  float j = min(ceil(level(near)), lying), zb = 0.0, sb = near, m = 0.0;
+  /* Which sheet does the ray meet? The page itself is certain. Else guess from above, look from that depth, and with what was learnt there guess again. */
+  bool page = sb >= rim(0.0) - bevel - px * 0.5; // its cut edge included
+  float j = page ? 0.0 : ceil(level(sb)), zb = 0.0, was = 0.0, off = j;
   for (int n = 0; n < 3; n++) {
-    zb = j < lying ? j * gap : bottom;
+    if (page) break;
+    zb = j < count ? j * gap : bottom;
     sb = sdf(p + lean * (zb + dent));
-    m = (sb - near) / max(zb, gap * 0.5);
-    float c = level(near + m * level(sb) * gap);
-    c = min(ceil(level(near + m * c * gap)), lying);
-    if (c == j || n == 2) break; // j, zb and sb always belong together
-    j = c;
+    float miss = ceil(level(sb)) - j;
+    if (miss == 0.0 || n == 2) break;
+    // A straight wall: two misses say where the third try hits.
+    float next = abs(off - miss) < 0.5 ? j + miss : j + miss * (j - was) / (off - miss);
+    was = j; off = miss;
+    j = clamp(floor(next + 0.5), 0.0, count);
+    if (j == was) j = clamp(j + sign(miss), 0.0, count);
   }
-${pulled ? `
-  /* From the sheet above that one downwards, one after the other: the three that show most of themselves. */
-  vec4 hits[3];
-  hits[0] = vec4(0.0); hits[1] = vec4(0.0); hits[2] = vec4(0.0);
-  float was = near, zw = 0.0, k = max(j - 3.0, 0.0);
-  for (int i = 0; i <= MOST + 1; i++) {
-    if (k > count || T < 0.004) break;
-    float z = k * gap;
-    vec4 s = sheet[int(k + 0.5)];
-    vec2 q = p + lean * (z + dent);
-    float r = s.x + wide, w = px + s.y, d = hole(q, s.z), c = 1.0, side = 0.0;
-    if (k < count) {
-      c = cover(d - r, w);
-      /* the mean over the way it goes while the shutter is open */
-      float run = s.w, in_ = slant(s.x) + (s.z == 0.0 ? (d - was) * thick / max(z - zw, gap) : 0.0);
-      bool moves = run > px && abs(d - r) < run * 0.5 + w + bevel;
-      side = cover(d - r + in_, w);
-      vec2 blur = vec2(0.0);
-      float part = run / 6.0, fine = max(part, w); // each ramp exactly as wide as the way to the next: no copies to count
-      for (int n = 0; n < 6; n++) {
-        if (!moves) break;
-        float e = hole(q, s.z + (float(n) - 2.5) * part) - r;
-        blur += vec2(cover(e, fine), cover(e + in_, fine)) / 6.0;
-      }
-      if (moves) { c = blur.x; side = blur.y; }
-      side = max(side - c, 0.0);
-    }
-    was = d; zw = z;
-    if (i == 0 && k > 0.5 && c > 0.99) { k = 0.0; was = near; zw = 0.0; continue; } // too deep: something above is in the way
-    vec4 hit = vec4(T * c, T * side, d, k);
-    T *= 1.0 - c - side;
-    if (hit.x + hit.y > 0.004) { if (hits[0].w == 0.0 && hits[0].x + hits[0].y == 0.0) hits[0] = hit; else if (hits[1].x + hits[1].y == 0.0) hits[1] = hit; else if (hit.x + hit.y > hits[2].x + hits[2].y) hits[2] = hit; }
-    k += 1.0;
-  }
-  float face = facing(p + lean * (hits[0].w * gap + dent) - pull * sheet[int(hits[0].w + 0.5)].z, hits[0].z);
-  for (int n = 0; n < 3; n++) {
-    vec4 hit = hits[n];
-    if (hit.x + hit.y < 0.004) break;
-    float k = hit.w, z = k * gap;
-    vec4 s = sheet[int(k + 0.5)];
-    vec2 q = p + lean * (z + dent), l = light(q, z, hit.z, k - 1.0);
-    q -= pull * s.z;
-    /* the next page: its letters are cut out and lie a little low in their holes */
-    bool fresh = k < count && dot(q, pull) < -0.5 * pitch;
-    if (fresh) q += pull * pitch;
-    float d = sdf(q), h = ajar * gap;
-    // Only near an outline: the middle of a letter is as flat as the page.
-    fresh = fresh && d < px + s.w && d > -s.w - h * (4.0 + slope + soft) - px * 3.0;
-    float taps = s.w > px * 1.5 ? 5.0 : 1.0, dark = 0.0, line = 0.0;
-    for (int i = 0; i < 5; i++) {
-      if (!fresh || float(i) >= taps) break;
-      vec2 v = q + pull * s.w * ((float(i) + 0.5) / taps - 0.5);
-      float e = sdf(v), fine = px + s.w / taps, w = soft * h * (0.6 + slope) + fine * 0.6;
-      float under = cover(-e - slant(0.0), fine);
-      line += cover(-e, fine) - under;
-      dark += under * smoothstep(-w, w, sdf(v + sun * h));
-    }
-    l.x *= 1.0 - dark / taps;
-    hit.xy = vec2(hit.x * (1.0 - line / taps), hit.y + hit.x * line / taps);
-    x += (hit.x * (k < count ? paper : ground) * tone(l, k < count ? exp(-z * 4.4) : 1.0) + hit.y * core * cut(l, face)) * grain(q, k);
-    sum += hit.x + hit.y;
-  }
-  x /= max(sum, 1e-3);` : `
-  float above = j < lying ? j - 1.0 : ledge, za = above * gap;
-  float sa = above < -0.5 ? sb : sdf(p + lean * (za + dent));
-  /* Where walls lean over or two letters meet, the guess can be wrong: then one by one. */
-  bool good = (above < -0.5 || sa < rim(max(above, 0.0)) + px) && (j >= lying || sb > rim(j) - px);
+  float above = j < count ? j - 1.0 : ledge, za = above * gap;
+  sa = above < -0.5 ? sb : sdf(p + lean * (za + dent));
+  /* Where walls stand upright a ray may pass one sheet and meet another anywhere: nothing is sure. And where walls lean over, two letters meet or an edge wanders, the guess can be wrong: then one by one. */
+  float low = above < -0.5 ? -1.0 : sa - rim(above), high = j >= count ? 1.0 : sb - rim(j);
+  float slack = px + rough * (1.0 - every); // while it plays a hair does not matter
+  bool good = page || (sure > 0.5 && low < slack && high > -slack);
   for (int i = 0; i <= MOST; i++) {
     if (good) break;
-    float k = float(i), s = sdf(p + lean * ((k > ledge ? bottom : k * gap) + dent));
-    good = k > ledge || s >= sheet[i].x + wide;
-    sa = i == 0 ? s : sb; sb = s;
-    j = k > ledge ? lying : k; above = k - 1.0;
-    za = above * gap; zb = j < lying ? j * gap : bottom;
+    float k = float(i);
+    float s = sdf(p + lean * ((k > ledge ? bottom : k * gap) + dent));
+    good = k > ledge || s >= rim(k);
+    sb = s;
+    j = k > ledge ? count : k; above = k - 1.0;
+    za = above * gap; zb = j < count ? j * gap : bottom;
+    if (good && above > -0.5) sa = sdf(p + lean * (za + dent));
   }
-  float steep = above < -0.5 ? m : (sb - sa) / max(zb - za, 1e-4);
+  float steep = above < -0.5 ? 0.0 : (sb - sa) / max(zb - za, 1e-4);
 
   /* That sheet, what shows of the one above it, and what shows through: a pixel on an edge sees all three. */
-  bool lip = above > -0.5 && sa > rim(max(above, 0.0)) - bevel - px * 2.0 - abs(steep) * thick;
-  float k = lip ? above : j, z = lip ? za : zb, sd = lip ? sa : sb, face = facing(p + lean * (z + dent), sd);
+  bool lip = above > -0.5 && sa > rim(max(above, 0.0)) - bevel * 1.3 - px - sheet[int(max(above, 0.0) + 0.5)].y - abs(steep) * thick;
+  float k = lip ? above : j, z = lip ? za : zb;
+  float sd = lip ? sa : sb;
+  vec2 v = p + lean * (z + dent);
+  /* How far the cut turns to the lamp: 1 straight at it, -1 away from it. */
+  float e = max(px, 0.003), face = 0.0;
+  if (k < count && sd < rim(min(k, count)) + px + sheet[int(min(k, count) + 0.5)].y) face = clamp((sd - sdf(v + sun / max(slope, 1e-3) * e)) / e, -1.0, 1.0);
+  /* fibres under a raking lamp */
+  float grain = 1.0 + tooth * dot(texture(fibre, v * 0.9 + vec2(k * 0.37, k * 0.71)).rg - 0.5, sun);
   for (int n = 0; n < 3; n++) {
     if (T < 0.004) break;
-    bool last = k >= lying;
-    vec4 s = sheet[int(min(k, count) + 0.5)];
-    float r = s.x + wide, w = px + s.y;
-    float top = last ? T : T * cover(sd - r, w);
-    float side = (T - top) * cover(sd + steep * thick - r + slant(s.x), w);
-    vec2 q = p + lean * (z + dent), l = vec2(1.0);
-    if (top + side > 0.004) l = light(q, z, sd, last ? ledge : k - 1.0);
-    vec3 c = paper * tone(l, exp(-z * 4.4));
+    bool last = k >= count, end = last || n == 2 || (every < 0.5 && n == 1); // whatever is left goes to the last one asked
+    float r = last ? 0.0 : rim(k), w = px + sheet[int(min(k, count) + 0.5)].y;
+    float top = end ? T : T * cover(sd - r, w);
+    float thickness = slant(r) * (1.0 + 0.25 * sway(noise * 1.1 + k * 0.21));
+    float side = (T - top) * cover(sd + steep * thick - r + thickness, w);
+    vec2 q = p + lean * (z + dent), l = seen;
+    if (n == 0 || T > mix(0.5, 0.004, every)) l = light(q, z, sd, last ? ledge : k - 1.0);
+    seen = l;
+    vec3 c = paper * tone(l, 1.0 / (1.0 + z * (4.4 + z * 9.7)));
     /* in the letter lies the block that was cut out, on its way down, and under it the ground */
     if (last) c = mix(c, ground * tone(l, 1.0), block < 0.0 ? 1.0 : cover(open_ - sd, px * 2.0));
-    x += (top * c + side * core * cut(l, face)) * grain(q, last ? 5.0 : k);
+    x += top * c + side * core * cut(l, face);
     T -= top + side;
-    float next = lip && n == 0 ? j : k + 0.5 > ledge ? lying : k + 1.0, deeper = next < lying ? next * gap : bottom;
+    float next = lip && n == 0 ? j : k + 0.5 > ledge ? count : k + 1.0, deeper = next < count ? next * gap : bottom;
     sd = lip && n == 0 ? sb : sd + steep * (deeper - z);
     k = next; z = deeper;
-  }`}
+  }
   /* a dent is a slope: one side turns to the lamp */
-  x *= 1.0 + clamp(dot(f, sun) * g * 1.5, -0.5, 0.35);
-  o = vec4(toSrgb(min(x, 1.0)) + dither(gl_FragCoord.xy), 1.0);
+  x *= grain * (1.0 + clamp(dot(f, sun) * g * 1.5, -0.5, 0.35));
+  o = vec4(encode(clamp(x, 0.0, 1.0)) + dither(gl_FragCoord.xy), 1.0);
 }`;
 
 /* ==================================================================================== core/sim */
@@ -2526,25 +2530,37 @@ function strataBreaks(said: string, tall: boolean): string[][] {
 }
 
 const STRATA_EM = 200;
+const STRATA_LOOSE = 0.1; // letters may move apart by this much of their size to fill a wide page
 
 /** Set the word as large as it goes into `room` (half width, half height), with `reach` of field around it. */
 function strataWord(said: string, font: string, room: readonly [number, number], reach: number, pixels: number): StrataWord | null {
-  let best: { rows: StrataRow[]; scale: number[]; y: number[]; w: number; h: number; k: number } | null = null;
+  let best: { rows: StrataRow[]; scale: number[]; y: number[]; w: number; h: number; k: number; lying: boolean } | null = null;
   let most = 0;
   const pen = document.createElement('canvas').getContext('2d')!;
-  for (const way of strataBreaks(said, room[1] > room[0] * 1.3)) {
-    const rows = way.map((line): StrataRow => {
-      const block = layoutText(line, { font, size: STRATA_EM });
-      pen.font = fontAt(font, STRATA_EM);
-      let l = 1e9, r = -1e9, up = -1e9, down = -1e9;
-      for (const q of block.glyphs) {
-        const m = pen.measureText(q.ch);
-        l = Math.min(l, q.x - m.actualBoundingBoxLeft); r = Math.max(r, q.x + m.actualBoundingBoxRight);
-        up = Math.max(up, m.actualBoundingBoxAscent); down = Math.max(down, m.actualBoundingBoxDescent);
-      }
-      return { block, left: l, width: r - l, up, down };
-    }).filter((r) => r.width > 0 && r.up + r.down > 0);
+  const measure = (line: string, tracking: number): StrataRow => {
+    const block = layoutText(line, { font, size: STRATA_EM, tracking });
+    pen.font = fontAt(font, STRATA_EM);
+    let l = 1e9, r = -1e9, up = -1e9, down = -1e9;
+    for (const q of block.glyphs) {
+      const m = pen.measureText(q.ch);
+      l = Math.min(l, q.x - m.actualBoundingBoxLeft); r = Math.max(r, q.x + m.actualBoundingBoxRight);
+      up = Math.max(up, m.actualBoundingBoxAscent); down = Math.max(down, m.actualBoundingBoxDescent);
+    }
+    return { block, left: l, width: r - l, up, down };
+  };
+  const tall = room[1] > room[0] * 1.3, western = !/[^\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}\p{P}\p{S}\s]/u.test(said) && !/\p{Extended_Pictographic}/u.test(said);
+  const ways = strataBreaks(said, tall).map((way) => ({ way, lying: false }));
+  // On a tall page a western word may lie on its side, like the title on the spine of a book.
+  if (tall && western && graphemes(said.trim()).length > 1) ways.push(...ways.filter(({ way }) => way.length <= 2).map(({ way }) => ({ way, lying: true })));
+  for (const { way, lying } of ways) {
+    const across = lying ? room[1] : room[0], upright = lying ? room[0] : room[1];
+    let rows = way.map((line) => measure(line, 0)).filter((r) => r.width > 0 && r.up + r.down > 0);
     if (!rows.length) continue;
+    if (rows.length === 1 && rows[0].block.glyphs.length > 1) {
+      const [r] = rows, spare = (across / upright) * (r.up + r.down) - r.width;
+      const track = clamp(spare / (r.block.glyphs.length - 1) / STRATA_EM, 0, STRATA_LOOSE);
+      if (track > 0.005) rows = [measure(way[0], track)];
+    }
     const w = Math.max(...rows.map((r) => r.width));
     // Rows become equally wide, unless a short one would have to shout for it.
     const scale = rows.map((r) => Math.min(w / r.width, 1.9));
@@ -2552,15 +2568,16 @@ function strataWord(said: string, font: string, room: readonly [number, number],
     const y: number[] = [];
     let h = 0;
     rows.forEach((r, i) => { h += (i ? gap : 0) + r.up * scale[i]; y.push(h); h += r.down * scale[i]; });
-    const k = Math.min((room[0] * 2) / w, (room[1] * 2) / h);
-    const ink = rows.reduce((a, r, i) => a + r.width * (r.up + r.down) * scale[i] ** 2, 0) * k * k * (rows.length > 1 && !/\s/.test(said.trim()) && !graphemes(said).some(isCjk) ? 0.6 ** (rows.length - 1) : 1);
-    if (ink > most) { most = ink; best = { rows, scale, y, w, h, k }; }
+    const k = Math.min((across * 2) / w, (upright * 2) / h);
+    const cut = rows.length > 1 && !/\s/.test(said.trim()) && !graphemes(said).some(isCjk);
+    const ink = rows.reduce((a, r, i) => a + r.width * (r.up + r.down) * scale[i] ** 2, 0) * k * k * (cut ? 0.6 ** (rows.length - 1) : 1) * Math.sqrt(1 / Math.max(...scale)) * (lying ? 0.7 : 1);
+    if (ink > most) { most = ink; best = { rows, scale, y, w, h, k, lying }; }
   }
   if (!best) return null;
-  const { rows, scale, y, w, h, k } = best;
+  const { rows, scale, y, w, h, k, lying } = best;
 
   /* 1. the letters, drawn fine, turned into straight little pieces of outline */
-  const ink: [number, number] = [(w * k) / 2, (h * k) / 2];
+  const ink: [number, number] = lying ? [(h * k) / 2, (w * k) / 2] : [(w * k) / 2, (h * k) / 2];
   const box: [number, number] = [ink[0] + reach, ink[1] + reach];
   const grid = Math.min(pixels, 1150 / (2 * box[0]), 900 / (2 * box[1])); // texels per world unit
   const FINE = Math.min(3, 2200 / (2 * ink[0] * grid), 1500 / (2 * ink[1] * grid));
@@ -2575,14 +2592,20 @@ function strataWord(said: string, font: string, room: readonly [number, number],
     for (const g of r.block.glyphs) { ctx.fillText(g.ch, g.x, 0); letters++; }
   });
   const rgba = ctx.getImageData(0, 0, c.width, c.height).data;
-  const data = new Uint8ClampedArray(c.width * c.height);
-  for (let i = 0; i < data.length; i++) data[i] = rgba[i * 4 + 3];
-  const outlines = trace({ data, width: c.width, height: c.height }, 0.12);
+  const [cw, ch] = lying ? [c.height, c.width] : [c.width, c.height];
+  const data = new Uint8ClampedArray(cw * ch);
+  for (let i = 0; i < data.length; i++) {
+    const x = i % cw, y = (i - x) / cw;
+    data[i] = rgba[(lying ? (cw - 1 - x) * c.width + y : i) * 4 + 3];
+  }
+  const outlines = trace({ data, width: cw, height: ch }, 0.12);
   if (!outlines.length) return null;
 
   /* 2. for every texel the nearest of those pieces, and the exact distance to it */
   const W = Math.ceil(box[0] * 2 * grid), H = Math.ceil(box[1] * 2 * grid);
-  const ox = W / 2 - (pad + (w * f) / 2) / FINE, oy = H / 2 - (pad + (h * f) / 2) / FINE;
+  const mid = [pad + (w * f) / 2, pad + (h * f) / 2]; // of the word, in the drawing
+  if (lying) mid.reverse()[0] = cw - (pad + (h * f) / 2);
+  const ox = W / 2 - mid[0] / FINE, oy = H / 2 - mid[1] / FINE;
   const seg: number[] = [];
   for (const { points: p } of outlines) {
     for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
@@ -2627,9 +2650,9 @@ function strataWord(said: string, font: string, room: readonly [number, number],
   const cover = (x: number, y: number) => {
     const fx = (x + 0.5 - ox) * FINE - 0.5, fy = (y + 0.5 - oy) * FINE - 0.5;
     const ix = Math.floor(fx), iy = Math.floor(fy);
-    if (ix < 0 || iy < 0 || ix >= c.width - 1 || iy >= c.height - 1) return 0;
-    const a = fx - ix, b = fy - iy, i = iy * c.width + ix;
-    return (data[i] * (1 - a) + data[i + 1] * a) * (1 - b) + (data[i + c.width] * (1 - a) + data[i + c.width + 1] * a) * b;
+    if (ix < 0 || iy < 0 || ix >= cw - 1 || iy >= ch - 1) return 0;
+    const a = fx - ix, b = fy - iy, i = iy * cw + ix;
+    return (data[i] * (1 - a) + data[i + 1] * a) * (1 - b) + (data[i + cw] * (1 - a) + data[i + cw + 1] * a) * b;
   };
   let core = 0;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -2671,7 +2694,8 @@ function linear(css: string): [number, number, number, number] {
 /**
  * Strata: a stack of heavy paper seen from straight above. The word is cut through all of it, in every sheet a little
  * wider than in the one below, so that the cuts are contour lines and the word is the floor of a pit. It opens sheet
- * by sheet, downwards, and at the very bottom it is red.
+ * by sheet, downwards, and at the very bottom it is red. Then the sheets close up to the letters again, and the block
+ * that was cut out comes back up.
  */
 const params = {
   text: text('DIG', '文字', { max: 30, multiline: true, hint: '一到四個粗體字最深；換行會疊成幾排' }),
@@ -2685,7 +2709,7 @@ const params = {
   bowl: num(1.15, '坑壁弧度', { min: 0.6, max: 2, step: 0.05, hint: '1 = 等寬；大：底下陡、上面緩' }),
   drop: num(0.9, '每張落差', { min: 0.1, max: 1.4, step: 0.05, unit: '× 階寬', hint: '紙和紙之間的高度，影子和視差都跟著變' }),
   sun: num(36, '光的高度', { min: 18, max: 75, step: 1, unit: '°', hint: '低：影子長，坑看起來更深' }),
-  soft: num(0.35, '影子柔度', { min: 0, max: 1, hint: '燈的大小；落得越深，影子邊緣越散' }),
+  soft: num(0.22, '影子柔度', { min: 0, max: 1, hint: '燈的大小；落得越深，影子邊緣越散' }),
   stiff: num(0.6, '紙的硬度', { min: 0, max: 1, hint: '軟：慢慢讓開；硬：一下彈開還會抖' }),
 };
 type Options = Values<typeof params> & CommonOptions;
@@ -2728,8 +2752,8 @@ function strataFibre(seed: number): { data: Uint8Array; size: number } {
 function mount(host: Host<Values<typeof params>>): Renderer {
   const g = new GL(host.canvas());
   const { gl } = g;
-  const lying = g.program(quadVert, strataFrag(false)), pulled = g.program(quadVert, strataFrag(true));
-  const blank = g.texture({ data: new Float32Array([1]), width: 1, height: 1, channels: 1 });
+  const cut = g.program(quadVert, strataFrag);
+  const blank = g.texture({ data: new Float32Array([9]), width: 1, height: 1, channels: 1 });
   const f = strataFibre(3);
   const fibre = g.texture({ data: f.data, width: f.size, height: f.size, channels: 2 }, { repeat: true, mipmap: true });
   gl.bindTexture(gl.TEXTURE_2D, fibre.tex);
@@ -2756,9 +2780,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     return [Math.cos(a) * l, Math.sin(a) * l];
   };
   const sim = new Sim<StrataHand>(strataHand({ half: () => half, lamp: (t) => lamp(Math.min(t, host.score.hold)), slope, stiff: () => host.opts.stiff }), host.input);
-  let simKey = '', cold = true;
+  let simKey = '';
 
-  const sheets = new Float32Array((STRATA_MAX + 1) * 4);
+  const sheets = new Float32Array((STRATA_MAX + 1) * 2);
 
   return {
     layout(changed) {
@@ -2767,17 +2791,17 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       if (['*', 'size', 'font', 'text', 'reach'].some((k) => changed.has(k))) {
         const { width: W, height: H } = host, short = Math.min(W, H) / 2;
         half = [W / 2 / short, H / 2 / short];
-        // Letters as large as the page: the rim of the pit stays on it above and to the right, and runs off it elsewhere.
-        const tall = smooth(1.15, 1.7, half[1]); // a tall page has room for a wider pit
-        reach = o.reach * (1 + 0.7 * tall);
-        const edge = 0.17, spare = edge + reach * 0.62;
-        const fit = [half[0] - (edge + (half[0] > 1.25 ? spare : edge)) / 2, half[1] - (edge + spare) / 2];
-        const room = fit.map((v, i) => clamp(v * o.size, 0.25, half[i] * 0.96)) as [number, number];
+        // The camera comes closer: what it sees then is the page to fill. The pit runs off it on the narrow sides.
+        const page = half.map((v) => v * 0.94), edge = 0.1;
+        const tall = smooth(1.15, 1.7, half[1]), broad = smooth(1.15, 1.6, half[0]); // more room for a wider pit
+        reach = o.reach * (1 + 0.5 * tall + 0.25 * broad);
+        const room = [page[0] - edge, page[1] - edge - reach * 0.12].map((v, i) => clamp(v * o.size, 0.25, half[i] * 0.96)) as [number, number];
         if (field) gl.deleteTexture(field.tex);
         field = null;
-        word = strataWord(o.text, o.font, room, reach * 1.25 + 0.05, short * 2);
-        const rest = word ? half.map((v, i) => Math.max(0, v - word!.ink[i] - edge * Math.min(1, o.size ** -2))) : [0, 0];
-        home = [-rest[0] * (1 - 0.45 * smooth(0.5, 1.2, rest[0])), -rest[1]]; // a narrow word comes in from the edge
+        word = strataWord(o.text, o.font, room, reach * 1.1 + 0.16, short * 2);
+        // A little low: the dark wall above it is the one that tells how deep it is.
+        const spare = word ? Math.max(0, page[1] - word.ink[1] - edge) : 0;
+        home = [0, -Math.min(spare, reach * 0.32)];
         if (word) field = g.texture({ data: word.field, width: word.width, height: word.height, channels: 1 });
       }
       return sheetsOf(o);
@@ -2789,16 +2813,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const key = JSON.stringify([s.tracks, n, half, o.sun, o.stiff]);
       if (key !== simKey) { simKey = key; sim.forget(0); }
       const hand = host.input.touches.length ? sim.at(clock) : null;
-      // A pointer that only lies there is recorded too, but it does not keep the sheets from being pulled.
+      // A pointer that only lies there is recorded too, but it does not keep the pit from shutting.
       const t = hand && !hand.owned && o.exit ? Math.min(clock, s.end) : told;
       const dig = JSON.stringify([s.tracks.dig, n]);
       if (dig !== fallKey) { fallKey = dig; falls = strataFalls(s, n); }
 
       const rim = (k: number) => (k <= 0 ? 0 : reach * (k / n) ** o.bowl);
       const redAt = s.tracks.red.keys[0]?.t ?? 1e9;
-      const open = 1 / 48;
-      const turned = at(s, 'fan', t, n - 1) >= 1; // the last sheet lies: this is the first page again
-      const T = turned ? 0 : t;
+      const open = 1 / 150;
       const lag = 0.016 + 0.02 * (1 - o.stiff);
       /** Half width of hole j: one ring wider for every sheet that has given way below it, the news travelling upwards. */
       const wide = (j: number, time: number) => {
@@ -2806,67 +2828,48 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         for (let k = j + 2; k <= n; k++) r += (rim(k - 1 - j) - rim(k - 2 - j)) * strataGive(time - falls[k - 1] - lag * (k - 2 - j), o.stiff);
         const q = time - redAt - 0.03 - lag * 0.8 * (n - 1 - j);
         if (q > 0) r += step * 0.9 * (0.4 + o.stiff) * Math.exp(-q * 9) * Math.sin(q * 26);
-        return r;
+        return r * Math.max(0, 1 - at(s, 'shut', time, n - 1 - j)); // and from below they close again
       };
-      const pitch = half[0] * 2 + reach + 0.1; // far enough for one page to be gone when the next one lies
-      let still = n;
       for (let j = 0; j <= STRATA_MAX; j++) {
-        const i = j * 4;
-        if (j >= n) { sheets.fill(0, i, i + 4); continue; }
-        const a = wide(j, T - open / 2), b = wide(j, T + open / 2);
-        // From the bottom up; the sheets follow each other faster and faster, and the page comes last, by itself.
-        const turn = j ? (n - 1.8) * ((n - 1 - j) / (n - 1)) ** 0.75 : n - 1;
-        const slip = (time: number) => {
-          if (turned) return 0;
-          const k = at(s, 'fan', time, turn);
-          return k * pitch;
-        };
-        sheets[i] = wide(j, T); sheets[i + 1] = Math.abs(b - a);
-        sheets[i + 2] = slip(t); sheets[i + 3] = Math.abs(slip(t + open / 4) - slip(t - open / 4)); // a short shutter: these are edges, not a smear
-        if (sheets[i + 2] !== 0) still = Math.min(still, j);
+        const i = j * 2;
+        sheets[i] = j < n ? wide(j, t) : 0;
+        sheets[i + 1] = j < n ? Math.abs(wide(j, t + open / 2) - wide(j, t - open / 2)) : 0;
+        if (j && j < n) sheets[i] = Math.min(sheets[i], sheets[i - 2]); // one cannot look under the edge of the sheet above
       }
-      let deep = at(s, 'loose', T);
-      for (const at0 of falls) deep += strataGive(T - at0, o.stiff * 0.7);
-      const red = at(s, 'red', T);
-      const ajar = at(s, 'loose', 0), depth = clamp(deep, 0.02, n);
-      const tilt = turned ? 0 : (at(s, 'lean', t) * reach * -0.95) / (n * gap);
+      let deep = at(s, 'loose', t);
+      for (const at0 of falls) deep += strataGive(t - at0, o.stiff * 0.7);
+      const depth = clamp(mix(Math.min(deep, n), at(s, 'loose', 0), at(s, 'rise', t)), 0.02, n);
+      const red = at(s, 'red', t);
 
       /* The staircase turned round: from a distance to the letter to the sheet one meets there. */
-      const ledge = red >= 1 ? still - 1 : Math.ceil(depth) - 1, span = Math.max(sheets[0] * 1.05, 1e-3);
-      for (let i = 0, j = Math.min(ledge, still - 1); i < STAIR; i++) {
-        const at0 = (i / (STAIR - 1)) * span;
-        while (j > 0 && at0 >= sheets[(j - 1) * 4]) j--;
-        const r = sheets[Math.max(j, 0) * 4], up = j > 0 ? sheets[(j - 1) * 4] : r + 1;
-        list[i] = at0 < r || j < 0 ? still : j - Math.min(0.999, (at0 - r) / Math.max(1e-6, up - r));
+      const rough = Math.min(step * 0.03, 0.001) * clamp((sheets[0] - sheets[(n - 1) * 2]) / (reach * 0.4), 0, 1); // the letter itself is cut clean
+      // It begins a hair inside the letter, where there is only the floor.
+      const ledge = red >= 1 ? n - 1 : Math.ceil(depth) - 1, from = Math.min(0, sheets[(n - 1) * 2]) - 0.002, span = Math.max((sheets[0] - from) * 1.05, 1e-3);
+      for (let i = 0, j = ledge; i < STAIR; i++) {
+        const at0 = from + (i / (STAIR - 1)) * span;
+        while (j > 0 && at0 >= sheets[(j - 1) * 2]) j--;
+        list[i] = at0 < sheets[j * 2] ? n : j;
       }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, stair);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, STAIR, 1, gl.RED, gl.FLOAT, list);
 
-      const sun = hand?.owned ? [hand.x, hand.y] : lamp(turned ? 0 : t);
+      const sun = hand?.owned ? [hand.x, hand.y] : lamp(t);
       const zoom = at(s, 'camera', t), px = (2 * zoom) / Math.min(g.canvas.width, g.canvas.height);
       g.blend('off');
       g.begin(null, null);
-      if (cold) { // a program is only finished by its first drawing: one pixel now, not a hitch in the middle
-        cold = false;
-        gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, 1, 1);
-        pulled.use({ sheet: sheets, field: field ?? blank, fibre, stair: { tex: stair, width: STAIR, height: 1 } });
-        g.draw();
-        gl.disable(gl.SCISSOR_TEST);
-      }
-      (still < n ? pulled : lying).use({
-        sheet: sheets, halfs: half, home, box: word?.box ?? [1, 1], sun, pull: [1, 0],
+      cut.use({
+        sheet: sheets, halfs: half, home, scale: word ? [0.5 / word.box[0], -0.5 / word.box[1]] : [1, 1], sun,
         // The eye drifts to where the light comes from, so that it looks into the lit side.
         eye: [sun[0] * 0.55 - home[0], sun[1] * 0.55 - home[1]], lens: STRATA_LENS,
         finger: hand ? [hand.px - home[0], hand.py - home[1]] : [0, 0], press: hand?.push ?? 0,
-        px, zoom, count: n, gap,
+        // Do the walls stand like stairs, so that the shader may jump, or upright like a shaft?
+        px, zoom, count: n, gap, rough, sure: at(s, 'shut', t) > 0 || sheets[0] < reach * 0.5 ? 0 : 1,
         thick: gap * 0.42, bevel: Math.min(Math.max(step * 0.16, px * 1.3), step * 0.4), soft: 0.02 + 0.5 * o.soft,
         block: red >= 1 ? -1 : depth * gap, open_: red > 0 ? -0.86 * (word?.core ?? 0) * (1 - red) : -9,
-        pitch, ajar, slope: Math.hypot(sun[0] + tilt, sun[1]), lying: still, ledge,
-        // Every sheet a little further to the side than the one above: the shaft leans.
-        shear: [tilt, 0], tooth: 0.1, every: calm ? 1 : 0, hasWord: field ? 1 : 0,
+        slope: Math.hypot(sun[0], sun[1]), ledge, tooth: 0.1, every: calm ? 1 : 0,
         paper: linear(o.paper).slice(0, 3), ground: linear(o.ground).slice(0, 3), core: linear(o.core).slice(0, 3),
-        field: field ?? blank, fibre, stair: { tex: stair, width: STAIR, height: 1 }, reach: [(STAIR - 1) / span, STAIR - 1],
+        field: field ?? blank, fibre, stair: { tex: stair, width: STAIR, height: 1 }, reach: [from, (STAIR - 1) / span, STAIR - 1],
       });
       g.draw();
     },

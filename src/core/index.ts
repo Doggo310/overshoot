@@ -7,6 +7,7 @@ export * from './sim';
 export * from './font';
 export * from './media';
 export * from './control';
+export * from './scroll';
 export * from './piece';
 export * from './glyph';
 export * from './sdf';

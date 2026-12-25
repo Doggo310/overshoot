@@ -233,3 +233,24 @@
   .bn-curve:not(.bn-deck .bn-curve) .bn-chip { flex: 0 0 78px; }
 }
 @media (max-height: 520px) and (orientation: landscape) { .bn-curve:not(.bn-deck .bn-curve) .bn-cv-plot { min-height: 150px; } }
+
+/* A page to try things in */
+.bn-try { width: auto; padding: 0 14px; font: 500 14px/1 var(--ui); color: var(--now-ink); background: var(--now); }
+.pg { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--ground); color: var(--ink); overscroll-behavior: contain; }
+.pg::backdrop { background: var(--ground); }
+.pg-body { height: 100%; overflow: auto; outline: none; }
+.pg-shut { position: absolute; right: 16px; top: 16px; width: 44px; height: 44px; display: grid; place-items: center; background: var(--ink); color: var(--ground); }
+.pg-lead { min-height: 86vh; padding: 40px max(20px, 4vw); display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; }
+.pg-lead b { font: 600 clamp(56px, 15vw, 220px)/.86 var(--ui); letter-spacing: -.055em; }
+.pg-lead span { max-width: 34em; color: var(--ink-2); }
+.pg-tail { height: 60vh; }
+.pg-desk { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 56px 72px; padding: 84px 20px 40px; }
+.pg-unit { margin: 0; max-width: 100%; }
+.pg-stage { max-width: 100%; }
+.pg-unit figcaption { display: grid; gap: 12px; padding-top: 14px; font: 400 13px/1.4 var(--num); }
+.pg-unit figcaption > div:first-child { display: flex; justify-content: space-between; gap: 16px; }
+.pg-unit figcaption span { color: var(--ink-3); }
+.pg-sets { display: flex; flex-wrap: wrap; gap: 8px; }
+.pg-sets button { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); font: 500 14px/1 var(--ui); }
+.pg-sets button:is(:hover, :focus-visible) { border-color: var(--ink); }
+.pg-sets button:active { background: var(--now); color: var(--now-ink); border-color: var(--now); }

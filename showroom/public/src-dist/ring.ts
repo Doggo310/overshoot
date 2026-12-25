@@ -1,6 +1,6 @@
 /**
  * 同心  Ring
- * 一個大字切成同心圓環，像轉保險箱一樣，一環一環轉回原位。
+ * 一個大字切成同心圓環，像轉保險箱一樣一環一環轉回原位，最後全部轉成一面靶。
  *
  * Overshoot，MIT 授權，Copyright (c) Overshoot contributors。單一檔案（TypeScript），沒有相依套件。
  *
@@ -22,12 +22,13 @@
  * 事件　piece.on('end', fn) 會傳回取消用的函式：ready play pause tick loop end take change fail recover
  * 輸出　ghost(秒) 取一格，capture({ width, height, fps }, 每格呼叫) 逐格輸出
  * 時間　傳 score: { tracks: { 軌道: { keys: [{ t: 秒, v: 值, e: 曲線 }] } } } 改節奏；曲線是 [x1, y1, x2, y2]、{ spring: [次數, 阻尼] }、'linear' 或 'hold'
- * 軌道　heavy 外圈、middle 中圈、light 內圈、red 紅環、drain 紅色退去、whole 整體轉動、slip 抽屜鬆動、draw 抽屜抽出
+ * 軌道　heavy 外圈、middle 中圈、light 內圈、red 紅環、drain 紅色退去、late 慢半拍、whole 整體轉動、run 一起跑、close 拉成圓、thud 關上的震動、next 換字、open 收回來
  * 拿掉元素前先呼叫 destroy()，畫布、監聽與 WebGL 資源才會釋放。
  *
  * · 一個字或兩個字母最有份量，撐滿畫面；用空格分開的詞（最多四個）會一個接一個上場。
  * · 打散的角度是算出來的：每一環都轉到筆畫還留在畫面裡、又跟隔壁接不起來的位置。不喜歡就換一個隨機種子。
  * · 全部歸位時就是一個完整的字，環和環之間沒有接縫，放多大都一樣。
+ * · 退場時每一環按簡單的倍數一起轉，墨跡沿著環拉滿，字變成同心的靶；多個詞就在這一刻換字。
  * · 圓心放在字的角落，弧線會變大；放在正中間就像靶心。
  * · 轉得快的環糊成一整片灰，是照每一點經過多少筆畫算的，不是疊影。
  *
@@ -44,7 +45,7 @@
  *   cy           0.35                  -0.9–0.9                  圓心上下
  *   mass         0.6                   0–1                       輕重差：大：外圈沉、內圈輕快；0：每環一樣
  *   kick         0.6                   0–1                       咬合力道：歸位那一下的震動，會傳到隔壁的環
- *   strips       9                     3–14                      退場條數：退場時切成幾條抽屜
+ *   trace        0.35                  0–1                       紅線粗細：紅環歸位後，沿著切口留下的那條線；0 = 不留
  *   shutter      200                   0–360 °                   快門角度：拖影的長度，0 = 關閉
  *
  * 每件作品都有的選項
@@ -108,6 +109,23 @@ interface Plates {
   /** The whole transition without a graphics card: one picture slides away from the other. */
   standin(ctx: CanvasRenderingContext2D, from: HTMLCanvasElement, to: HTMLCanvasElement, w: number, h: number, share: number): void;
 }
+
+/* ================================================================================= core/scroll */
+
+type ScrollOptions = { scroll: boolean; screens: number };
+
+interface ScrollHooks {
+  root: HTMLElement;
+  opts(): ScrollOptions;
+  /** How far the reader has come, 0..1. Called on every frame in which it changes. */
+  moved(share: number): void;
+}
+interface ScrollHandle {
+  /** Options changed. */
+  update(): void;
+  dispose(): void;
+}
+type ScrollKit = (hooks: ScrollHooks) => ScrollHandle;
 
 /* ================================================================================= core/params */
 
@@ -208,6 +226,8 @@ interface Touch {
 interface Signal {
   t: number;
   value: number | boolean | string;
+  /** It came from `set({ value })`, not from a key. */
+  page?: boolean;
 }
 
 const nobody: Touch = { t: 0, x: 0.5, y: 0.5, down: false, over: false };
@@ -683,10 +703,12 @@ interface Host<O> {
   canvas(): HTMLCanvasElement;
   /** Make sure a font is there for this text; layout() runs again when it arrives. */
   needFont(font: string, text: string): void;
-  /** The picture in a `media` option, cropped to the stage. For pieces defined with `media: mediaKit`. */
-  plate(key: string): Plate;
+  /** The picture in a `media` option, cropped to the stage or to a size of your own (CSS pixels). For pieces defined with `media: mediaKit`. */
+  plate(key: string, width?: number, height?: number): Plate;
   /** Ask for a redraw while paused. */
   invalidate(): void;
+  /** For layouts: the page's scrolling moves `t`; `clock` runs only while a hand's doing settles. */
+  readonly scrolled: boolean;
   /** For components: in somebody's product, no demo and no score. `t` stands at `hold`, `clock` runs while something moves. */
   readonly live: boolean;
   /** For components: the keyboard is here, show it. */
@@ -703,6 +725,8 @@ interface Renderer {
   onInput?(t: number): void;
   /** For components: the value at this moment on the clock. A drag moves it as it goes; a signal has it at once, however long the picture takes. */
   value?(t: number): Held;
+  /** For components: true while something still goes on by itself, like a record that plays. Keeps a live clock running. */
+  running?(t: number): boolean;
   dispose?(): void;
 }
 
@@ -728,6 +752,10 @@ interface Definition<P extends Params> {
   demo?: (o: Values<P> & CommonOptions, score: Score) => Touch[];
   /** For pieces with `media` options called `from` and `to`: pass `mediaKit`. */
   media?: MediaKit;
+  /** For layouts driven by scrolling: spread `scrollParams` into `params` and pass `scrollKit`. */
+  scroll?: ScrollKit;
+  /** Share of the way scrolled (0..1) to share of the score. Without it they are the same. */
+  pace?: (share: number, score: Score) => number;
   /** For components, which have a `value` option: pass `control({ … })`. */
   control?: ControlKit<Values<P> & CommonOptions>;
   /** For components: the values the demo pass sets without a hand. */
@@ -895,7 +923,13 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const quality = () => opts.quality || (fixed ? 1 : Math.min(still ? 1 : steps[tier], renderer && !failed && onCard() ? allow : 1));
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
     const live = () => !!def.control && (opts as unknown as ControlOptions).live;
-    const length = () => (live() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
+    const scrolled = () => !!def.scroll && (opts as unknown as ScrollOptions).scroll;
+    /** Nobody plays the score: time only passes while something moves by itself. */
+    const free = () => live() || scrolled();
+    let share = 0; // how far the page has been scrolled past the piece
+    /** Two pictures, one becoming the other. */
+    const pair = !!def.media && 'from' in def.params;
+    const length = () => (free() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host: Host<Values<P>> = {
       root: art,
@@ -925,13 +959,14 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         if (have) return;
         fonts.push(document.fonts.load(css, sample).then(() => { if (!dead) { mark('font'); } }, () => {}));
       },
-      plate(key) {
-        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, width, height, sharp());
+      plate(key, w = width, h = height) {
+        const p = plates!.get(key, (opts as Record<string, unknown>)[key] as Media, w, h, sharp());
         if (p.wait) fonts.push(p.wait);
         return p;
       },
       invalidate: () => wake(),
       get live() { return live(); },
+      get scrolled() { return scrolled(); },
       get focused() { return hands?.focused ?? false; },
     };
     const fonts: Promise<unknown>[] = [];
@@ -1034,7 +1069,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (failed) units = Math.max(1, graphemes(def.say(opts).replace(/\s/g, '')).length);
       score = mergeScore(def.score(opts, units), edit);
       if (!takeEnd) {
-        input.touches = def.demo && !live() ? def.demo(opts, score) : [];
+        input.touches = def.demo && !free() ? def.demo(opts, score) : [];
         input.signals = def.script && !live() ? def.script(opts, score) : [];
       }
       // A live component speaks through the control behind it.
@@ -1053,7 +1088,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     function paint(t: number, must = false) {
       relayout(must || !!fixed);
       if (failed) {
-        if (plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
+        if (pair && plates) extra?.swap(plates, host.plate('from').canvas, host.plate('to').canvas, width, height, baseDpr(), t, score.hold * (def.poster ?? 0.5), score.hold, score.end);
         else extra?.draw(opts, def.say(opts), width, height, baseDpr(), t, score.hold, score.end);
         return;
       }
@@ -1066,7 +1101,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       }
       const asked = quality();
       const from = performance.now();
-      try { renderer.draw({ t: live() ? score.hold : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
+      try { renderer.draw({ t: live() ? score.hold : scrolled() ? (def.pace?.(share, score) ?? share) * (opts.exit ? score.end : score.hold) : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
       catch (err) { stumble(err); return paint(t, must); }
       examine(asked, from);
     }
@@ -1126,11 +1161,12 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         time += dt;
         // A finger that holds still sends no events; keep the take open for it.
         if (takeEnd && input.at(time).down) takeEnd = Math.max(takeEnd, time + (def.settle ?? 2));
+        if (live() && time >= takeEnd && renderer?.running?.(time)) { begin(); takeEnd = Math.max(takeEnd, time + (def.settle ?? 2)); }
         const end = length();
         if (time >= end) {
           time = end;
-          if (live() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
-          else if (opts.loop && !live()) {
+          if (free() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
+          else if (opts.loop && !free()) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
@@ -1254,10 +1290,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       if (!first && takeEnd) emit('value');
     };
     /** A value from outside the stage goes on the record like a gesture. */
-    const send = (value: Held) => {
+    const send = (value: Held, page?: boolean) => {
       if (dead || (live() && !roomy())) return;
       begin();
-      input.signals.push({ t: time + 1e-4, value });
+      input.signals.push(page ? { t: time + 1e-4, value, page } : { t: time + 1e-4, value });
       extend();
       // Without motion the change has already happened.
       if (live() && reduced.matches) { time = takeEnd; dirty = true; }
@@ -1265,8 +1301,8 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     };
     /** At rest the picture depends on the value alone, so the record can start again from here. */
     const settleDown = () => {
-      if (!live() || !takeEnd) return;
-      opts = { ...opts, value: now() };
+      if (!free() || !takeEnd) return;
+      if (live()) opts = { ...opts, value: now() };
       takeEnd = time = 0;
       input.touches = [];
       input.signals = [];
@@ -1287,7 +1323,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
     const begin = () => {
       const first = !takeEnd;
       if (first) {
-        if (score && !live()) time = Math.min(time, score.hold);
+        if (score && !free()) time = Math.min(time, score.hold);
         input.touches = input.touches.filter((q) => q.t < time);
       }
       input.signals = input.signals.filter((q) => q.t <= time);
@@ -1321,7 +1357,10 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const at = spot(e);
         if (!at || !renderer || !opts.interactive || (opts as unknown as ControlOptions).disabled) return;
         begin();
-        input.record({ t: time + 1e-4, ...at, down, over });
+        // When frames come slowly the clock may stand between press and release: both must stay on the record.
+        const last = input.touches[input.touches.length - 1];
+        const t = !down && last?.down && last.t >= time ? last.t + 0.03 : time + 1e-4;
+        input.record({ t, ...at, down, over });
         extend();
       };
       let since = 0;
@@ -1388,18 +1427,26 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
 
     /* ---- the outside world ---- */
     // A transition waits on its first picture; for someone who wants no motion it has already happened.
-    const poster = () => (live() ? time : score ? score.hold : 0) * (def.media ? Number(opts.trigger === 'visible') : def.poster ?? 1);
+    const poster = () => (free() ? time : (score ? score.hold : 0) * (pair ? Number(opts.trigger === 'visible') : def.poster ?? 1));
     const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
       if (begun || !visible || !roomy()) return;
       relayout();
-      if (live() || reduced.matches || opts.trigger !== 'visible') return pose();
+      if (free() || reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
       const go = () => { if (!dead && !playing && !stopped && opts.trigger === 'visible' && (posing || time === 0)) play(); };
       if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
+    const paper = def.scroll?.({ root, opts: () => opts as unknown as ScrollOptions, moved(to) {
+      if (!scrolled() || to === share) return;
+      share = to;
+      draft = true;
+      clearTimeout(refine);
+      refine = setTimeout(() => { draft = false; wake(); }, 130) as unknown as number;
+      wake();
+    } });
     const sizes = new ResizeObserver(() => {
       if (fixed || !measure()) return;
       mark('size');
@@ -1447,7 +1494,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
       const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
       await within(patience, all());
       if (dead) return;
-      if (!begun && (live() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!begun && (free() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
       if (!fixed) paint(time);
       if (!proven && watch) await within(3000, new Promise<void>((f) => proofs.push(f)));
       if (dead) return;
@@ -1484,26 +1531,31 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         const entries = Object.entries(tidy(rest));
         // The page sets a value: the component goes there by its own means, as if a key had asked for it.
         const asked = live() && renderer && hands && !next.live ? entries.find(([k]) => k === 'value') : undefined;
-        if (asked) {
-          entries.splice(entries.indexOf(asked), 1);
-          const v = hands!.clean(asked[1] as Held);
-          if (v !== now()) { held = v; hands!.show(v, false); send(v); }
-        }
+        if (asked) entries.splice(entries.indexOf(asked), 1);
         // Anything else rebuilds the component where it stands.
         if (entries.some(([k, v]) => opts[k as keyof O] !== v && !clockOnly.has(k))) settleDown();
+        const wound = 'scroll' in next || 'screens' in next;
         for (const [k, v] of entries) {
           if (opts[k as keyof O] === v) continue;
           opts = { ...opts, [k]: v };
           if (clockOnly.has(k)) { emit('change'); continue; }
           pending.add(k);
         }
+        if (wound) { paper?.update(); time = 0; takeEnd = 0; }
         if ('trigger' in next) wantStart();
-        if (!pending.size) return;
-        relayoutIfSized();
-        pending.size || (dirty = true);
-        time = Math.min(time, score ? length() : time);
-        if (posing) time = poster();
-        wake();
+        if (pending.size) {
+          relayoutIfSized();
+          pending.size || (dirty = true);
+          time = Math.min(time, score ? length() : time);
+          if (posing) time = poster();
+          wake();
+        }
+        // After the other options: a new range must be in force before the value is held against it.
+        if (asked) {
+          const v = hands!.clean(asked[1] as Held);
+          if (v !== now()) { held = v; hands!.show(v, false); send(v, true); }
+        }
+        if (live() && !playing && renderer?.running?.(time)) { begin(); extend(); }
       },
       clearTake() {
         if (!takeEnd) return;
@@ -1595,6 +1647,7 @@ function define<P extends Params>(def: Definition<P>): Create<P> {
         document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
         hands?.dispose();
+        paper?.dispose();
         renderer?.dispose?.();
         root.remove();
       },
@@ -1999,7 +2052,6 @@ function transform(grid: Float64Array, w: number, h: number) {
 /* ============================================================================ pieces/ring/plan */
 
 const RING_MAX = 12;
-const RING_STRIPS = 14;
 /** Columns of the polar table: how finely a full turn is stored. */
 const RING_TURN = 2048;
 const RING_ROWS = 768;
@@ -2114,7 +2166,11 @@ function ringGlyph(said: string, font: string, half: readonly [number, number], 
   }
   // Where the stage has room to spare, the letter moves over and the rings get the middle.
   const ink: [number, number] = [(w * k) / 2, (h * k) / 2];
-  const over = [0, 1].map((a) => { const room = Math.max(0, half[a] - margin - ink[a]); return clamp(-centre[a] * ink[a] * 0.6, -room, room); });
+  // On a tall stage it stands at the foot, so that the rings are cut by two sides and the empty part is one.
+  const over = [0, 1].map((a) => {
+    const room = Math.max(0, half[a] - margin - ink[a]);
+    return a && half[1] > half[0] * 1.3 ? room : clamp(-centre[a] * ink[a] * 0.6, -room, room);
+  });
   const box: RingGlyph['box'] = [over[0], over[1], (width / 2) * unit, (height / 2) * unit];
   return {
     field, width, height, box, ink: [over[0], over[1], ink[0], ink[1]],
@@ -2139,14 +2195,35 @@ interface RingCut {
   voice: number[];
   /** When within its voice, in units of the track's own stagger. */
   turn: number[];
+  /** When it joins the target, 0 to 1, the red one last. */
+  join: number[];
   red: number;
+  /** The neighbour that is knocked off its place when the red one lands. */
+  late: number;
+  /** Scraps of the red ring that stay black: where that stretch begins and how long it is, in turns. */
+  scrap: [number, number];
   /** Running sum of ink along every circle, for motion blur of any length in two look-ups. */
   sums: Float32Array;
   rows: number;
 }
+interface RingRule { rings: number; uneven: number; cx: number; cy: number; seed: number; half: readonly [number, number] }
+/** How much ink a ring holds, and how much of the ring that is. */
+interface RingInk { ink: number[]; room: number[] }
 
-function ringCut(g: RingGlyph, o: { rings: number; uneven: number; cx: number; cy: number; seed: number; half: readonly [number, number] }): RingCut {
+/** The same count and the same red ring for every word, so that one can turn into the other. */
+function ringCuts(glyphs: readonly (RingGlyph | null)[], o: RingRule): (RingCut | null)[] {
   const n = clamp(Math.round(o.rings), 3, RING_MAX);
+  const raw = glyphs.map((g, k) => g && ringTable(g, { ...o, rings: n, seed: o.seed + 9 + k * 7 }));
+  // The red one has something to show, but is no closed ring; never the disc in the middle, never the rim.
+  const show = (i: number) => raw.reduce((a, c) => a + (c ? c.ink[i] * (1 - c.ink[i] / c.room[i]) ** 1.3 : 0), 0);
+  let red = Math.min(1, n - 1);
+  for (let i = 1; i < n - 1; i++) if (show(i) > show(red)) red = i;
+  return raw.map((c, k) => c && ringRoles(c, red, o.half, o.seed + 9 + k * 7));
+}
+
+type RingTable = Pick<RingCut, 'centre' | 'edge' | 'count' | 'sums' | 'rows'> & RingInk;
+function ringTable(g: RingGlyph, o: RingRule): RingTable {
+  const n = o.rings;
   const centre: [number, number] = [g.ink[0] + o.cx * g.ink[2], g.ink[1] + o.cy * g.ink[3]];
   // As far as there is ink.
   let far = 0;
@@ -2162,7 +2239,7 @@ function ringCut(g: RingGlyph, o: { rings: number; uneven: number; cx: number; c
   for (let i = 0, s = 0; i < n; i++) edge[i + 1] = ((s += wide[i]) / all) * far;
 
   const rows = RING_ROWS, sums = new Float32Array(rows * (RING_TURN + 1));
-  const inkOf = new Array<number>(n).fill(0), roomOf = new Array<number>(n).fill(1e-6);
+  const ink = new Array<number>(n).fill(0), room = new Array<number>(n).fill(1e-6);
   for (let j = 0; j < rows; j++) {
     const r = ((j + 0.5) / rows) * far, soft = Math.max((r * Math.PI * 2) / RING_TURN, far / rows);
     let ring = 0;
@@ -2173,37 +2250,70 @@ function ringCut(g: RingGlyph, o: { rings: number; uneven: number; cx: number; c
       s += g.cover(centre[0] + Math.cos(a) * r, centre[1] + Math.sin(a) * r, soft);
       sums[j * (RING_TURN + 1) + i + 1] = s;
     }
-    inkOf[ring] += s * r;
-    roomOf[ring] += RING_TURN * r;
+    ink[ring] += s * r;
+    room[ring] += RING_TURN * r;
   }
-  // The red one has something to show, but is no closed ring; never the disc in the middle, never the rim.
-  const show = (i: number) => { const full = inkOf[i] / roomOf[i]; return inkOf[i] * (1 - full) ** 1.3; };
-  let red = Math.min(1, n - 1);
-  for (let i = 1; i < n - 1; i++) if (show(i) > show(red)) red = i;
+  return { centre, edge, count: n, sums, rows, ink, room };
+}
 
-  const voice: number[] = [], turn: number[] = [];
+function ringRoles(c: RingTable, red: number, half: readonly [number, number], seed: number): RingCut {
+  const { centre, edge, count: n, sums, rows } = c;
+  const voice: number[] = [], turn: number[] = [], join: number[] = [];
   const others = Array.from({ length: n }, (_, i) => i).filter((i) => i !== red);
-  const away = ringAway({ centre, edge, count: n, sums, rows, red }, o.half, o.seed);
+  const scrap = ringScrap(c, red);
+  const away = ringAway({ ...c, red, scrap }, half, seed);
   for (let i = 0; i < n; i++) {
     const k = others.indexOf(i), third = Math.min(2, Math.floor((k / others.length) * 3));
     voice.push(i === red ? 3 : 2 - third);
     turn.push(0);
+    join.push(i === red ? 1 : (0.72 * k) / Math.max(1, others.length - 1));
   }
   for (let v = 0; v < 3; v++) {
     const mine = others.filter((i) => voice[i] === v);
     // The rim goes first among the heavy; elsewhere the order is mixed. The rests between them are unequal.
-    mine.sort((a, b) => (v === 0 ? b - a : hash(a, o.seed, 7) - hash(b, o.seed, 7)));
+    mine.sort((a, b) => (v === 0 ? b - a : hash(a, seed, 7) - hash(b, seed, 7)));
     mine.forEach((i, k) => { turn[i] = [0, 1, 1.55, 2.6][k] ?? k; });
   }
-  return { centre, edge, count: n, away, voice, turn, red, sums, rows };
+  let late = red ? red - 1 : 0;
+  for (const i of [red - 2, red + 1, red + 2]) if (i > 0 && i < n && c.ink[i] > c.ink[late]) late = i;
+  return { centre, edge, count: n, away, voice, turn, join, red, late, scrap, sums, rows };
+}
+
+const RING_BINS = 256;
+/** Small pieces of the red ring, far from its main one, would look like a mistake in red. */
+function ringScrap(c: RingTable, red: number): [number, number] {
+  const ink = new Array<number>(RING_BINS).fill(0), k = RING_TURN / RING_BINS, far = c.edge[c.count];
+  for (let j = 0; j < c.rows; j++) {
+    const r = ((j + 0.5) / c.rows) * far;
+    if (r <= c.edge[red] || r >= c.edge[red + 1]) continue;
+    for (let b = 0, at = j * (RING_TURN + 1); b < RING_BINS; b++) ink[b] += (c.sums[at + (b + 1) * k] - c.sums[at + b * k]) * r;
+  }
+  const gap = ink.findIndex((v) => v <= 0);
+  if (gap < 0) return [0, 0];
+  // Pieces, going round from a gap.
+  const pieces: { a: number; b: number; ink: number }[] = [];
+  for (let q = 1; q <= RING_BINS; q++) {
+    const v = ink[(gap + q) % RING_BINS], open = pieces[pieces.length - 1];
+    if (v <= 0) continue;
+    if (open && open.b === q) { open.b = q + 1; open.ink += v; } else pieces.push({ a: q, b: q + 1, ink: v });
+  }
+  const most = Math.max(...pieces.map((p) => p.ink)), big = pieces.filter((p) => p.ink > 0.3 * most);
+  let best: [number, number] = [0, 0];
+  big.forEach((p, i) => {
+    const next = big[(i + 1) % big.length], end = i + 1 < big.length ? next.a : next.a + RING_BINS;
+    const small = pieces.some((s) => (s.a >= p.b && s.b <= end) || (s.a + RING_BINS >= p.b && s.b + RING_BINS <= end));
+    if (small && end - p.b > best[1] * RING_BINS) best = [((gap + p.b) % RING_BINS) / RING_BINS, (end - p.b) / RING_BINS];
+  });
+  return best;
 }
 
 /**
  * The first picture. Each ring is turned to where its ink stays on the stage, lands where the stage is still empty,
  * and does not run on into its neighbour's: from the rim inwards, best place first, the seed deciding between good ones.
  */
-function ringAway(c: Pick<RingCut, 'centre' | 'edge' | 'count' | 'sums' | 'rows' | 'red'>, half: readonly [number, number], seed: number): number[] {
+function ringAway(c: Pick<RingCut, 'centre' | 'edge' | 'count' | 'sums' | 'rows' | 'red' | 'scrap'>, half: readonly [number, number], seed: number): number[] {
   const n = c.count, far = c.edge[n], bins = 96, cells = 6;
+  const scrap = (b: number) => { const a = (b + 0.5) / bins - c.scrap[0]; return a - Math.floor(a) < c.scrap[1]; };
   const taken = new Float32Array(cells * cells);
   const row = (r: number) => clamp(Math.floor((r / far) * c.rows), 0, c.rows - 1) * (RING_TURN + 1);
   const part = (r: number, b: number) => { const at = row(r), k = RING_TURN / bins; return (c.sums[at + (b + 1) * k] - c.sums[at + b * k]) / k; };
@@ -2222,7 +2332,7 @@ function ringAway(c: Pick<RingCut, 'centre' | 'edge' | 'count' | 'sums' | 'rows'
         const a = ((b + q + 0.5) / bins) * Math.PI * 2;
         const u = (c.centre[0] + Math.cos(a) * radii[k] + half[0]) / (2 * half[0]), w = (c.centre[1] + Math.sin(a) * radii[k] + half[1]) / (2 * half[1]);
         if (u < 0 || w < 0 || u >= 1 || w >= 1) return;
-        seen += v * radii[k];
+        seen += v * radii[k] * (i === c.red && scrap(b) ? -4 : 1);
         fresh += (v * radii[k]) / (1 + taken[Math.floor(w * cells) * cells + Math.floor(u * cells)]);
       }));
       if (outer) for (let b = 0; b < bins; b++) { const v = edgeInk[(b - q + bins) % bins], w = outer[b]; meet += v * w; joint += Math.min(1, v + w); }
@@ -2242,119 +2352,58 @@ function ringAway(c: Pick<RingCut, 'centre' | 'edge' | 'count' | 'sums' | 'rows'
   return away;
 }
 
-/** The other cut: straight strips, each a drawer with this picture in one half and the next one in the other. */
-interface RingStrips {
-  count: number;
-  /** Direction the drawers run in. */
-  dir: [number, number];
-  cut: Float32Array;
-  /** Which way, how far it is pulled at first, and when. */
-  side: number[];
-  give: number[];
-  turn: number[];
-  /** From the middle of one picture to the middle of the next, and to where the one ends and the other begins. */
-  reach: number;
-  joint: number;
-}
-
-function ringStrips(half: readonly [number, number], count: number, seed: number): RingStrips {
-  const n = clamp(Math.round(count), 3, RING_STRIPS);
-  const a = (half[0] > half[1] * 1.15 ? -64 : -28) * (Math.PI / 180);
-  const dir: [number, number] = [Math.cos(a), Math.sin(a)];
-  const across = Math.abs(dir[1]) * half[0] + Math.abs(dir[0]) * half[1], along = Math.abs(dir[0]) * half[0] + Math.abs(dir[1]) * half[1];
-  const wide = Array.from({ length: n }, (_, i) => 0.55 + 1.1 * hash(i, seed, 21));
-  const all = wide.reduce((x, y) => x + y, 0);
-  const cut = new Float32Array(RING_STRIPS + 1).fill(1e3);
-  cut[0] = -across - 0.02;
-  for (let i = 0, s = 0; i < n; i++) cut[i + 1] = i === n - 1 ? across + 0.02 : -across + ((s += wide[i]) / all) * across * 2;
-  const order = Array.from({ length: n }, (_, i) => i).sort((x, y) => hash(x, seed, 22) - hash(y, seed, 22));
-  const side: number[] = [], give: number[] = [], turn: number[] = [];
-  let way = 1;
-  for (let i = 0; i < n; i++) {
-    if (hash(i, seed, 23) > 0.18) way = -way;
-    side.push(way);
-    give.push(0.35 + 1.1 * hash(i, seed, 24));
-    turn.push((order.indexOf(i) / Math.max(1, n - 1)) ** 1.5);
-  }
-  return { count: n, dir, cut, side, give, turn, joint: along + 0.03, reach: along * 2 + 0.55 };
-}
-
 /* =========================================================================== pieces/ring/paint */
 
 /*
- Nothing here is a colour until the last pass: rings and drawers add up how much black and how much red ink a pixel
- has seen while the shutter was open. Neighbours share each edge pixel, part and counterpart, so the parts always
- add up to the whole letter and there is no seam to hide.
+ Rings are painted straight in their colours, each by the shortest way: closed ones flat, resting ones from the edge
+ itself, fast ones from running sums. Then the cuts are gone over with a pen a few pixels wide that sees both
+ neighbours, part and counterpart, so the parts always add up to the whole letter and there is no seam to hide.
+ Loops that run once or not at all stand where one would write if: some machines work through both sides of an if.
 */
-const RING_SEGMENTS = 96;
-/** The rings run on beyond the stage; the paper in the drawers is this much larger on every side. */
-const RING_RIM = 0.7;
+const RING_SEGMENTS = 120;
+/** plain: at rest and not the red one. join: a cut between two that rest; seam: any other cut. */
+type RingWay = 'flat' | 'plain' | 'rest' | 'fast' | 'join' | 'seam';
 
 const ringVert = `#version 300 es
 precision highp float;
 uniform vec2 halfs;
 uniform vec2 centre;
 uniform vec2 rim;     // inner and outer radius
-uniform float px;
 void main() {
   int k = gl_VertexID / 2;
-  float a = float(k == ${RING_SEGMENTS} ? 0 : k) * ${(Math.PI * 2 / RING_SEGMENTS).toFixed(9)};
-  float r = gl_VertexID % 2 == 0 ? max(0.0, rim.x - 2.0 * px) : (rim.y + px) * ${(1 / Math.cos(Math.PI / RING_SEGMENTS)).toFixed(6)};
+  float a = float(k == ${RING_SEGMENTS} ? 0 : k) * ${((Math.PI * 2) / RING_SEGMENTS).toFixed(9)};
+  float r = gl_VertexID % 2 == 0 ? rim.x : rim.y * ${(1 / Math.cos(Math.PI / RING_SEGMENTS)).toFixed(6)};
   vec2 p = (centre + vec2(cos(a), sin(a)) * r) / halfs;
   gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
 }`;
-const ringHead = (drain: boolean) => `#version 300 es
+const ringFlatFrag = `#version 300 es
+precision highp float;
+out vec4 o;
+uniform vec4 flat_;
+void main() { o = flat_; }`;
+const ringFrag = (way: Exclude<RingWay, 'flat'>) => `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
 out vec4 o;
 uniform vec2 halfs;
 uniform vec2 centre;
-uniform vec2 rim;
-uniform vec2 ends;    // 1 where another ring follows, 0 at the middle and at the rim
 uniform float px;
-uniform vec3 pose;    // cos, sin, and the angle swept while the shutter is open
-uniform vec3 red;     // is this the red one; how much of it is black again; where that begins
-uniform float page;   // which of two pictures this is
-const float TAU = 6.2831853;
-// From the pixel, not from the mesh: two rings that share an edge must agree on it to the last digit.
-vec2 here() { return vec2(gl_FragCoord.x * px, 2.0 * halfs.y - gl_FragCoord.y * px) - halfs - centre; }
-void lay(float c, vec2 l, float r) {
-  c *= mix(1.0, clamp((r - rim.x) / px + 0.5, 0.0, 1.0), ends.x) * mix(step(r, rim.y), clamp((rim.y - r) / px + 0.5, 0.0, 1.0), ends.y);
-${drain ? `  // The red runs out along the arc.
-  float a = fract(atan(l.y, l.x) / TAU - red.z);
-  float hot = red.x * (1.0 - clamp((red.y - a) * TAU * max(r, px) / px + 0.5, 0.0, 1.0));` : '  float hot = red.x;'}
-  vec2 k = vec2(c * (1.0 - hot), c * hot);
-  o = page < 0.5 ? vec4(k, 0.0, 0.0) : vec4(0.0, 0.0, k);
-}
-`;
-/** Standing still or nearly so: the edge itself, straight from the distance field. */
-const ringNearFrag = (drain: boolean) => `${ringHead(drain)}
+uniform vec4 cut[2];    // of this ring and of the one outside it: from, to; where it begins in the letter, how much wider it is there
+uniform vec4 pose[2];   // cos, sin, the angle swept while the shutter is open, and how far the ring's ink runs out along it
+uniform vec4 goal[2];   // what it runs out into: 1 a closed ring of ink, 0 of paper; which way it trails; is it red; is it there
+uniform vec3 red;       // how much of its width is red; the stretch of it that stays black
 uniform sampler2D field;
-uniform vec4 box;     // the letter's bitmap, seen from the middle of the rings
-uniform float taps;
-void main() {
-  vec2 q = here();
-  float r = length(q);
-  vec2 l = vec2(q.x * pose.x + q.y * pose.y, q.y * pose.x - q.x * pose.y);
-  float part = pose.z / taps;
-  float c = 0.0;
-  for (int k = 0; k < 5; k++) {
-    if (float(k) >= taps) break;
-    float a = (float(k) + 0.5) * part - 0.5 * pose.z;
-    vec2 t = vec2(l.x - l.y * a, l.y + l.x * a);
-    vec2 u = (t - box.xy) / box.zw * 0.5 + 0.5;
-    vec4 f = textureLod(field, u, 0.0);
-    vec2 in_ = step(abs(u - 0.5), vec2(0.5));
-    c += in_.x * in_.y * clamp(0.5 - f.x / (px + part * abs(f.z * l.x - f.y * l.y)), 0.0, 1.0);
-  }
-  lay(c / taps, l, r);
-}`;
-/** Fast: the ink on the arc that went by, as the difference of two running sums. Exact for any speed. */
-const ringFastFrag = `${ringHead(false)}
 uniform sampler2D sums;
-uniform vec2 table;   // radius the table reaches, its rows
-// Interpolated by hand: 32-bit textures do not filter everywhere.
+uniform vec4 box;       // the letter's bitmap, seen from the middle of the rings
+uniform vec2 table;     // radius the table reaches, its rows
+uniform vec4 ink;
+uniform vec4 paper;
+uniform vec4 accent;
+uniform vec4 flats[3];  // the three once more, as they go to the screen
+const float TAU = 6.2831853;
+${glslKit}
+${way !== 'fast' && way !== 'seam' ? '' : `// Interpolated by hand: 32-bit textures do not filter everywhere.
 vec2 summed(float turns, int row) {
   float n = ${RING_TURN}.0;
   float whole = floor(turns);
@@ -2363,118 +2412,102 @@ vec2 summed(float turns, int row) {
   int c = int(i);
   vec2 a = vec2(texelFetch(sums, ivec2(c, row), 0).r, texelFetch(sums, ivec2(c, row + 1), 0).r);
   vec2 b = vec2(texelFetch(sums, ivec2(c + 1, row), 0).r, texelFetch(sums, ivec2(c + 1, row + 1), 0).r);
-  vec2 e = whole == 0.0 ? vec2(0.0) : vec2(texelFetch(sums, ivec2(${RING_TURN}, row), 0).r, texelFetch(sums, ivec2(${RING_TURN}, row + 1), 0).r);
-  return mix(a, b, x - i) + whole * e;
+  vec2 e = vec2(0.0);
+  int past = whole == 0.0 ? 0 : 1;
+  for (int k = 0; k < 1 && k < past; k++) e = whole * vec2(texelFetch(sums, ivec2(${RING_TURN}, row), 0).r, texelFetch(sums, ivec2(${RING_TURN}, row + 1), 0).r);
+  return mix(a, b, x - i) + e;
+}
+// The ink on the arc that went by, as the difference of two running sums. Exact for any speed.
+// Running out: any ink on that arc is enough to fill it (or any paper to empty it), and the edge stays sharp.
+float inkFast(vec4 p, vec2 way, float turn, float at, float r) {
+  float soft = max(p.z, px / max(r, px));
+  float w = max(p.w * TAU, soft);
+  float mid = turn - way.y * 0.5 * (w - soft) / TAU;
+  float y = clamp(at / table.x * table.y - 0.5, 0.0, table.y - 1.001);
+  float j = floor(y);
+  vec2 s = (summed(mid + w * 0.5 / TAU, int(j)) - summed(mid - w * 0.5 / TAU, int(j))) / (w / TAU * ${RING_TURN}.0);
+  float f = clamp(mix(s.x, s.y, y - j), 0.0, 1.0);
+  float c = way.x > 0.5 ? clamp(f * w / soft, 0.0, 1.0) : 1.0 - clamp((1.0 - f) * w / soft, 0.0, 1.0);
+  return mix(c, way.x, smoothstep(0.93, 1.0, p.w));
+}`}
+${way === 'fast' ? '' : `// Standing still or nearly so: the edge itself, straight from the distance field.
+float inkRest(vec4 p, vec2 l, int taps) {
+  float c = 0.0;
+  float part = p.z / float(taps);
+  for (int k = 0; k < 5 && k < taps; k++) {
+    float a = (float(k) + 0.5) * part - 0.5 * p.z;
+    vec2 u = (vec2(l.x - l.y * a, l.y + l.x * a) - box.xy) / box.zw * 0.5 + 0.5;
+    vec4 f = textureLod(field, u, 0.0);
+    vec2 in_ = step(abs(u - 0.5), vec2(0.5));
+    c += in_.x * in_.y * clamp(0.5 - f.x / (px + part * abs(f.z * l.x - f.y * l.y)), 0.0, 1.0);
+  }
+  return c / float(taps);
+}`}
+// Black and red ink of one of the two rings at this pixel.
+vec2 inkOf(int i, vec2 q, float r) {
+  vec4 p = pose[i];
+  float at = cut[i].z + (r - cut[i].x) * cut[i].w;   // the same place in the letter
+  vec2 l = vec2(q.x * p.x + q.y * p.y, q.y * p.x - q.x * p.y) * (at / max(r, 0.00001));
+  float arc = p.z * r / px;
+${way === 'plain' ? '' : '  float turn = fract(atan(l.y, l.x + 0.0000001) / TAU);\n'}  float c = ${way === 'plain' || way === 'rest' || way === 'join' ? 'inkRest(p, l, arc < 0.6 ? 1 : arc < 2.5 ? 3 : 5)' : way === 'fast' ? 'inkFast(p, goal[i].xy, turn, at, r)' : '0.0'};
+${way === 'seam' ? `  if (p.w <= 0.0 && arc < 6.0) c = inkRest(p, l, arc < 0.6 ? 1 : arc < 2.5 ? 3 : 5);
+  else c = inkFast(p, goal[i].xy, turn, at, r);
+` : ''}${way === 'seam' || way === 'join' ? '  c *= goal[i].w;\n' : ''}  float hot = 0.0;
+${way === 'plain' ? '' : `  if (goal[i].z > 0.5) {
+    // Red drains towards the outer cut and stays there as a line. Scraps are never red.
+    hot = clamp((r - cut[i].y + red.x * (cut[i].y - cut[i].x + px)) / px + 0.5, 0.0, 1.0);
+    float run = p.w + 0.5 * p.z / TAU;
+    float a = fract(turn - red.y);
+    if (a > (goal[i].y > 0.0 ? run : 0.0) && a < red.z - (goal[i].y > 0.0 ? 0.0 : run)) hot = 0.0;
+  }
+`}  return vec2(c * (1.0 - hot), c * hot);
 }
 void main() {
-  vec2 q = here();
+  vec2 q = vec2(gl_FragCoord.x * px, 2.0 * halfs.y - gl_FragCoord.y * px) - halfs - centre;
   float r = length(q);
-  vec2 l = vec2(q.x * pose.x + q.y * pose.y, q.y * pose.x - q.x * pose.y);
-  float a = atan(l.y, l.x) / TAU;
-  float w = pose.z / TAU;
-  float y = clamp(r / table.x * table.y - 0.5, 0.0, table.y - 1.001);
-  float j = floor(y);
-  vec2 s = (summed(a + w * 0.5, int(j)) - summed(a - w * 0.5, int(j))) / (w * ${RING_TURN}.0);
-  lay(clamp(mix(s.x, s.y, y - j), 0.0, 1.0), l, r);
-}`;
-
-const drawerVert = `#version 300 es
-precision highp float;
-uniform vec2 halfs;
-uniform vec2 dir;
-uniform vec2 rim;     // the two long edges
-uniform float px;
-uniform float joint;
-void main() {
-  vec2 at = vec2((gl_VertexID % 2 == 0 ? -1.0 : 1.0) * joint * 1.05, gl_VertexID < 2 ? rim.x - px : rim.y + px);
-  vec2 p = (dir * at.x + vec2(-dir.y, dir.x) * at.y) / halfs;
-  gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
-}`;
-/** This picture and the next lie end to end in the same drawer. */
-const drawerFrag = `#version 300 es
-precision highp float;
-out vec4 o;
-uniform vec2 halfs;
-uniform vec2 dir;
-uniform vec2 rim;
-uniform float px;
-uniform float reach;
-uniform vec3 pull;    // shift, smear, side
-uniform float taps;
-uniform float joint;
-uniform vec2 sheet;   // half the paper, which is larger than the stage
-uniform vec2 dots;    // and its pixels
-uniform sampler2D pages;
-void main() {
-  vec2 q = vec2(gl_FragCoord.x * px, 2.0 * halfs.y - gl_FragCoord.y * px) - halfs;
-  vec2 at = vec2(dot(q, dir), dot(q, vec2(-dir.y, dir.x))); // along and across the drawer
-  vec2 c = vec2(0.0);
-  float part = pull.y / taps;
-  float lod = part > px ? log2(part / px) + 0.9 : 0.0; // each look is as wide as the way to the next
-  for (int k = 0; k < 18; k++) {
-    if (float(k) >= taps) break;
-    float x = pull.x + (float(k) + 0.5) * part - 0.5 * pull.y;
-    // Only one end of the drawer can be at this place.
-    float next = step((at.x - x) * pull.z, -joint);
-    vec2 p = dir * (at.x - x + next * pull.z * reach) + vec2(-dir.y, dir.x) * at.y;
-    vec2 u = vec2(sheet.x + p.x, sheet.y - p.y) / (px * dots);
-    vec2 in_ = clamp((0.5 - abs(u - 0.5)) * dots / max(part / px, 1.0), 0.0, 1.0);
-    vec4 f = textureLod(pages, u, lod) * in_.x * in_.y;
-    c += mix(f.xy, f.zw, next);
+  vec2 c = inkOf(0, q, r);
+${way === 'seam' || way === 'join' ? '  c = mix(c, inkOf(1, q, r), clamp((r - cut[0].y) / px + 0.5, 0.0, 1.0));\n' : ''}  float all = c.x + c.y;
+  // Flat colour is copied; only pixels on an edge are mixed, in linear light.
+  int mixed = all < 0.004 || (all > 0.996 && min(c.x, c.y) < 0.002) ? 0 : 1;
+  o = all < 0.5 ? flats[1] : c.x > c.y ? flats[0] : flats[2];
+  for (int k = 0; k < 1 && k < mixed; k++) {
+    vec4 s = ink * c.x + accent * c.y + paper * max(0.0, 1.0 - all);
+    vec3 v = s.a > 0.0 ? toSrgb(s.rgb / s.a) : vec3(0.0);
+    o = vec4((v + dither(gl_FragCoord.xy)) * s.a, s.a);
   }
-  float w = clamp((at.y - rim.x) / px + 0.5, 0.0, 1.0) * clamp((rim.y - at.y) / px + 0.5, 0.0, 1.0);
-  o = vec4(c / taps * w, 0.0, 0.0);
-}`;
-const ringDoneVert = `#version 300 es
-out vec2 uv;
-void main() {
-  uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-  gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
-}`;
-const ringDoneFrag = `#version 300 es
-precision highp float;
-in vec2 uv;
-out vec4 o;
-uniform sampler2D seen;
-uniform vec4 ink;
-uniform vec4 paper;
-uniform vec4 accent;
-${glslKit}
-void main() {
-  vec2 c = textureLod(seen, uv, 0.0).xy;
-  // The eye sees one thousandth of white in black, so the last thousandths are given back to the ink.
-  float bare = clamp((1.0 - c.x - c.y - 0.008) / 0.984, 0.0, 1.0);
-  c *= (1.0 - bare) / max(c.x + c.y, 0.0001);
-  vec4 s = ink * c.x + accent * c.y + paper * bare;
-  vec3 v = s.a > 0.0 ? toSrgb(s.rgb / s.a) : vec3(0.0);
-  o = vec4((v + dither(gl_FragCoord.xy)) * s.a, s.a);
 }`;
 
 /** One cut letter on the graphics card. */
 interface RingFace { glyph: RingGlyph; cut: RingCut; field: Tex; sums: Tex }
-/** One picture of it: the angle of every ring, how far it sweeps, and the red. */
-interface RingPicture { face: RingFace | null; angle: Float64Array; sweep: Float64Array; red: number; drain: number; from: number }
+/** One picture of it. */
+interface RingPicture {
+  face: RingFace | null;
+  centre: [number, number];
+  edge: Float32Array;
+  angle: Float64Array;
+  sweep: Float64Array;
+  /** How far the ink has run out along each ring, 0 to 1, and which way it trails. */
+  run: Float64Array;
+  trail: Float64Array;
+  red: number;
+  /** Width of the red, as a part of its ring. */
+  hot: number;
+}
+
+const ringScreen = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
 
 class RingPress {
   readonly g: GL;
-  private near: Program;
-  private runs: Program;
-  private fast: Program;
-  private drawer: Program;
-  private done: Program;
-  private seen;
-  private pages: { tex: WebGLTexture; fbo: WebGLFramebuffer; width: number; height: number };
-  private kept = '';
+  private ways: Record<RingWay, Program>;
+  private cut = new Float32Array(8);
+  private pose = new Float32Array(8);
+  private goal = new Float32Array(8);
+  private flats = new Float32Array(12);
 
   constructor(canvas: HTMLCanvasElement) {
-    const g = (this.g = new GL(canvas)), { gl } = g;
-    this.near = g.program(ringVert, ringNearFrag(false));
-    this.runs = g.program(ringVert, ringNearFrag(true));
-    this.fast = g.program(ringVert, ringFastFrag);
-    this.drawer = g.program(drawerVert, drawerFrag);
-    this.done = g.program(ringDoneVert, ringDoneFrag);
-    this.seen = g.target(4, 4, { float: true, linear: false });
-    this.pages = { tex: gl.createTexture()!, fbo: gl.createFramebuffer()!, width: 0, height: 0 };
+    const g = (this.g = new GL(canvas));
+    const make = (way: Exclude<RingWay, 'flat'>) => g.program(ringVert, ringFrag(way));
+    this.ways = { flat: g.program(ringVert, ringFlatFrag), plain: make('plain'), rest: make('rest'), fast: make('fast'), join: make('join'), seam: make('seam') };
   }
 
   /** 32-bit numbers: a running sum needs all its digits. Read with texelFetch only. */
@@ -2489,81 +2522,47 @@ class RingPress {
     return { tex, width, height };
   }
 
-  /** Forget the two pictures in the drawers. */
-  stale() { this.kept = ''; }
-
-  private rings(p: RingPicture, page: number, halfs: readonly number[], px: number) {
-    if (!p.face) return;
-    const { gl } = this.g, { cut, glyph, field, sums } = p.face;
-    const far = cut.edge[cut.count];
-    for (let i = 0; i < cut.count; i++) {
-      const arc = (p.sweep[i] * cut.edge[i + 1]) / px;
-      const hot = i === p.red && p.drain < 1, runs = hot && p.drain > 0;
-      (runs ? this.runs : arc > 6 ? this.fast : this.near).use({
-        halfs, centre: cut.centre, rim: [cut.edge[i], cut.edge[i + 1]], ends: [i ? 1 : 0, i < cut.count - 1 ? 1 : 0], px,
-        pose: [Math.cos(p.angle[i]), Math.sin(p.angle[i]), p.sweep[i]], red: [hot ? 1 : 0, p.drain, p.from], page,
-        field, box: [glyph.box[0] - cut.centre[0], glyph.box[1] - cut.centre[1], glyph.box[2], glyph.box[3]], taps: arc < 0.6 ? 1 : 5,
-        sums, table: [far, cut.rows],
-      });
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, (RING_SEGMENTS + 1) * 2);
-    }
-  }
-
-  /** Both pictures into one texture: this one in the first two channels, the next one in the others. */
-  private print(now: RingPicture, next: RingPicture, halfs: readonly number[], px: number, key: string) {
-    const { g, pages } = this, { gl } = g, rim = Math.round(RING_RIM / px), w = g.canvas.width + rim * 2, h = g.canvas.height + rim * 2;
-    const mark = `${key}|${w}x${h}|${now.angle}|${now.sweep}|${now.drain}|${next.angle}`;
-    if (mark === this.kept) return;
-    this.kept = mark;
-    const all = halfs.map((v) => v + rim * px);
-    if (pages.width !== w || pages.height !== h) {
-      Object.assign(pages, { width: w, height: h });
-      gl.bindTexture(gl.TEXTURE_2D, pages.tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, pages.fbo);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pages.tex, 0);
-    }
-    g.begin(pages);
-    g.blend('add');
-    this.rings(now, 0, all, px);
-    this.rings(next, 1, all, px);
-    gl.bindTexture(gl.TEXTURE_2D, pages.tex);
-    gl.generateMipmap(gl.TEXTURE_2D);
-  }
-
-  /** `pull` holds shift and smear for each drawer, or nothing while they are shut. */
-  draw(now: RingPicture, next: RingPicture, halfs: readonly number[], strips: RingStrips, pull: Float64Array | null, colours: Record<'ink' | 'paper' | 'accent', number[]>, quality: number, key: string) {
-    const { g } = this, { gl } = g;
-    const px = 2 / Math.min(g.canvas.width, g.canvas.height);
-    if (pull) this.print(now, next, halfs, px, key);
-    g.resize(this.seen, g.canvas.width, g.canvas.height);
-    g.begin(this.seen);
-    g.blend('add');
-    if (!pull) this.rings(now, 0, halfs, px);
-    else for (let j = 0; j < strips.count; j++) {
-      const smear = pull[j * 2 + 1];
-      this.drawer.use({
-        halfs, dir: strips.dir, rim: [strips.cut[j], strips.cut[j + 1]], px, reach: strips.reach, joint: strips.joint,
-        sheet: halfs.map((v) => v + Math.round(RING_RIM / px) * px), dots: [this.pages.width, this.pages.height],
-        pull: [pull[j * 2], smear, strips.side[j]], taps: smear < px * 0.3 ? 1 : Math.min(Math.round(12 + 6 * quality), Math.ceil(smear / px / 1.5) + 1), pages: this.pages,
-      });
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    }
+  draw(p: RingPicture, halfs: readonly number[], colours: Record<'ink' | 'paper' | 'accent', number[]>) {
+    const { g, cut, pose, goal, flats } = this, { gl } = g, { face } = p;
+    [colours.ink, colours.paper, colours.accent].forEach((c, i) => {
+      for (let k = 0; k < 3; k++) flats[i * 4 + k] = c[3] > 0 ? ringScreen(c[k] / c[3]) * c[3] : 0;
+      flats[i * 4 + 3] = c[3];
+    });
     g.blend('off');
-    g.begin(null, null);
-    this.done.use({ seen: this.seen, ...colours });
-    g.draw();
+    g.begin(null, [flats[4], flats[5], flats[6], flats[7]]);
+    if (!face) return; // nothing to say: bare paper
+    const { glyph } = face, own = face.cut, n = own.count, px = 2 / Math.min(g.canvas.width, g.canvas.height);
+    const shared = {
+      halfs, centre: p.centre, px, cut, pose, goal, red: [p.hot, own.scrap[0], p.red === own.red ? own.scrap[1] : 0], field: face.field, sums: face.sums,
+      box: [glyph.box[0] - own.centre[0], glyph.box[1] - own.centre[1], glyph.box[2], glyph.box[3]], table: [own.edge[n], own.rows], ...colours, flats,
+    };
+    /** Ring i as the inner (0) or outer (1) of the two the pen can see. */
+    const put = (i: number, k: number) => {
+      const last = Math.min(i, n - 1), from = p.edge[last], to = p.edge[last + 1];
+      cut.set([from, to, own.edge[last], (own.edge[last + 1] - own.edge[last]) / Math.max(1e-6, to - from)], k * 4);
+      pose.set([Math.cos(p.angle[last]), Math.sin(p.angle[last]), p.sweep[last], p.run[last]], k * 4);
+      goal.set([last === 0 || (last - own.red) % 2 === 0 ? 1 : 0, p.trail[last], last === p.red ? 1 : 0, i < n ? 1 : 0], k * 4);
+    };
+    let flat_ = colours.ink;
+    const ring = (way: RingWay, from: number, to: number) => {
+      this.ways[way].use({ ...shared, rim: [Math.max(0, from), to], flat_ });
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, (RING_SEGMENTS + 1) * 2);
+    };
+    const rests = (i: number) => i >= n || (p.run[i] <= 0 && (p.sweep[i] * p.edge[i + 1]) / px < 6);
+    for (let i = 0; i < n; i++) {
+      put(i, 0);
+      const c = goal[0] < 0.5 ? 1 : goal[2] > 0.5 ? 2 : 0;
+      flat_ = [flats[c * 4], flats[c * 4 + 1], flats[c * 4 + 2], flats[c * 4 + 3]];
+      ring(p.run[i] >= 1 ? 'flat' : !rests(i) ? 'fast' : i === p.red ? 'rest' : 'plain', p.edge[i], p.edge[i + 1]);
+    }
+    for (let i = 0; i < n; i++) {
+      put(i, 0);
+      put(i + 1, 1);
+      ring(rests(i) && rests(i + 1) ? 'join' : 'seam', p.edge[i + 1] - 0.75 * px, p.edge[i + 1] + 0.75 * px);
+    }
   }
 
-  dispose() {
-    this.g.gl.deleteTexture(this.pages.tex);
-    this.g.gl.deleteFramebuffer(this.pages.fbo);
-    this.g.dispose();
-  }
+  dispose() { this.g.dispose(); }
 }
 
 /* ============================================================================ pieces/ring/hand */
@@ -2586,10 +2585,9 @@ interface RingHands {
   want: number;
   idle: number;
   next: number;
-  /** The ring touched last is the red one; once home it turns black, from here on, this far. */
+  /** The ring touched last is the red one; once home its red shrinks to a line, this far. */
   red: number;
   drain: number;
-  from: number;
   wait: number;
 }
 const RING_DT = 1 / 240;
@@ -2602,8 +2600,8 @@ interface RingRoom {
   /** Which ring lies under this point, and at what angle. -1 = none. */
   at: (x: number, y: number, when: number) => [ring: number, angle: number];
   script: (t: number, out: Float64Array) => void;
-  red: (t: number) => { ring: number; drain: number; from: number };
-  /** May a hand reach in now? Not while the drawers run. */
+  red: (t: number) => { ring: number; drain: number };
+  /** May a hand reach in now? Not while the circles are closed. */
   open: (t: number) => boolean;
   mass: () => number;
   kick: () => number;
@@ -2624,7 +2622,7 @@ function ringHands(room: RingRoom): SimSpec<RingHands> {
   };
   return {
     dt, every: 60,
-    init: () => ({ owned: false, when: 0, a: new Float64Array(RING_MAX), v: new Float64Array(RING_MAX), state: new Uint8Array(RING_MAX), aim: new Float64Array(RING_MAX), held: -1, down: false, px: 0, want: 0, idle: 0, next: 0, red: 0, drain: 0, from: 0, wait: 0 }),
+    init: () => ({ owned: false, when: 0, a: new Float64Array(RING_MAX), v: new Float64Array(RING_MAX), state: new Uint8Array(RING_MAX), aim: new Float64Array(RING_MAX), held: -1, down: false, px: 0, want: 0, idle: 0, next: 0, red: 0, drain: 0, wait: 0 }),
     clone: (s) => ({ ...s, a: s.a.slice(), v: s.v.slice(), state: s.state.slice(), aim: s.aim.slice() }),
     advance(s, t, input: InputTrack) {
       const touch = input.at(t), press = touch.down && !s.down && (s.owned || room.open(t));
@@ -2639,14 +2637,13 @@ function ringHands(room: RingRoom): SimSpec<RingHands> {
             s.v[i] = (s.a[i] - before[i]) / dt;
             s.state[i] = Math.abs(s.a[i]) < 0.05 && Math.abs(s.v[i]) < 1.5 ? 1 : 0;
           }
-          Object.assign(s, { owned: true, red: room.red(t).ring, drain: room.red(t).drain, from: room.red(t).from });
+          Object.assign(s, { owned: true, red: room.red(t).ring, drain: room.red(t).drain });
         }
         s.held = ring;
         s.px = angle;
         s.want = s.a[ring];
         s.red = ring;
         s.drain = 0;
-        s.from = angle;
         s.state[ring] = s.state[ring] === 1 ? 1 : 0;
       }
       if (touch.down === false || press || s.held >= 0) s.down = touch.down;
@@ -2808,7 +2805,8 @@ function linear(css: string): [number, number, number, number] {
 /**
  * Ring: one enormous letter, cut into concentric rings around a point that is not its middle, the rings turned out of
  * phase. They are worked like the wheels of a safe: turn, stop, turn back, almost, and home one after the other.
- * The last one is the red one. Then the letter is cut a second time, straight, and drawn out like drawers.
+ * The last one is the red one, and it leaves a line where it was cut. Then all rings run at once, in simple ratios, so
+ * fast that ink and paper close into full circles: for a moment the letter is a target, and stands perfectly still.
  */
 const params = {
   text: text('R', '文字', { max: 40, hint: '一個字最有份量；空格分開的詞會一個接一個上場，最多四個' }),
@@ -2822,12 +2820,13 @@ const params = {
   cy: num(0.35, '圓心上下', { min: -0.9, max: 0.9, step: 0.01 }),
   mass: num(0.6, '輕重差', { min: 0, max: 1, step: 0.05, hint: '大：外圈沉、內圈輕快；0：每環一樣' }),
   kick: num(0.6, '咬合力道', { min: 0, max: 1, step: 0.05, hint: '歸位那一下的震動，會傳到隔壁的環' }),
-  strips: num(9, '退場條數', { min: 3, max: 14, step: 1, hint: '退場時切成幾條抽屜' }),
+  trace: num(0.35, '紅線粗細', { min: 0, max: 1, step: 0.05, hint: '紅環歸位後，沿著切口留下的那條線；0 = 不留' }),
   shutter: num(200, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '拖影的長度，0 = 關閉' }),
 };
 
-const RING_STEP = 7.4;   // seconds from one scrambled picture to the next
-const RING_REST = 6.25;  // when the drawers open
+const RING_STEP = 8.4;   // seconds from one scrambled picture to the next
+const RING_REST = 6;      // when the rings pull back to run
+const RING_SWAP = 7.38;  // all circles are closed: nobody sees the next word come in
 const RING_VOICES = ['heavy', 'middle', 'light', 'red'] as const;
 
 function score(o: Values<typeof params>): Score {
@@ -2838,13 +2837,8 @@ function score(o: Values<typeof params>): Score {
     for (let k = 0; k < n; k++) for (const q of keys) if (!k || q.t > 0) out.push({ ...q, t: q.t + k * RING_STEP });
     return out;
   };
-  /** Ends at home, stays there, and is out again when the next picture has come in. */
-  const voice = (keys: Key[]) => phrase([...keys.map((q, i) => (i === keys.length - 1 ? { ...q, e: 'hold' as const } : q)), { t: RING_STEP, v: 1, e: [0.5, 0, 0.5, 1] }]);
-  const drawKeys: Key[] = [];
-  for (let k = 0; k < n; k++) {
-    const T = k * RING_STEP;
-    drawKeys.push({ t: T + RING_REST + 0.42, v: k, e: [0.62, 0, 0.16, 1] }, { t: T + RING_STEP - 0.18, v: k + 1, e: 'hold' });
-  }
+  /** Ends at home, stays there, and is out again behind the closed circles. */
+  const voice = (keys: Key[]) => phrase([...keys.map((q, i) => (i === keys.length - 1 ? { ...q, e: 'hold' as const } : q)), { t: RING_SWAP, v: 1, e: 'hold' }]);
   return {
     tracks: {
       heavy: { label: '外圈', each: 0.21, count: 3, keys: voice([
@@ -2863,14 +2857,18 @@ function score(o: Values<typeof params>): Score {
         { t: 0.03, v: 1, e: [0.4, 0, 0.6, 1] }, { t: 0.95, v: 1.05, e: [0.6, 0, 0.3, 1] }, { t: 1.75, v: 0.52, e: 'linear' }, { t: 2.9, v: 0.62, e: 'linear' }, { t: 3.42, v: 0.66, e: [0.6, 0, 0.25, 1] },
         { t: 3.98, v: -0.27, e: 'linear' }, { t: 4.16, v: -0.275, e: [0.55, 0, 0.8, 0.6] }, { t: 4.42, v: 0 },
       ]) },
-      drain: { label: '紅色退去', count: 1, keys: phrase([{ t: 0, v: 0, e: 'hold' }, { t: 4.72, v: 0, e: [0.6, 0, 0.2, 1] }, { t: 5.2, v: 1, e: 'hold' }, { t: RING_STEP, v: 0, e: 'hold' }]) },
-whole: { label: '整體轉動', unit: '°', count: 1, keys: phrase([{ t: 0, v: -1.5, e: 'hold' }, { t: 3.2, v: -1.5, e: [0.4, 0, 0.55, 1] }, { t: RING_REST, v: 0, e: 'hold' }, { t: RING_STEP, v: -1.5, e: 'hold' }]) },
-      slip: { label: '抽屜鬆動', each: 0.05, count: 2, keys: phrase([
-        { t: 0, v: 0, e: 'hold' }, { t: RING_REST, v: 0, e: [0.1, 0.9, 0.2, 1] }, { t: RING_REST + 0.16, v: 1, e: 'linear' }, { t: RING_REST + 0.42, v: 1.12, e: [0.6, 0, 0.2, 1] }, { t: RING_STEP - 0.1, v: 0, e: 'hold' },
-      ]) },
-      draw: { label: '抽屜抽出', each: 0.18, count: 2, keys: drawKeys },
+      drain: { label: '紅色退去', count: 1, keys: phrase([{ t: 0, v: 0, e: 'hold' }, { t: 4.66, v: 0, e: [0.7, 0, 0.15, 1] }, { t: 5.3, v: 1, e: 'hold' }, { t: RING_REST + 0.25, v: 1, e: [0.6, 0, 0.3, 1] }, { t: RING_REST + 0.62, v: 0, e: 'hold' }]) },
+      late: { label: '慢半拍', unit: '°', count: 1, keys: phrase([{ t: 0, v: 0, e: 'hold' }, { t: 4.42, v: 0, e: [0, 0.6, 0.2, 1] }, { t: 4.54, v: 3, e: 'linear' }, { t: 5.14, v: 2.7, e: [0.7, 0, 0.9, 0.6] }, { t: 5.26, v: 0, e: 'hold' }]) },
+      whole: { label: '整體轉動', unit: '°', count: 1, keys: phrase([{ t: 0, v: -1.5, e: 'hold' }, { t: 3.2, v: -1.5, e: [0.4, 0, 0.55, 1] }, { t: RING_REST - 0.1, v: 0, e: 'hold' }, { t: RING_SWAP, v: -1.5, e: 'hold' }]) },
+      run: { label: '一起跑', unit: '圈', count: 1, keys: [{ t: 0, v: 0, e: 'hold' }, ...Array.from({ length: n }, (_, k): Key[] => [
+        { t: k * RING_STEP + RING_REST, v: k, e: [0.45, 0, 0.35, 1] }, { t: k * RING_STEP + RING_REST + 0.5, v: k - 0.045, e: [0.7, 0, 0.45, 1] }, { t: (k + 1) * RING_STEP - 0.06, v: k + 1, e: 'hold' },
+      ]).flat()] },
+      close: { label: '拉成圓', each: 0.3, count: 2, keys: phrase([{ t: 0, v: 0, e: 'hold' }, { t: RING_REST + 0.48, v: 0, e: [0.7, 0, 0.5, 1] }, { t: RING_REST + 0.84, v: 1, e: 'hold' }, { t: RING_STEP, v: 0, e: 'hold' }]) },
+      thud: { label: '關上的震動', each: 0.035, keys: phrase([{ t: 0, v: 0, e: 'hold' }, { t: RING_REST + 0.98, v: 0, e: [0, 0.5, 0.3, 1] }, { t: RING_REST + 1.05, v: 1, e: [0.4, 0, 0.4, 1] }, { t: RING_REST + 1.18, v: -0.3, e: [0.4, 0, 0.4, 1] }, { t: RING_REST + 1.36, v: 0, e: 'hold' }]) },
+      next: { label: '換字', count: 1, keys: [{ t: RING_SWAP - 0.24, v: 0, e: [0.6, 0, 0.2, 1] }, ...Array.from({ length: n }, (_, k): Key[] => [{ t: k * RING_STEP + RING_SWAP + 0.24, v: k + 1, e: 'hold' }, ...(k + 1 < n ? [{ t: (k + 1) * RING_STEP + RING_SWAP - 0.24, v: k + 1, e: [0.6, 0, 0.2, 1] as Key['e'] }] : [])]).flat()] },
+      open: { label: '收回來', each: 0.26, count: 2, keys: phrase([{ t: 0, v: 0, e: 'hold' }, { t: RING_STEP - 0.78, v: 0, e: [0.3, 0, 0.2, 1] }, { t: RING_STEP - 0.36, v: 1, e: 'hold' }, { t: RING_STEP, v: 0, e: 'hold' }]) },
     },
-    marks: Array.from({ length: n }, (_, k) => k * RING_STEP).flatMap((T) => [{ t: T + 1.6, label: '差一點' }, { t: T + 2.5, label: '第一環到位' }, { t: T + 4.42, label: '紅環到位' }, { t: T + RING_REST, label: '切開' }]),
+    marks: Array.from({ length: n }, (_, k) => k * RING_STEP).flatMap((T) => [{ t: T + 1.6, label: '差一點' }, { t: T + 2.5, label: '第一環到位' }, { t: T + 4.42, label: '紅環到位' }, { t: T + 5.26, label: '慢半拍的那環' }, { t: T + RING_REST + 0.98, label: '變成靶' }]),
     hold: (n - 1) * RING_STEP + RING_REST - 0.05,
     end: n * RING_STEP,
   };
@@ -2883,7 +2881,6 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const { g } = press, { gl } = g;
   let faces: (RingFace | null)[] = [];
   let half: [number, number] = [1, 1];
-  let strips: RingStrips = ringStrips(half, 9, 1);
   const drop = (f: RingFace | null | undefined, all: boolean) => { if (f) { gl.deleteTexture(f.sums.tex); if (all) gl.deleteTexture(f.field.tex); } };
 
   /* ---- the score, read for one ring ---- */
@@ -2893,12 +2890,12 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let scoreKey = '';
   const readScore = () => {
     const s = host.score;
-    const key = JSON.stringify([s.tracks, faces.map((f) => f && [f.cut.away, f.cut.voice, f.cut.turn, [...f.cut.edge]]), host.opts.mass, host.opts.kick]);
+    const key = JSON.stringify([s.tracks, faces.map((f) => f && [f.cut.away, f.cut.voice, f.cut.turn, f.cut.late, f.cut.red, [...f.cut.edge]]), host.opts.mass, host.opts.kick]);
     if (key === scoreKey) return;
     scoreKey = key;
     sim.forget(0);
     starts = [0];
-    for (const k of s.tracks.draw.keys) if (k.v >= starts.length) starts.push(k.t + (s.tracks.draw.each ?? 0));
+    for (const k of s.tracks.heavy.keys) if (k.e === 'hold' && k.v === 1 && k.t > 0) starts.push(k.t);
     clicks = faces.map((f, n) => {
       const out: Click[] = [];
       f?.cut.away.forEach((away, ring) => {
@@ -2906,15 +2903,20 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         keys.forEach((k, i) => {
           if (!i || k.v !== 0 || keys[i - 1].v === 0) return;
           const t = k.t + each * f.cut.turn[ring];
-          if (t > starts[n] && t < (starts[n + 1] ?? 1e9)) out.push({ t, ring, push: -Math.sign(keys[i - 1].v * away) });
+          if (t > starts[n] + 1e-3 && t < (starts[n + 1] ?? 1e9)) out.push({ t, ring, push: -Math.sign(keys[i - 1].v * away) });
         });
+      });
+      if (f) s.tracks.late.keys.forEach((k, i, keys) => {
+        if (i && k.v === 0 && keys[i - 1].v !== 0 && k.t > starts[n] && k.t < (starts[n + 1] ?? 1e9)) out.push({ t: k.t, ring: f.cut.late, push: Math.sign(keys[i - 1].v * (f.cut.away[f.cut.red] || 1)) * 0.7 });
       });
       return out;
     });
   };
-  /** Which word is up: it counts as up when its last drawer is shut. */
+  /** Which word is up: they change places behind the closed circles. */
   const stepAt = (t: number) => { let k = 0; while (k + 1 < starts.length && t >= starts[k + 1] - 1e-6) k++; return k; };
 
+  /** Simple ratios, neighbours against each other: after one round of `run` every ring is back where it was. */
+  const ratio = (cut: RingCut, ring: number) => (ring % 2 ? 1 : -1) * [1, 2, 3, 2][cut.voice[ring]];
   /** Angle of one ring: the score, plus what the clicks around it do to it. */
   const angle = (step: number, ring: number, t: number) => {
     const f = faces[step % faces.length];
@@ -2922,6 +2924,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const { cut } = f;
     const { keys, each = 0 } = host.score.tracks[RING_VOICES[cut.voice[ring]]];
     let a = sampleKeys(keys, Math.max(starts[step], t - each * cut.turn[ring])) * cut.away[ring];
+    a += at(host.score, 'run', t) * ratio(cut, ring) * Math.PI * 2;
+    // The same step at the cut, whatever the size of the ring.
+    if (ring === cut.late) a += at(host.score, 'late', t) * Math.min(1, 0.66 / cut.edge[ring + 1]) * RING_RAD * -Math.sign(cut.away[cut.red] || 1);
     const kick = host.opts.kick * RING_RAD;
     for (const c of clicks[step % faces.length]) {
       const dt = t - c.t, far = Math.abs(c.ring - ring);
@@ -2942,11 +2947,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const k = wordAt(t), n = faces[k % faces.length]?.cut.count ?? 0;
       for (let i = 0; i < n; i++) out[i] = angle(k, i, Math.min(t, last()));
     },
-    red: (t) => ({ ring: faces[wordAt(t) % faces.length]?.cut.red ?? 0, drain: at(host.score, 'drain', Math.min(t, last())), from: 0 }),
-    open: (t) => {
-      const q = Math.min(t, last()), run = (i: number) => at(host.score, 'draw', q, i) - wordAt(t);
-      return run(0) <= 0 && run(1) <= 0;
-    },
+    red: (t) => ({ ring: faces[wordAt(t) % faces.length]?.cut.red ?? 0, drain: at(host.score, 'drain', Math.min(t, last())) }),
+    open: (t) => { const q = Math.min(t, last()); return at(host.score, 'close', q, 0) <= 0 && at(host.score, 'close', q, 1) <= 0; },
     mass: () => host.opts.mass,
     kick: () => host.opts.kick,
   }), host.input);
@@ -2959,10 +2961,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     return [r > cut.edge[cut.count] * 1.05 ? -1 : i, Math.atan2(dy, dx)];
   };
 
-  const picture = (): RingPicture => ({ face: null, angle: new Float64Array(RING_MAX), sweep: new Float64Array(RING_MAX), red: 0, drain: 0, from: 0.1 });
-  const now = picture(), next = picture();
+  const now: RingPicture = {
+    face: null, centre: [0, 0], edge: new Float32Array(RING_MAX + 1), angle: new Float64Array(RING_MAX), sweep: new Float64Array(RING_MAX),
+    run: new Float64Array(RING_MAX), trail: new Float64Array(RING_MAX), red: 0, hot: 1,
+  };
   let shown = 0;
-  const pull = new Float64Array(RING_STRIPS * 2);
 
   return {
     layout(changed) {
@@ -2973,22 +2976,20 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const fresh = ['*', 'size', 'font', 'text', 'cx', 'cy'].some((k) => changed.has(k));
       if (fresh || ['rings', 'uneven', 'seed'].some((k) => changed.has(k))) {
         const was = faces;
-        faces = steps.map((said, k) => {
-          const old = fresh ? null : was[k];
-          const glyph = old?.glyph ?? ringGlyph(said, o.font, half, [o.cx, o.cy], short * 0.85);
-          if (!glyph) return null;
-          const cut = ringCut(glyph, { rings: o.rings, uneven: o.uneven, cx: o.cx, cy: o.cy, seed: o.seed + 9 + k * 7, half });
-          return { glyph, cut, field: old?.field ?? g.texture({ data: glyph.field, width: glyph.width, height: glyph.height, channels: 4 }), sums: press.table(cut.sums, RING_TURN + 1, cut.rows) };
+        const glyphs = steps.map((said, k) => (fresh ? null : was[k]?.glyph) ?? ringGlyph(said, o.font, half, [o.cx, o.cy], short * 0.85));
+        const cuts = ringCuts(glyphs, { rings: o.rings, uneven: o.uneven, cx: o.cx, cy: o.cy, seed: o.seed, half });
+        faces = glyphs.map((glyph, k) => {
+          const cut = cuts[k];
+          if (!glyph || !cut) return null;
+          return { glyph, cut, field: (fresh ? null : was[k]?.field) ?? g.texture({ data: glyph.field, width: glyph.width, height: glyph.height, channels: 4 }), sums: press.table(cut.sums, RING_TURN + 1, cut.rows) };
         });
         was.forEach((f) => drop(f, fresh));
       }
-      strips = ringStrips(half, o.strips, o.seed);
-      press.stale();
       return Math.max(1, faces[0]?.cut.count ?? 1);
     },
     onInput: (t) => sim.forget(t),
     grab: (x, y) => ringUnder(x, y, shown)[0] >= 0,
-    draw({ t, clock, quality }) {
+    draw({ t, clock }) {
       const { opts: o, score: s } = host;
       readScore();
       const open = o.shutter / 360 / 24;
@@ -2997,37 +2998,34 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const lead = clock - Math.floor(clock / RING_DT + 1e-6) * RING_DT;
       const step = (shown = mine ? wordAt(mine.when) : stepAt(t));
       // In a hand the word stays up, so its slow turn ends where it always ends.
-      const whole = at(s, 'whole', mine ? Math.min(clock, last(), (starts[step + 1] ?? 1e9) - 0.02) : t) * RING_RAD, first = at(s, 'whole', 0) * RING_RAD;
-
+      const whole = at(s, 'whole', mine ? Math.min(clock, last(), (starts[step + 1] ?? 1e9) - 0.02) : t) * RING_RAD;
       now.face = faces[step % faces.length];
-      next.face = faces[(step + 1) % faces.length];
-      const cut = now.face?.cut, then = next.face?.cut;
-      for (let i = 0; cut && i < cut.count; i++) {
-        if (mine) { now.angle[i] = mine.a[i] + mine.v[i] * lead + whole; now.sweep[i] = Math.abs(mine.v[i]) * open; continue; }
-        const b = angle(step, i, t - open / 2), c = angle(step, i, t + open / 2);
-        now.angle[i] = (open ? (b + c) / 2 : b) + whole;
-        now.sweep[i] = Math.abs(c - b);
-      }
-      for (let i = 0; then && i < then.count; i++) next.angle[i] = then.away[i] * sampleKeys(s.tracks[RING_VOICES[then.voice[i]]].keys, 0) + first;
-      now.red = mine ? mine.red : cut?.red ?? 0;
-      now.drain = mine ? mine.drain : at(s, 'drain', t);
-      now.from = mine ? mine.from / (Math.PI * 2) : 0.1;
-      next.red = then?.red ?? 0;
-
-      let running = false;
-      if (!mine) {
-        const shift = (j: number, q: number) => {
-          const d = clamp(at(s, 'draw', q, strips.turn[j]) - step, 0, 1);
-          return strips.side[j] * (strips.reach * d + at(s, 'slip', q, strips.turn[j]) * strips.give[j] * 0.2);
-        };
-        for (let j = 0; j < strips.count; j++) {
-          const b = shift(j, Math.max(starts[step], t - open / 2)), c = shift(j, t + open / 2);
-          pull[j * 2] = (b + c) / 2;
-          pull[j * 2 + 1] = Math.abs(c - b);
-          if (b || c) running = true;
+      const cut = now.face?.cut;
+      if (cut) {
+        // While all circles are closed, the cuts of one word glide over to those of the next.
+        const glide = mine ? step : at(s, 'next', t), k = Math.floor(glide), from = faces[k % faces.length]?.cut ?? cut, to = faces[(k + 1) % faces.length]?.cut ?? cut, f = glide - k;
+        for (const a of [0, 1]) now.centre[a] = mix(from.centre[a], to.centre[a], f);
+        for (let i = 0; i <= cut.count; i++) {
+          // The last circle shuts and pushes its neighbours outwards, then theirs.
+          const push = mine || !i ? 0 : at(s, 'thud', t, Math.abs(i - 0.5 - cut.red) - 0.5) * 0.035 * o.kick * 0.7 ** Math.abs(i - 0.5 - cut.red);
+          now.edge[i] = mix(from.edge[i], to.edge[i], f) + push;
         }
+        for (let i = 0; i < cut.count; i++) {
+          now.trail[i] = -Math.sign(ratio(cut, i));
+          now.run[i] = 0;
+          if (mine) { now.angle[i] = mine.a[i] + mine.v[i] * lead + whole; now.sweep[i] = Math.abs(mine.v[i]) * open; continue; }
+          const b = angle(step, i, Math.max(starts[step], t - open / 2)), c = angle(step, i, t + open / 2);
+          const run = clamp(at(s, 'close', t, cut.join[i]) - at(s, 'open', t, cut.join[i]));
+          now.run[i] = run;
+          now.angle[i] = (open ? (b + c) / 2 : b) + whole;
+          // Ink that runs out keeps a sharp edge.
+          now.sweep[i] = run > 0 ? Math.min(Math.abs(c - b), 0.05) : Math.abs(c - b);
+        }
+        now.red = mine ? mine.red : cut.red;
+        const line = Math.min(1, (0.03 * o.trace) / (now.edge[now.red + 1] - now.edge[now.red]));
+        now.hot = mix(1, line, mine ? mine.drain : at(s, 'drain', t));
       }
-      press.draw(now, next, half, strips, running ? pull : null, { ink: linear(o.ink), paper: linear(o.paper), accent: linear(o.accent) }, quality, `${step}`);
+      press.draw(now, half, { ink: linear(o.ink), paper: linear(o.paper), accent: linear(o.accent) });
     },
     dispose() {
       faces.forEach((f) => drop(f, true));

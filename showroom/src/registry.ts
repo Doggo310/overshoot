@@ -25,7 +25,7 @@ export const categories: Category[] = [
   category('轉場', 'transitions', ['whip', 'burn', 'tear', 'leaf', 'yank', 'shatter', 'halftone', 'miura']),
   category('光與材質', 'light', ['sequin', 'mirror', 'polar', 'ferro', 'litho', 'vacuum', 'grain', 'caustic']),
   category('粒子與物理', 'physics', ['tilt', 'rope', 'domino', 'hum', 'swarm', 'hang', 'ink', 'sag']),
-  category('圖形動態', 'graphics'),
+  category('圖形動態', 'graphics', ['module', 'ring', 'construct', 'tally', 'strata', 'barrier', 'nest', 'plot']),
   category('UI 組件', 'ui'),
   category('版面與滾動敘事', 'layout'),
 ];
