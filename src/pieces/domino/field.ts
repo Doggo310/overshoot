@@ -351,7 +351,7 @@ export function dominoField(o: DominoLook, width: number, height: number): Domin
     const turn = ring[(ends[0].hit + 1) % n][0] < ring[ends[0].hit][0] ? 1 : -1;
     const walk = (from: number, d: number, to: number) => { const out: Way = []; for (let i = d > 0 ? from + 1 : from, z = 0; z < n; z++, i += d) { const j = ((i % n) + n) % n; out.push(ring[j]); if (j === ((d > 0 ? to : to + 1) + n) % n) break; } return out; };
     const round: Way = [ends[0].p, ...walk(ends[0].hit, turn, ends[1].hit), ends[1].p];
-    const lane = [-1, 1].map((s, e) => wedge[rowsIn - 1][e ? K + k : K - 1 - k]);
+    const lane = [-1, 1].map((_, e) => wedge[rowsIn - 1][e ? K + k : K - 1 - k]);
     const head: Way = [[x[lane[0]], y[lane[0]]]], tail: Way = [[x[lane[1]], y[lane[1]]]];
     const whole = new DominoLane([...head, ...round, ...tail], false, 0.08, 0.62);
     const begun = (rowsIn - 1) * o.gap, mid = whole.length / 2 + (rnd() - 0.5) * 13;

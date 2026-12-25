@@ -39,6 +39,27 @@ A transition is a piece with two `media` options, `from` and `to` (labels 「前
 - `poster` is the most telling moment of the change.
 - The pictures belong to somebody else: any photograph, screenshot, light or dark, must survive. Never rely on what is in them.
 
+## UI components
+
+A component is a piece somebody operates. It has a `value`, and two lives:
+
+- **Shown** (`live: false`, the default): a score and a demo pass as everywhere else. `demo` returns the touches of an invisible hand, `script` the values that arrive without one.
+- **In a product** (`live: true`): no demo, no score. It stands still at `value` and draws nothing until somebody touches it, a key is pressed or the page calls `set({ value })`; then the clock runs for `settle` seconds after the last input and stops again.
+
+What a definition adds:
+
+- `params: { ...controlParams, value: num(…) | flag(…) | text(…), … }`. `controlParams` brings `live`, `disabled` and `name`.
+- `control: control<Options>({ kind, label, range | choices | accept, spoken })`. `src/core/control.ts` puts a real, invisible `<input>` behind the picture: keyboard, screen readers, phone keyboards, `<form>` and native `input` events come from the browser. Do not handle keys yourself and do not add ARIA to the art.
+- `value(t)` on the renderer: the value at `clock` t. A drag moves it continuously; a signal has it at once, long before the picture has caught up. It must already be rounded to the step and inside the range.
+- Two sources, one mechanism. In the `Sim`, `input.at(t)` is the hand and `input.sent(t - dt, t)` are the values that arrived during this step (`{ t, value }`; for `kind: 'button'` the value is pressed or not). A signal sets the target and the same physics takes the picture there. No second animation path.
+- `layout(changed)` with `'value'` (or `'*'`) in it: build the simulation again, at rest at `opts.value`. **At rest the picture is a function of the value and the options, nothing else**, because the record is thrown away now and then. Every other option change also arrives together with `'value'`.
+- In live mode `t` stands at `score.hold` and `clock` starts at 0: camera and staging read `t`, everything that moves by hand reads `clock`. `host.live` tells them apart. The live stage has no camera move and no slow drift: when nothing happens, nothing is drawn.
+- `host.focused`: the keyboard is here. Draw it as part of the design, unmistakable, at least 3:1 against what is around it.
+- `disabled` looks out of service at a glance and stays readable.
+- `grab(x, y)` covers the part one would really take hold of, and never less than 44 px on a finger. `touch: 'none'` answers at once; `'pan-y'` lets the page scroll and waits until a finger has clearly gone sideways.
+
+Judge it twice: as a film at 700×450, and as a control at the size somebody would really put on a page (300 to 420 px wide), where the value has to be readable, every target reachable and the answer immediate.
+
 ## Looking at it
 
 `node tools/render.mjs <id> --frames 12` writes a contact sheet to `.render/<id>.png`; read the header of that file for all flags (`--at`, `--from/--to`, `--size`, `--opts`, `--take`, `--check`, `--bench`). WebGL runs on the CPU here and the machine is shared with other agents, so render small (600 px) while exploring and big only to inspect detail. Run several short renders rather than one long one. Use your own `--out` names inside `.render/<id>/`.

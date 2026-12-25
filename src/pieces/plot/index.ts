@@ -246,7 +246,7 @@ function mount(host: Host<Options>): Renderer {
       if (shown.shot < 0.5) return true;
       return rig.axle.some(([ax, ay], i) => Math.hypot(x * host.width - ax, y * host.height - ay) < rig.disc[i] + 14);
     },
-    draw({ t, clock, still, quality }) {
+    draw({ t, clock, still }) {
       const { opts: o, score: s, width: W, height: H } = host;
       if (swollen !== s) swell();
       if (simKey !== s) { simKey = s; sim.forget(0); }

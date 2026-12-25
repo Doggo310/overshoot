@@ -35,5 +35,5 @@ export const entry: Entry = {
   ],
   hand: '手伸進鋼索裡撥，波會一排一排傳出去；鏡頭跟著走，字會散開再回來',
   kind: 'video',
-  gpu: { film: [560, 930], phone: [560, 448], load: 5 },
+  gpu: { film: [560, 930], phone: [560, 560], load: 5 },
 };

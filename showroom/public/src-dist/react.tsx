@@ -4,6 +4,7 @@
  *
  *   <Overshoot of={ambiform} front="光影" side="時間" style={{ height: 480 }} />
  *   <Overshoot of={ambiform} time={progress * 6} />          由捲動、滑桿或影格決定時間
+ *   <Overshoot of={tape} live value={cm} onValue={setCm} />  UI 組件：由你的狀態決定值，手或鍵盤改變時通知你
  *   <Overshoot of={ambiform} play={open} ref={piece} />      piece.current 是作品本身，可以呼叫 replay()
  *
  * 選項直接寫成屬性，逐一比對內容，所以 score={{ … }} 寫在行內也不會重新掛載。增加或拿掉一個選項會從頭開始。
@@ -18,7 +19,8 @@ interface Live {
   play(): void; pause(): void; replay(): void; destroy(): void;
   seek(t: number, now?: boolean): void;
   set(options: object): void;
-  on(event: 'ready', fn: () => void): void;
+  readonly value?: unknown;
+  on(event: 'ready' | 'value', fn: () => void): void;
 }
 type Make = ((target: HTMLElement, options?: any) => Live) & { def: { poster?: number } };
 type OptionsFor<C extends Make> = NonNullable<Parameters<C>[1]>;
@@ -34,18 +36,20 @@ export interface Control {
 interface Extra<C extends Make> {
   /** Fonts are in and the first frame is on screen. */
   onReady?: (piece: ReturnType<C>) => void;
+  /** UI components in `live` mode: a hand or a key changed the value. */
+  onValue?: (value: any, piece: ReturnType<C>) => void;
   handle?: Ref<ReturnType<C> | null>;
 }
-export type OvershootProps<C extends Make> = OptionsFor<C> & Control & Pick<Extra<C>, 'onReady'> & {
+export type OvershootProps<C extends Make> = OptionsFor<C> & Control & Pick<Extra<C>, 'onReady' | 'onValue'> & {
   of: C; style?: CSSProperties; className?: string; ref?: Ref<ReturnType<C> | null>;
 };
 
 /** Put `ref` on an element; `piece.current` is the live instance while it is mounted. */
-export function useOvershoot<C extends Make>(of: C, options: OptionsFor<C> & Control, { onReady, handle }: Extra<C> = {}) {
+export function useOvershoot<C extends Make>(of: C, options: OptionsFor<C> & Control, { onReady, onValue, handle }: Extra<C> = {}) {
   const ref = useRef<HTMLDivElement>(null);
   const piece: RefObject<ReturnType<C> | null> = useRef(null);
   const started = useRef(false);
-  const told = useRef(onReady);
+  const told = useRef({ onReady, onValue });
   const { time, exact, play, ...given } = options as Control & Record<string, unknown>;
   const run = time === undefined ? play : undefined;
   if (time !== undefined || run !== undefined) { given.trigger = 'manual'; given.interactive ??= false; }
@@ -54,7 +58,7 @@ export function useOvershoot<C extends Make>(of: C, options: OptionsFor<C> & Con
   const now = new Map(Object.entries(given).filter(([, v]) => v !== undefined).map(([k, v]) => [k, JSON.stringify(v)]));
   const names = [...now.keys()].sort().join();
   const last = useRef(now);
-  useEffect(() => { told.current = onReady; });
+  useEffect(() => { told.current = { onReady, onValue }; });
 
   // An option that disappears must fall back to its default: start over with the new set of names.
   useLayoutEffect(() => {
@@ -62,7 +66,8 @@ export function useOvershoot<C extends Make>(of: C, options: OptionsFor<C> & Con
     piece.current = p;
     last.current = now;
     started.current = false;
-    p.on('ready', () => told.current?.(p)); // asking for p.ready here would build it while still far below the fold
+    p.on('value', () => told.current.onValue?.(p.value, p));
+    p.on('ready', () => told.current.onReady?.(p)); // asking for p.ready here would build it while still far below the fold
     return () => { piece.current = null; p.destroy(); };
   }, [of, names]);
   useImperativeHandle(handle, () => piece.current as ReturnType<C>, [of, names]);
@@ -93,7 +98,7 @@ export function useOvershoot<C extends Make>(of: C, options: OptionsFor<C> & Con
   return { ref, piece };
 }
 
-export function Overshoot<C extends Make>({ of, onReady, style, className, ref, ...options }: OvershootProps<C>) {
-  const live = useOvershoot(of, options as unknown as OptionsFor<C> & Control, { onReady, handle: ref });
+export function Overshoot<C extends Make>({ of, onReady, onValue, style, className, ref, ...options }: OvershootProps<C>) {
+  const live = useOvershoot(of, options as unknown as OptionsFor<C> & Control, { onReady, onValue, handle: ref });
   return createElement('div', { ref: live.ref, style, className });
 }

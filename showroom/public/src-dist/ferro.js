@@ -98,6 +98,8 @@ const nobody = { t: 0, x: 0.5, y: 0.5, down: false, over: false };
 
 class InputTrack {
   touches = [];
+  /** Only components have these. */
+  signals = [];
   constructor(touches = []) {
     this.touches = touches.slice();
   }
@@ -119,8 +121,13 @@ class InputTrack {
     while (a.length && a[a.length - 1].t >= touch.t) a.pop();
     a.push(touch);
   }
+  /** The signals after `from`, up to and including `to`. */
+  sent(from, to) {
+    return this.signals.length ? this.signals.filter((s) => s.t > from && s.t <= to) : this.signals;
+  }
   get last() {
-    return this.touches.length ? this.touches[this.touches.length - 1].t : 0;
+    const [a, b] = [this.touches, this.signals];
+    return Math.max(a.length ? a[a.length - 1].t : 0, b.length ? b[b.length - 1].t : 0);
   }
 }
 
@@ -446,7 +453,7 @@ function define(def) {
     let playing = false;
     let visible = false;
     let begun = false;
-    let held = false; // paused or seeked on purpose: autoplay keeps its hands off
+    let stopped = false; // paused or seeked on purpose: autoplay keeps its hands off
     let posing = false; // `time` is the poster frame, not a place to continue from
     let failed = false;
     let why = '';
@@ -476,7 +483,8 @@ function define(def) {
     let checks = 3; // frames that are still examined for errors after a change
     const quality = () => opts.quality || (fixed ? 1 : Math.min(still ? 1 : steps[tier], renderer && !failed && onCard() ? allow : 1));
     const baseDpr = () => (fixed ? fixed.scale : Math.min(2, window.devicePixelRatio || 1));
-    const length = () => (score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
+    const live = () => !!def.control && opts.live;
+    const length = () => (live() ? takeEnd : score ? Math.max(opts.exit && !takeEnd ? score.end : score.hold, takeEnd) : 0);
 
     const host = {
       root: art,
@@ -512,6 +520,8 @@ function define(def) {
         return p;
       },
       invalidate: () => wake(),
+      get live() { return live(); },
+      get focused() { return hands?.focused ?? false; },
     };
     const fonts = [];
     const plates = def.media?.(() => { if (!dead) mark('media'); });
@@ -612,8 +622,13 @@ function define(def) {
       }
       if (failed) units = Math.max(1, graphemes(def.say(opts).replace(/\s/g, '')).length);
       score = mergeScore(def.score(opts, units), edit);
-      if (!takeEnd) input.touches = def.demo ? def.demo(opts, score) : [];
-      voice.textContent = def.say(opts);
+      if (!takeEnd) {
+        input.touches = def.demo && !live() ? def.demo(opts, score) : [];
+        input.signals = def.script && !live() ? def.script(opts, score) : [];
+      }
+      // A live component speaks through the control behind it.
+      voice.textContent = live() ? '' : def.say(opts);
+      if (def.control) { held = now(); hands?.show(held, false); }
       emit('change');
     }
     /** An error out of a renderer: the card's fault is survived, anything else is a mistake that must be seen. */
@@ -640,7 +655,7 @@ function define(def) {
       }
       const asked = quality();
       const from = performance.now();
-      try { renderer.draw({ t: opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
+      try { renderer.draw({ t: live() ? score.hold : opts.exit && !takeEnd ? t : Math.min(t, score.hold), clock: t, still, quality: asked }); }
       catch (err) { stumble(err); return paint(t, must); }
       examine(asked, from);
     }
@@ -703,7 +718,8 @@ function define(def) {
         const end = length();
         if (time >= end) {
           time = end;
-          if (opts.loop) {
+          if (live() && time > 90) { settleDown(); playing = false; } // a long life must not become a long record
+          else if (opts.loop && !live()) {
             resting += dt;
             if (resting >= opts.rest) {
               resting = 0;
@@ -723,6 +739,7 @@ function define(def) {
       if ((moving && !resting) || dirty || wasStill !== still || pending.size) {
         dirty = false;
         paint(time);
+        report();
         emit('tick');
       }
       if (!playing && !dirty && !pending.size) sleep();
@@ -770,7 +787,7 @@ function define(def) {
     const play = () => {
       if (dead || playing) return;
       begun = true;
-      held = false;
+      stopped = false;
       if (posing || (score && time >= length() - 1e-3)) { time = 0; resting = 0; }
       posing = false;
       playing = true;
@@ -779,14 +796,14 @@ function define(def) {
       emit('play');
     };
     const pause = () => {
-      begun = held = true;
+      begun = stopped = true;
       if (!playing) return;
       playing = false;
       wake();
       emit('pause');
     };
     const seek = (t, at = false) => {
-      begun = held = true;
+      begun = stopped = true;
       posing = false;
       const was = playing;
       playing = false;
@@ -811,6 +828,41 @@ function define(def) {
       playing = false;
       play();
     };
+    /* ---- components ---- */
+    let held;
+    /** A signal counts from the moment it is sent, not from the next frame on. */
+    const heard = () => (input.signals.length && takeEnd ? Math.max(time, input.signals[input.signals.length - 1].t + 0.01) : time);
+    const now = () => (def.control ? renderer?.value?.(heard()) ?? held ?? opts.value : undefined);
+    /** Tell the page when a hand or a key has changed the value. */
+    const report = () => {
+      const v = now();
+      if (v === undefined || v === held) return;
+      const first = held === undefined;
+      held = v;
+      hands?.show(v, !first);
+      if (!first && takeEnd) emit('value');
+    };
+    /** A value from outside the stage goes on the record like a gesture. */
+    const send = (value) => {
+      if (dead || (live() && !roomy())) return;
+      begin();
+      input.signals.push({ t: time + 1e-4, value });
+      extend();
+      // Without motion the change has already happened.
+      if (live() && reduced.matches) { time = takeEnd; dirty = true; }
+      report();
+    };
+    /** At rest the picture depends on the value alone, so the record can start again from here. */
+    const settleDown = () => {
+      if (!live() || !takeEnd) return;
+      opts = { ...opts, value: now() };
+      takeEnd = time = 0;
+      input.touches = [];
+      input.signals = [];
+      pending.add('value');
+    };
+    const hands = def.control?.({ root, opts: () => opts, send, focus: () => wake() });
+
     const dropTake = () => {
       takeEnd = 0;
       loaded = false;
@@ -820,6 +872,25 @@ function define(def) {
     };
 
     /* ---- gestures become recordings ---- */
+    /** First contact: the demo pass is kept up to now, the visitor owns the rest. */
+    const begin = () => {
+      const first = !takeEnd;
+      if (first) {
+        if (score && !live()) time = Math.min(time, score.hold);
+        input.touches = input.touches.filter((q) => q.t < time);
+      }
+      input.signals = input.signals.filter((q) => q.t <= time);
+      loaded = false;
+      resting = 0;
+      posing = false;
+      takeEnd = time + (def.settle ?? 2);
+      if (first) emit('take');
+    };
+    const extend = () => {
+      renderer?.onInput?.(time);
+      if (!playing) { playing = true; before = 0; begun = true; stopped = false; emit('play'); }
+      wake();
+    };
     const off = [];
     const listen = (type, fn, o) => {
       root.addEventListener(type, fn, o);
@@ -837,28 +908,21 @@ function define(def) {
       };
       const record = (e, down, over) => {
         const at = spot(e);
-        if (!at || !renderer || !opts.interactive) return;
-        const first = !takeEnd;
-        if (first) {
-          // First contact: the demo pass is kept up to now, the visitor owns the rest.
-          if (score) time = Math.min(time, score.hold);
-          input.touches = input.touches.filter((q) => q.t < time);
-        }
-        loaded = false;
-        resting = 0;
-        posing = false;
-        takeEnd = time + (def.settle ?? 2);
-        if (first) emit('take');
+        if (!at || !renderer || !opts.interactive || opts.disabled) return;
+        begin();
         input.record({ t: time + 1e-4, ...at, down, over });
-        renderer.onInput?.(time);
-        if (!playing) { playing = true; before = 0; begun = true; held = false; emit('play'); }
-        wake();
+        extend();
       };
+      let since = 0;
+      let lift = 0;
       const press = (e) => {
         maybe = null;
+        clearTimeout(lift);
         finger = e.pointerId;
+        since = performance.now();
         fresh = takeEnd ? null : { playing, time };
         try { root.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
+        if (live()) hands?.take();
         record(e, true, true);
       };
       const drop = () => { if (maybe) clearTimeout(maybe.timer); maybe = null; };
@@ -886,8 +950,15 @@ function define(def) {
         if (maybe && maybe.e.pointerId === e.pointerId) { const from = maybe.e; drop(); press(from); } // a tap
         if (finger !== e.pointerId) return;
         finger = -1;
-        record(e, false, e.pointerType === 'mouse');
+        // A tap can be over before the next frame: stretch it, or nobody would ever see it on the record.
+        const up = () => record(e, false, e.pointerType === 'mouse');
+        const short = 60 - (performance.now() - since);
+        clearTimeout(lift);
+        if (short > 0) lift = setTimeout(up, short);
+        else up();
       });
+      off.push(() => clearTimeout(lift));
+      if (def.control) listen('mousedown', (e) => { if (live()) e.preventDefault(); }); // or the click would take the focus away again
       listen('pointercancel', (e) => {
         drop();
         if (finger !== e.pointerId) return;
@@ -906,15 +977,15 @@ function define(def) {
 
     /* ---- the outside world ---- */
     // A transition waits on its first picture; for someone who wants no motion it has already happened.
-    const poster = () => (score ? score.hold : 0) * (def.media ? Number(opts.trigger === 'visible') : def.poster ?? 1);
+    const poster = () => (live() ? time : score ? score.hold : 0) * (def.media ? Number(opts.trigger === 'visible') : def.poster ?? 1);
     const pose = () => { time = poster(); posing = true; wake(); };
     const wantStart = () => {
       if (begun || !visible || !roomy()) return;
       relayout();
-      if (reduced.matches || opts.trigger !== 'visible') return pose();
+      if (live() || reduced.matches || opts.trigger !== 'visible') return pose();
       // Do not start on a fallback font: give web fonts a moment.
       begun = true;
-      const go = () => { if (!dead && !playing && !held && opts.trigger === 'visible' && (posing || time === 0)) play(); };
+      const go = () => { if (!dead && !playing && !stopped && opts.trigger === 'visible' && (posing || time === 0)) play(); };
       if (fonts.length) void within(patience, ...fonts).then(go);
       else go();
     };
@@ -965,7 +1036,7 @@ function define(def) {
       const all = async () => { for (let i = 0; i < fonts.length; i++) await fonts[i]; };
       await within(patience, all());
       if (dead) return;
-      if (!begun && (opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
+      if (!begun && (live() || opts.trigger !== 'visible' || reduced.matches)) { time = poster(); posing = true; }
       if (!fixed) paint(time);
       if (!proven && watch) await within(3000, new Promise((f) => proofs.push(f)));
       if (dead) return;
@@ -985,6 +1056,7 @@ function define(def) {
       get units() { return units; },
       get options() { return { ...opts, score: edit }; },
       input,
+      get value() { return now(); },
       get rate() { return rate; },
       set rate(r) { rate = Math.max(0, r); },
       play,
@@ -998,7 +1070,17 @@ function define(def) {
       set(next) {
         const { score: s, ...rest } = next;
         if ('score' in next) { edit = s; pending.add('score'); }
-        for (const [k, v] of Object.entries(tidy(rest))) {
+        const entries = Object.entries(tidy(rest));
+        // The page sets a value: the component goes there by its own means, as if a key had asked for it.
+        const asked = live() && renderer && hands && !next.live ? entries.find(([k]) => k === 'value') : undefined;
+        if (asked) {
+          entries.splice(entries.indexOf(asked), 1);
+          const v = hands.clean(asked[1]);
+          if (v !== now()) { held = v; hands.show(v, false); send(v); }
+        }
+        // Anything else rebuilds the component where it stands.
+        if (entries.some(([k, v]) => opts[k] !== v && !clockOnly.has(k))) settleDown();
+        for (const [k, v] of entries) {
           if (opts[k] === v) continue;
           opts = { ...opts, [k]: v };
           if (clockOnly.has(k)) { emit('change'); continue; }
@@ -1101,6 +1183,7 @@ function define(def) {
         near.disconnect();
         document.fonts?.removeEventListener('loadingdone', lateFont);
         listeners.clear();
+        hands?.dispose();
         renderer?.dispose?.();
         root.remove();
       },

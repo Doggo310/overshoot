@@ -8,15 +8,15 @@
    "webgl2": true,
    "ts": {
     "file": "ambiform.ts",
-    "bytes": 131421,
-    "gzip": 45824,
-    "lines": 2782
+    "bytes": 137436,
+    "gzip": 47657,
+    "lines": 2909
    },
    "js": {
     "file": "ambiform.js",
-    "bytes": 113563,
-    "gzip": 40263,
-    "lines": 2450
+    "bytes": 117405,
+    "gzip": 41445,
+    "lines": 2533
    },
    "core": [
     "params",
@@ -35,6 +35,41 @@
     "sdf"
    ]
   },
+  "barrier": {
+   "export": "barrier",
+   "name": "光柵",
+   "latin": "Barrier",
+   "line": "紙上的圖從頭到尾沒動；黑柵片滑過去字才翻，片一停，字就停。",
+   "webgl2": true,
+   "ts": {
+    "file": "barrier.ts",
+    "bytes": 116340,
+    "gzip": 40370,
+    "lines": 2553
+   },
+   "js": {
+    "file": "barrier.js",
+    "bytes": 95301,
+    "gzip": 33882,
+    "lines": 2140
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "contour",
+    "sim",
+    "rand",
+    "color"
+   ]
+  },
   "bokeh": {
    "export": "bokeh",
    "name": "散景",
@@ -43,15 +78,15 @@
    "webgl2": true,
    "ts": {
     "file": "bokeh.ts",
-    "bytes": 136075,
-    "gzip": 46611,
-    "lines": 3019
+    "bytes": 142090,
+    "gzip": 48428,
+    "lines": 3146
    },
    "js": {
     "file": "bokeh.js",
-    "bytes": 116335,
-    "gzip": 40419,
-    "lines": 2630
+    "bytes": 120177,
+    "gzip": 41594,
+    "lines": 2713
    },
    "core": [
     "params",
@@ -79,15 +114,15 @@
    "webgl2": true,
    "ts": {
     "file": "burn.ts",
-    "bytes": 130087,
-    "gzip": 44503,
-    "lines": 2809
+    "bytes": 136102,
+    "gzip": 46314,
+    "lines": 2936
    },
    "js": {
     "file": "burn.js",
-    "bytes": 111874,
-    "gzip": 38786,
-    "lines": 2459
+    "bytes": 115716,
+    "gzip": 39958,
+    "lines": 2542
    },
    "core": [
     "params",
@@ -114,15 +149,15 @@
    "webgl2": true,
    "ts": {
     "file": "carry.ts",
-    "bytes": 142925,
-    "gzip": 50378,
-    "lines": 3016
+    "bytes": 148940,
+    "gzip": 52209,
+    "lines": 3143
    },
    "js": {
     "file": "carry.js",
-    "bytes": 123488,
-    "gzip": 44360,
-    "lines": 2649
+    "bytes": 127330,
+    "gzip": 45498,
+    "lines": 2732
    },
    "core": [
     "params",
@@ -148,15 +183,15 @@
    "webgl2": true,
    "ts": {
     "file": "caustic.ts",
-    "bytes": 143136,
-    "gzip": 48851,
-    "lines": 2989
+    "bytes": 149151,
+    "gzip": 50669,
+    "lines": 3116
    },
    "js": {
     "file": "caustic.js",
-    "bytes": 124530,
-    "gzip": 43274,
-    "lines": 2665
+    "bytes": 128372,
+    "gzip": 44448,
+    "lines": 2748
    },
    "core": [
     "params",
@@ -174,6 +209,42 @@
     "color"
    ]
   },
+  "domino": {
+   "export": "domino",
+   "name": "骨牌",
+   "latin": "Domino",
+   "line": "推倒第一片，兩三千片沿著筆畫倒過去；字是最後倒下的那幾片寫出來的。",
+   "webgl2": true,
+   "ts": {
+    "file": "domino.ts",
+    "bytes": 167226,
+    "gzip": 56723,
+    "lines": 3437
+   },
+   "js": {
+    "file": "domino.js",
+    "bytes": 143203,
+    "gzip": 49298,
+    "lines": 2978
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sdf",
+    "contour",
+    "sim",
+    "color"
+   ]
+  },
   "ferro": {
    "export": "ferro",
    "name": "磁流體",
@@ -182,15 +253,15 @@
    "webgl2": true,
    "ts": {
     "file": "ferro.ts",
-    "bytes": 158532,
-    "gzip": 53850,
-    "lines": 3264
+    "bytes": 164547,
+    "gzip": 55674,
+    "lines": 3391
    },
    "js": {
     "file": "ferro.js",
-    "bytes": 137385,
-    "gzip": 47475,
-    "lines": 2861
+    "bytes": 141227,
+    "gzip": 48628,
+    "lines": 2944
    },
    "core": [
     "params",
@@ -217,15 +288,15 @@
    "webgl2": true,
    "ts": {
     "file": "grain.ts",
-    "bytes": 133279,
-    "gzip": 46759,
-    "lines": 2947
+    "bytes": 139294,
+    "gzip": 48557,
+    "lines": 3074
    },
    "js": {
     "file": "grain.js",
-    "bytes": 113134,
-    "gzip": 40396,
-    "lines": 2548
+    "bytes": 116976,
+    "gzip": 41577,
+    "lines": 2631
    },
    "core": [
     "params",
@@ -252,15 +323,15 @@
    "webgl2": true,
    "ts": {
     "file": "halftone.ts",
-    "bytes": 126803,
-    "gzip": 43766,
-    "lines": 2741
+    "bytes": 132818,
+    "gzip": 45575,
+    "lines": 2868
    },
    "js": {
     "file": "halftone.js",
-    "bytes": 109242,
-    "gzip": 38232,
-    "lines": 2407
+    "bytes": 113084,
+    "gzip": 39420,
+    "lines": 2490
    },
    "core": [
     "params",
@@ -279,6 +350,111 @@
     "color"
    ]
   },
+  "hang": {
+   "export": "hang",
+   "name": "懸珠",
+   "latin": "Hang",
+   "line": "一千多顆鋼球各掛一條鋼索，散開之後，只有一個位置看得到字。",
+   "webgl2": true,
+   "ts": {
+    "file": "hang.ts",
+    "bytes": 157649,
+    "gzip": 54417,
+    "lines": 3304
+   },
+   "js": {
+    "file": "hang.js",
+    "bytes": 133676,
+    "gzip": 46939,
+    "lines": 2834
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sdf",
+    "contour",
+    "sim",
+    "color"
+   ]
+  },
+  "hum": {
+   "export": "hum",
+   "name": "沙紋",
+   "latin": "Hum",
+   "line": "拉弓讓鋼板振動，四萬五千粒沙跳到不動的地方；最後一個音，不動的地方是字。",
+   "webgl2": true,
+   "ts": {
+    "file": "hum.ts",
+    "bytes": 166483,
+    "gzip": 56731,
+    "lines": 3284
+   },
+   "js": {
+    "file": "hum.js",
+    "bytes": 142791,
+    "gzip": 49354,
+    "lines": 2808
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sdf",
+    "color"
+   ]
+  },
+  "ink": {
+   "export": "ink",
+   "name": "墨",
+   "latin": "Ink",
+   "line": "一滴墨在清水裡開花，聚成一個字，再從字底一指一指落下去。",
+   "webgl2": true,
+   "ts": {
+    "file": "ink.ts",
+    "bytes": 164193,
+    "gzip": 54742,
+    "lines": 3316
+   },
+   "js": {
+    "file": "ink.js",
+    "bytes": 140817,
+    "gzip": 47576,
+    "lines": 2883
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sdf",
+    "sim",
+    "color"
+   ]
+  },
   "leaf": {
    "export": "leaf",
    "name": "活頁",
@@ -287,15 +463,15 @@
    "webgl2": true,
    "ts": {
     "file": "leaf.ts",
-    "bytes": 146372,
-    "gzip": 49906,
-    "lines": 3077
+    "bytes": 152387,
+    "gzip": 51724,
+    "lines": 3204
    },
    "js": {
     "file": "leaf.js",
-    "bytes": 126283,
-    "gzip": 43686,
-    "lines": 2732
+    "bytes": 130125,
+    "gzip": 44880,
+    "lines": 2815
    },
    "core": [
     "params",
@@ -322,15 +498,15 @@
    "webgl2": true,
    "ts": {
     "file": "litho.ts",
-    "bytes": 132823,
-    "gzip": 46151,
-    "lines": 2854
+    "bytes": 138838,
+    "gzip": 47966,
+    "lines": 2981
    },
    "js": {
     "file": "litho.js",
-    "bytes": 114092,
-    "gzip": 40324,
-    "lines": 2500
+    "bytes": 117934,
+    "gzip": 41521,
+    "lines": 2583
    },
    "core": [
     "params",
@@ -357,15 +533,15 @@
    "webgl2": true,
    "ts": {
     "file": "mirror.ts",
-    "bytes": 123814,
-    "gzip": 43349,
-    "lines": 2582
+    "bytes": 129829,
+    "gzip": 45163,
+    "lines": 2709
    },
    "js": {
     "file": "mirror.js",
-    "bytes": 105787,
-    "gzip": 37745,
-    "lines": 2247
+    "bytes": 109629,
+    "gzip": 38922,
+    "lines": 2330
    },
    "core": [
     "params",
@@ -391,15 +567,15 @@
    "webgl2": true,
    "ts": {
     "file": "miura.ts",
-    "bytes": 147966,
-    "gzip": 49867,
-    "lines": 3216
+    "bytes": 153981,
+    "gzip": 51674,
+    "lines": 3343
    },
    "js": {
     "file": "miura.js",
-    "bytes": 127712,
-    "gzip": 43685,
-    "lines": 2836
+    "bytes": 131554,
+    "gzip": 44859,
+    "lines": 2919
    },
    "core": [
     "params",
@@ -418,6 +594,107 @@
     "color"
    ]
   },
+  "module": {
+   "export": "module",
+   "name": "模組",
+   "latin": "Module",
+   "line": "一張方格、幾種形狀，只靠轉、推、翻；拍子一到，全部歸位成字。",
+   "webgl2": false,
+   "ts": {
+    "file": "module.ts",
+    "bytes": 122950,
+    "gzip": 41775,
+    "lines": 2516
+   },
+   "js": {
+    "file": "module.js",
+    "bytes": 102263,
+    "gzip": 35401,
+    "lines": 2126
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "rand",
+    "sim"
+   ]
+  },
+  "nest": {
+   "export": "nest",
+   "name": "套疊",
+   "latin": "Nest",
+   "line": "每張海報的某個字裡，都藏著完整的下一張；最後一張裡是第一張。",
+   "webgl2": true,
+   "ts": {
+    "file": "nest.ts",
+    "bytes": 132911,
+    "gzip": 45540,
+    "lines": 2919
+   },
+   "js": {
+    "file": "nest.js",
+    "bytes": 108958,
+    "gzip": 37940,
+    "lines": 2430
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "contour",
+    "gl",
+    "rand",
+    "sim"
+   ]
+  },
+  "plot": {
+   "export": "plot",
+   "name": "繪圖臂",
+   "latin": "Plot",
+   "line": "一支筆一直繞圈，從頭到尾沒離開紙；鏡頭一拉開，原來是在寫字。",
+   "webgl2": true,
+   "ts": {
+    "file": "plot.ts",
+    "bytes": 163608,
+    "gzip": 55485,
+    "lines": 3542
+   },
+   "js": {
+    "file": "plot.js",
+    "bytes": 138763,
+    "gzip": 47822,
+    "lines": 3040
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "contour",
+    "sim",
+    "color"
+   ]
+  },
   "polar": {
    "export": "polar",
    "name": "偏光",
@@ -426,15 +703,15 @@
    "webgl2": true,
    "ts": {
     "file": "polar.ts",
-    "bytes": 119374,
-    "gzip": 41896,
-    "lines": 2633
+    "bytes": 125389,
+    "gzip": 43697,
+    "lines": 2760
    },
    "js": {
     "file": "polar.js",
-    "bytes": 99440,
-    "gzip": 35630,
-    "lines": 2225
+    "bytes": 103282,
+    "gzip": 36792,
+    "lines": 2308
    },
    "core": [
     "params",
@@ -461,15 +738,15 @@
    "webgl2": true,
    "ts": {
     "file": "press.ts",
-    "bytes": 189913,
-    "gzip": 63530,
-    "lines": 4106
+    "bytes": 195928,
+    "gzip": 65381,
+    "lines": 4233
    },
    "js": {
     "file": "press.js",
-    "bytes": 166660,
-    "gzip": 56684,
-    "lines": 3665
+    "bytes": 170502,
+    "gzip": 57846,
+    "lines": 3748
    },
    "core": [
     "params",
@@ -497,15 +774,15 @@
    "webgl2": true,
    "ts": {
     "file": "redline.ts",
-    "bytes": 226954,
-    "gzip": 78006,
-    "lines": 4789
+    "bytes": 232969,
+    "gzip": 79852,
+    "lines": 4916
    },
    "js": {
     "file": "redline.js",
-    "bytes": 197468,
-    "gzip": 69030,
-    "lines": 4257
+    "bytes": 201310,
+    "gzip": 70210,
+    "lines": 4340
    },
    "core": [
     "params",
@@ -524,6 +801,112 @@
     "contour"
    ]
   },
+  "ring": {
+   "export": "ring",
+   "name": "同心",
+   "latin": "Ring",
+   "line": "一個大字切成同心圓環，像轉保險箱一樣，一環一環轉回原位。",
+   "webgl2": true,
+   "ts": {
+    "file": "ring.ts",
+    "bytes": 139061,
+    "gzip": 46779,
+    "lines": 3054
+   },
+   "js": {
+    "file": "ring.js",
+    "bytes": 114276,
+    "gzip": 38896,
+    "lines": 2561
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sdf",
+    "sim",
+    "color"
+   ]
+  },
+  "rope": {
+   "export": "rope",
+   "name": "繩",
+   "latin": "Rope",
+   "line": "一條繩鬆鬆繞在地上的釘子間，兩頭一拉，繃緊就是字。",
+   "webgl2": true,
+   "ts": {
+    "file": "rope.ts",
+    "bytes": 187915,
+    "gzip": 62856,
+    "lines": 3739
+   },
+   "js": {
+    "file": "rope.js",
+    "bytes": 164047,
+    "gzip": 55606,
+    "lines": 3297
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "contour",
+    "rand",
+    "sim",
+    "color"
+   ]
+  },
+  "sag": {
+   "export": "sag",
+   "name": "下墜",
+   "latin": "Sag",
+   "line": "鑄鐵字一個個掉在橡皮筋上；最後落下一顆小白球，全部再沉一公分。",
+   "webgl2": true,
+   "ts": {
+    "file": "sag.ts",
+    "bytes": 178384,
+    "gzip": 59701,
+    "lines": 3675
+   },
+   "js": {
+    "file": "sag.js",
+    "bytes": 152701,
+    "gzip": 51808,
+    "lines": 3132
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "contour",
+    "sdf",
+    "sim",
+    "color"
+   ]
+  },
   "sequin": {
    "export": "sequin",
    "name": "亮片",
@@ -532,15 +915,15 @@
    "webgl2": true,
    "ts": {
     "file": "sequin.ts",
-    "bytes": 133781,
-    "gzip": 46718,
-    "lines": 2902
+    "bytes": 139796,
+    "gzip": 48512,
+    "lines": 3029
    },
    "js": {
     "file": "sequin.js",
-    "bytes": 113733,
-    "gzip": 40436,
-    "lines": 2496
+    "bytes": 117575,
+    "gzip": 41603,
+    "lines": 2579
    },
    "core": [
     "params",
@@ -567,15 +950,15 @@
    "webgl2": true,
    "ts": {
     "file": "shatter.ts",
-    "bytes": 175073,
-    "gzip": 58367,
-    "lines": 3651
+    "bytes": 181088,
+    "gzip": 60175,
+    "lines": 3778
    },
    "js": {
     "file": "shatter.js",
-    "bytes": 154055,
-    "gzip": 51953,
-    "lines": 3259
+    "bytes": 157897,
+    "gzip": 53129,
+    "lines": 3342
    },
    "core": [
     "params",
@@ -602,15 +985,15 @@
    "webgl2": true,
    "ts": {
     "file": "slitscan.ts",
-    "bytes": 119361,
-    "gzip": 42358,
-    "lines": 2618
+    "bytes": 125376,
+    "gzip": 44179,
+    "lines": 2745
    },
    "js": {
     "file": "slitscan.js",
-    "bytes": 100331,
-    "gzip": 36268,
-    "lines": 2238
+    "bytes": 104173,
+    "gzip": 37439,
+    "lines": 2321
    },
    "core": [
     "params",
@@ -636,15 +1019,15 @@
    "webgl2": true,
    "ts": {
     "file": "stitch.ts",
-    "bytes": 241736,
-    "gzip": 81306,
-    "lines": 4759
+    "bytes": 247751,
+    "gzip": 83129,
+    "lines": 4886
    },
    "js": {
     "file": "stitch.js",
-    "bytes": 215196,
-    "gzip": 73254,
-    "lines": 4326
+    "bytes": 219038,
+    "gzip": 74431,
+    "lines": 4409
    },
    "core": [
     "params",
@@ -663,6 +1046,41 @@
     "color"
    ]
   },
+  "strata": {
+   "export": "strata",
+   "name": "層紙",
+   "latin": "Strata",
+   "line": "一疊厚紙從正上方往下挖，每張的洞小一圈，挖到底是紅的。",
+   "webgl2": true,
+   "ts": {
+    "file": "strata.ts",
+    "bytes": 133859,
+    "gzip": 46697,
+    "lines": 2892
+   },
+   "js": {
+    "file": "strata.js",
+    "bytes": 111609,
+    "gzip": 39723,
+    "lines": 2441
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "rand",
+    "sim",
+    "contour",
+    "color"
+   ]
+  },
   "stretch": {
    "export": "stretch",
    "name": "伸縮",
@@ -671,15 +1089,15 @@
    "webgl2": false,
    "ts": {
     "file": "stretch.ts",
-    "bytes": 186920,
-    "gzip": 61148,
-    "lines": 3754
+    "bytes": 192935,
+    "gzip": 62959,
+    "lines": 3881
    },
    "js": {
     "file": "stretch.js",
-    "bytes": 162378,
-    "gzip": 53684,
-    "lines": 3321
+    "bytes": 166220,
+    "gzip": 54871,
+    "lines": 3404
    },
    "core": [
     "params",
@@ -696,6 +1114,76 @@
     "sim"
    ]
   },
+  "swarm": {
+   "export": "swarm",
+   "name": "鳥群",
+   "latin": "Swarm",
+   "line": "九千隻椋鳥，一隻獵隼穿過去；合起來的時候是一個字。",
+   "webgl2": true,
+   "ts": {
+    "file": "swarm.ts",
+    "bytes": 159288,
+    "gzip": 55176,
+    "lines": 3155
+   },
+   "js": {
+    "file": "swarm.js",
+    "bytes": 136357,
+    "gzip": 47970,
+    "lines": 2698
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "sdf",
+    "rand",
+    "sim",
+    "color"
+   ]
+  },
+  "tally": {
+   "export": "tally",
+   "name": "點數",
+   "latin": "Tally",
+   "line": "同一批點把一張表說完：長條、圓、段落，主角離群，最後排成總數。",
+   "webgl2": true,
+   "ts": {
+    "file": "tally.ts",
+    "bytes": 159226,
+    "gzip": 52816,
+    "lines": 3397
+   },
+   "js": {
+    "file": "tally.js",
+    "bytes": 134702,
+    "gzip": 45182,
+    "lines": 2916
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "color",
+    "rand",
+    "sdf",
+    "sim"
+   ]
+  },
   "tear": {
    "export": "tear",
    "name": "撕開",
@@ -704,15 +1192,15 @@
    "webgl2": true,
    "ts": {
     "file": "tear.ts",
-    "bytes": 143176,
-    "gzip": 48797,
-    "lines": 3094
+    "bytes": 149191,
+    "gzip": 50608,
+    "lines": 3221
    },
    "js": {
     "file": "tear.js",
-    "bytes": 123555,
-    "gzip": 42700,
-    "lines": 2726
+    "bytes": 127397,
+    "gzip": 43880,
+    "lines": 2809
    },
    "core": [
     "params",
@@ -731,6 +1219,42 @@
     "color"
    ]
   },
+  "tilt": {
+   "export": "tilt",
+   "name": "鋼珠",
+   "latin": "Tilt",
+   "line": "一整盤鋼珠滾過銑出來的字，一排一排填滿，最後一格等紅色那顆。",
+   "webgl2": true,
+   "ts": {
+    "file": "tilt.ts",
+    "bytes": 179715,
+    "gzip": 60210,
+    "lines": 3594
+   },
+   "js": {
+    "file": "tilt.js",
+    "bytes": 155572,
+    "gzip": 52858,
+    "lines": 3098
+   },
+   "core": [
+    "params",
+    "input",
+    "font",
+    "gpu",
+    "glyph",
+    "understudy",
+    "ease",
+    "score",
+    "piece",
+    "gl",
+    "sdf",
+    "rand",
+    "contour",
+    "sim",
+    "color"
+   ]
+  },
   "vacuum": {
    "export": "vacuum",
    "name": "真空",
@@ -739,15 +1263,15 @@
    "webgl2": true,
    "ts": {
     "file": "vacuum.ts",
-    "bytes": 133464,
-    "gzip": 46223,
-    "lines": 2844
+    "bytes": 139479,
+    "gzip": 48043,
+    "lines": 2971
    },
    "js": {
     "file": "vacuum.js",
-    "bytes": 113754,
-    "gzip": 40156,
-    "lines": 2455
+    "bytes": 117596,
+    "gzip": 41326,
+    "lines": 2538
    },
    "core": [
     "params",
@@ -774,15 +1298,15 @@
    "webgl2": true,
    "ts": {
     "file": "whip.ts",
-    "bytes": 152712,
-    "gzip": 52272,
-    "lines": 3189
+    "bytes": 158727,
+    "gzip": 54087,
+    "lines": 3316
    },
    "js": {
     "file": "whip.js",
-    "bytes": 131717,
-    "gzip": 45841,
-    "lines": 2811
+    "bytes": 135559,
+    "gzip": 47014,
+    "lines": 2894
    },
    "core": [
     "params",
@@ -809,15 +1333,15 @@
    "webgl2": true,
    "ts": {
     "file": "yank.ts",
-    "bytes": 134712,
-    "gzip": 45725,
-    "lines": 2857
+    "bytes": 140727,
+    "gzip": 47539,
+    "lines": 2984
    },
    "js": {
     "file": "yank.js",
-    "bytes": 116443,
-    "gzip": 40017,
-    "lines": 2512
+    "bytes": 120285,
+    "gzip": 41209,
+    "lines": 2595
    },
    "core": [
     "params",
@@ -840,15 +1364,15 @@
  "react": {
   "ts": {
    "file": "react.tsx",
-   "bytes": 5014,
-   "gzip": 2428,
-   "lines": 99
+   "bytes": 5448,
+   "gzip": 2611,
+   "lines": 104
   },
   "js": {
    "file": "react.js",
-   "bytes": 3482,
-   "gzip": 1772,
-   "lines": 70
+   "bytes": 3736,
+   "gzip": 1878,
+   "lines": 72
   }
  }
 }

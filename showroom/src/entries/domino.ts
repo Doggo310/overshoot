@@ -35,5 +35,5 @@ export const entry: Entry = {
   ],
   hand: '還站著的，推了就倒；已經倒下的，劃過去會立起來，放手後再一片推一片倒回去',
   kind: 'video',
-  gpu: { film: [600, 676], phone: [560, 448], load: 5 },
+  gpu: { film: [600, 676], phone: [560, 560], load: 5 },
 };

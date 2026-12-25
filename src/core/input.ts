@@ -15,10 +15,18 @@ export interface Touch {
   over: boolean;
 }
 
+/** A value that arrived without a hand on the stage: from the page, a key, a screen reader. */
+export interface Signal {
+  t: number;
+  value: number | boolean | string;
+}
+
 const nobody: Touch = { t: 0, x: 0.5, y: 0.5, down: false, over: false };
 
 export class InputTrack {
   touches: Touch[] = [];
+  /** Only components have these. */
+  signals: Signal[] = [];
   constructor(touches: Touch[] = []) {
     this.touches = touches.slice();
   }
@@ -40,8 +48,13 @@ export class InputTrack {
     while (a.length && a[a.length - 1].t >= touch.t) a.pop();
     a.push(touch);
   }
+  /** The signals after `from`, up to and including `to`. */
+  sent(from: number, to: number): Signal[] {
+    return this.signals.length ? this.signals.filter((s) => s.t > from && s.t <= to) : this.signals;
+  }
   get last(): number {
-    return this.touches.length ? this.touches[this.touches.length - 1].t : 0;
+    const [a, b] = [this.touches, this.signals];
+    return Math.max(a.length ? a[a.length - 1].t : 0, b.length ? b[b.length - 1].t : 0);
   }
 }
 

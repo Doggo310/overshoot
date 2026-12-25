@@ -145,9 +145,14 @@ function inkMount(host: Host<InkOptions>): Renderer {
   }
 
   return {
-    layout() {
+    layout(changed) {
       const o = host.opts;
       host.needFont(o.font, o.text);
+      // A colour is only a colour: the water has been worked out already.
+      if (word && !['*', 'size', 'font', 'text', 'heavy', 'roll', 'fine', 'drop', 'current', 'seed'].some((k) => changed.has(k))) {
+        baked = misty = false;
+        return Math.max(1, word.glyphs);
+      }
       word = inkWord(host.width, host.height, o.text, o.font);
       fill(letters, word.w, word.h, gl.R16F, gl.RED, word.sd);
       tank = inkTank({ word, heavy: o.heavy, roll: o.roll, fine: o.fine, drop: o.drop, current: o.current, seed: o.seed });

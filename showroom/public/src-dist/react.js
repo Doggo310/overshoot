@@ -4,6 +4,7 @@
  *
  *   <Overshoot of={ambiform} front="光影" side="時間" style={{ height: 480 }} />
  *   <Overshoot of={ambiform} time={progress * 6} />          由捲動、滑桿或影格決定時間
+ *   <Overshoot of={tape} live value={cm} onValue={setCm} />  UI 組件：由你的狀態決定值，手或鍵盤改變時通知你
  *   <Overshoot of={ambiform} play={open} ref={piece} />      piece.current 是作品本身，可以呼叫 replay()
  *
  * 選項直接寫成屬性，逐一比對內容，所以 score={{ … }} 寫在行內也不會重新掛載。增加或拿掉一個選項會從頭開始。
@@ -12,11 +13,11 @@
 import { createElement, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 
 /** Put `ref` on an element; `piece.current` is the live instance while it is mounted. */
-export function useOvershoot(of, options, { onReady, handle } = {}) {
+export function useOvershoot(of, options, { onReady, onValue, handle } = {}) {
   const ref = useRef(null);
   const piece = useRef(null);
   const started = useRef(false);
-  const told = useRef(onReady);
+  const told = useRef({ onReady, onValue });
   const { time, exact, play, ...given } = options;
   const run = time === undefined ? play : undefined;
   if (time !== undefined || run !== undefined) { given.trigger = 'manual'; given.interactive ??= false; }
@@ -25,7 +26,7 @@ export function useOvershoot(of, options, { onReady, handle } = {}) {
   const now = new Map(Object.entries(given).filter(([, v]) => v !== undefined).map(([k, v]) => [k, JSON.stringify(v)]));
   const names = [...now.keys()].sort().join();
   const last = useRef(now);
-  useEffect(() => { told.current = onReady; });
+  useEffect(() => { told.current = { onReady, onValue }; });
 
   // An option that disappears must fall back to its default: start over with the new set of names.
   useLayoutEffect(() => {
@@ -33,7 +34,8 @@ export function useOvershoot(of, options, { onReady, handle } = {}) {
     piece.current = p;
     last.current = now;
     started.current = false;
-    p.on('ready', () => told.current?.(p)); // asking for p.ready here would build it while still far below the fold
+    p.on('value', () => told.current.onValue?.(p.value, p));
+    p.on('ready', () => told.current.onReady?.(p)); // asking for p.ready here would build it while still far below the fold
     return () => { piece.current = null; p.destroy(); };
   }, [of, names]);
   useImperativeHandle(handle, () => piece.current, [of, names]);
@@ -64,7 +66,7 @@ export function useOvershoot(of, options, { onReady, handle } = {}) {
   return { ref, piece };
 }
 
-export function Overshoot({ of, onReady, style, className, ref, ...options }) {
-  const live = useOvershoot(of, options, { onReady, handle: ref });
+export function Overshoot({ of, onReady, onValue, style, className, ref, ...options }) {
+  const live = useOvershoot(of, options, { onReady, onValue, handle: ref });
   return createElement('div', { ref: live.ref, style, className });
 }

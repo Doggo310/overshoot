@@ -61,13 +61,16 @@ float redAt(vec2 p) { return length(p - second.xy) - second.z; }
 /* a: where this water was; bx, by: the water a pixel to the right and above; late: here, when the shutter closes. */
 float brew(vec2 a, vec2 bx, vec2 by, vec2 late, float fat) {
   float x = rho(a), y = rho(late);
-  if (min(x, y) * fat > 2.6) return 0.0;
+  float much = 0.0;
+  if (min(x, y) * fat <= 2.6) {
   /* The finest folds have run into each other: ink creeps two pixels, or a little of its own depth. */
   float foot = min(2.2 * max(abs(rho(bx) - x), abs(rho(by) - x)) * fat, 0.8);
   float fold = textureLod(grain, a * 0.7, max(log2(length(vec4(bx - a, by - a)) * 180.0), 0.0)).x - 0.5;
   x = x * fat + 0.3 * fold; y = y * fat + 0.3 * fold;
   float lo = min(x, y) - 0.5 * foot, hi = max(max(x, y) + 0.5 * foot, lo + 0.05);
-  return max(drunk(hi) - drunk(lo), 0.0) / (hi - lo) * wide;
+  much = max(drunk(hi) - drunk(lo), 0.0) / (hi - lo) * wide;
+  }
+  return much;
 }
 `;
 
@@ -195,19 +198,27 @@ vec2 swept(vec2 a, vec2 b, vec2 soft) {
 }
 /* Distances to the letters and to the red. */
 vec2 edges(vec4 m) {
-  if (mode.x < 0.5) return vec2(1.0, mode.y > 0.5 ? redAt(m.zw) : 1.0);
-  vec2 c = textureLod(cloud, m.xy / (stage * 2.0) + 0.5, 0.0).xz;
-  if (chain > 0.5) c.y = textureLod(still, spot(m.zw), 0.0).y;
+  vec2 c = vec2(1.0);
+  if (mode.x < 0.5) { if (mode.y > 0.5) c.y = redAt(m.zw); }
+  else {
+    c = textureLod(cloud, m.xy / (stage * 2.0) + 0.5, 0.0).xz;
+    if (chain > 0.5) c.y = textureLod(still, spot(m.zw), 0.0).y;
+  }
   return c;
 }
 /* What the front sheet of water does to the light behind it. x: black, y: red, z: light from the side on both. */
 vec3 sheet(sampler2D map, vec2 at, float strong, float blur, float shell, float sharp) {
   vec4 m = origin(map, at), mx = origin(map, at + vec2(dim.x, 0.0)), my = origin(map, at + vec2(0.0, dim.y)), end = sweep * sharp > 0.5 ? origin(map1, at) : m;
+  /* One way out: Direct3D's compiler loses track of a value that is returned from four places. */
+  vec3 seen = vec3(0.0);
   float e = pixel * eye.z, water = 0.0;
-  if (mode.x < 0.5) { water = brew(m.xy, mx.xy, my.xy, end.xy, 1.0) * strong * begun; if (mode.y < 0.5) return vec3(water, 0.0, 0.0); }
-  vec2 s = edges(m);
+  if (mode.x < 0.5) water = brew(m.xy, mx.xy, my.xy, end.xy, 1.0) * strong * begun;
+  seen.x = water;
+  bool more = mode.x > 0.5 || mode.y > 0.5;
+  vec2 s = more ? edges(m) : vec2(1.0);
   /* Letters: clear water and solid ink need no further look. */
-  if (mode.w > 0.999 && sweep < 0.5 && s.y > 0.01) { if (s.x < -0.02) return vec3(9.0, 0.0, 0.0); if (s.x > pixel * 12.0) return vec3(0.0); }
+  if (mode.w > 0.999 && sweep < 0.5 && s.y > 0.01) { if (s.x < -0.02) { seen = vec3(9.0, 0.0, 0.0); more = false; } else if (s.x > pixel * 12.0) { seen = vec3(0.0); more = false; } }
+  if (more) {
   vec2 sx = edges(mx) - s, sy = edges(my) - s, late = edges(end);
   float drawn = length(vec4(mx.xy - m.xy, my.xy - m.xy)), other = length(vec4(mx.zw - m.zw, my.zw - m.zw));
   /* On the spine of a thread the distance has no slope to measure; there the drawing out of the water itself says how thin it is. */
@@ -240,7 +251,9 @@ vec3 sheet(sampler2D map, vec2 at, float strong, float blur, float shell, float 
   }
   float red = -log(1.0 - 0.9999 * (1.0 - exp(-3.5 * (1.0 + shell) * on.y * (mode.x > 0.5 ? thin.w : 1.0))) * (mode.x > 0.5 ? max((1.0 - g) * (1.0 - g), on.x) : 1.0));
   vec2 side = (sy * 0.8 - sx * 0.6) / len * exp(-deep / 0.016) * on * (1.0 - mode.w);
-  return vec3(black, red, mix(side.x * g * clamp((stretch - 1.08) * 2.0, 0.0, 1.0), side.y, on.y));
+  seen = vec3(black, red, mix(side.x * g * clamp((stretch - 1.08) * 2.0, 0.0, 1.0), side.y, on.y));
+  }
+  return seen;
 }`;
 /** What lies behind the front sheet, out of focus and so drawn coarser. x and w: how much light the veil and the far drops let through. */
 export const inkVeilFrag = `${inkSheet}
