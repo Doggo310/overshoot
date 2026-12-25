@@ -7,6 +7,8 @@ import { glslKit } from '../../core';
 const hangHall = `
 uniform vec3 toSun;
 uniform vec4 power;     // window, sun, door, bounce
+uniform vec4 gate;      // way to the tall gate behind the visitor's left shoulder, how bright
+uniform vec2 leaf;      // how far its light has come across the hall, in metres; how far it is open
 const vec3 HALL_LO = vec3(-9.0, 0.0, -8.0);
 const vec3 HALL_HI = vec3(9.5, 13.0, 15.0);
 float band(float x, float a, float b, float s) { return clamp((x - a) / s + 0.5, 0.0, 1.0) * clamp((b - x) / s + 0.5, 0.0, 1.0); }
@@ -23,6 +25,17 @@ float panes(float y, float z, float s) {
 float sunlit(vec3 p, float soft) {
   float k = (p.x - HALL_LO.x) / -toSun.x;
   return panes(p.y + toSun.y * k, p.z + toSun.z * k, soft + 0.02 * k);
+}
+/* The edge of the gate's light, travelling from left to right as the leaf slides away. */
+float gated(vec3 p) { return smoothstep(0.9, -0.9, p.x + 0.35 * p.y - leaf.x); }
+/* The gate as a sphere mirrors it: three panes by two, slim bars, opening from one side. */
+float gatePanes(vec3 p, vec3 d, float s) {
+  float along = dot(d, gate.xyz), k = (13.0 - dot(p, gate.xyz)) / max(along, 0.05);
+  vec3 side = normalize(vec3(gate.z, 0.0, -gate.x)), h = p + d * k;
+  float w = max(s * k, 0.03), u = dot(h, side), v = dot(h, cross(gate.xyz, side));
+  float bar = 1.0 - clamp((0.26 - abs(abs(u) - 4.0)) / w + 0.5, 0.0, 1.0) * min(1.0, 0.52 / w);
+  bar *= 1.0 - clamp((0.26 - abs(v - 1.6)) / w + 0.5, 0.0, 1.0) * min(1.0, 0.52 / w);
+  return step(0.05, along) * bar * band(u, -12.0, mix(-12.0, 12.0, leaf.y), w) * band(v, -5.0, 9.0, w);
 }
 float hallInside(vec3 p, vec3 d, out vec3 q, out float side) {
   vec3 e = vec3(d.x < 0.0 ? min(d.x, -1e-4) : max(d.x, 1e-4), d.y < 0.0 ? min(d.y, -1e-4) : max(d.y, 1e-4), d.z < 0.0 ? min(d.z, -1e-4) : max(d.z, 1e-4));
@@ -48,6 +61,7 @@ uniform vec4 lens;      // x, y scale, shift, ceiling
 uniform vec3 view;      // size in px, mirrored or not
 uniform vec2 focus;     // distance, aperture in px
 uniform float thin;     // fog per metre
+uniform vec3 title;     // top of the word, how much of it stands, distance it is read from
 uniform float haze;     // blur in px that has nothing to do with the lens
 vec3 screen(vec3 p) {
   vec3 d = p - eye;
@@ -66,6 +80,7 @@ precision highp float;
 ${hangPlace}${hangHall}
 out vec2 q;             // px from the wire, metres above the sphere
 out vec4 hair;          // half width in px, how much of it the wire fills, brightness in the shade and in the sun
+out float veil;         // metres above the sphere from which the wire clears the word
 out vec4 wave;          // height and size in px of the wave; where the sunlight ends, below and above
 void main() {
   vec3 a = screen(ball.xyz + vec3(0.0, ball.w * 0.9, 0.0));
@@ -76,7 +91,7 @@ void main() {
   vec2 e = mix(a.xy, b.xy, cut), dir = e - a.xy;
   float len = max(length(dir), 1e-3);
   dir /= len;
-  float thick = 0.0013 * ppm * (move.w > 0.5 ? 1.8 : 1.0) * (1.0 - 0.1 * max(power.w - 1.0, 0.0)), amp = 0.0085 * ppm * min(line.z, 9.0) * exp(-line.y * 2.6) * step(line.y, 2.5);
+  float thick = 0.0013 * ppm * (move.w > 0.5 ? 2.2 : 1.0) * (1.0 - 0.1 * max(power.w - 1.0, 0.0)), amp = 0.0085 * ppm * min(line.z, 9.0) * exp(-line.y * 2.6) * step(line.y, 2.5);
   float wide = thick + 1.0 + 2.0 * blur(a.z);
   q = vec2(corner.x * (wide + amp), corner.y * 0.5 + 0.5);
   vec2 at_ = mix(a.xy, e, q.y) + vec2(dir.y, -dir.x) * q.x;
@@ -84,20 +99,24 @@ void main() {
   /* going up a wire only the height of its sunlight changes */
   float k = (ball.x - HALL_LO.x) / -toSun.x, up = ball.y + toSun.y * k;
   float sun = panes(3.0, ball.z + toSun.z * k, 0.4);
-  float own = (0.55 + 0.9 * line.w) * exp(-thin * a.z);
-  hair = vec4(wide, min(1.0, 2.0 * thick / (2.0 * wide - 1.0)), 0.075 * own, 0.42 * sun * own);
+  float own = (0.55 + 0.9 * line.w) * exp(-thin * a.z) * (move.w > 0.5 ? 3.0 : 1.0);
+  hair = vec4(wide, min(1.0, 2.0 * thick / (2.0 * wide - 1.0)), (0.075 + 0.24 * gate.w * gated(ball.xyz)) * own, 0.42 * sun * own);
+  veil = move.w > 0.5 ? -9.0 : eye.y + (title.x - eye.y) * (title.z - ball.z) / title.z - ball.y;
   wave = vec4(15.0 * line.y, amp, 1.1 - up, 9.6 - up);
   gl_Position = len < 0.5 ? vec4(2.0, 2.0, 0.0, 1.0) : vec4(at_ / (view.xy * 0.5), 0.0, 1.0);
 }`;
 export const hangWireFrag = `#version 300 es
 precision highp float;
-in vec2 q; in vec4 hair; in vec4 wave;
+in vec2 q; in vec4 hair; in vec4 wave; in float veil;
+uniform vec3 title;
 out vec4 o;
 void main() {
   float s = q.y - wave.x, dx = q.x, up = max(1.0 - q.y / 5.2, 0.0);
   float bump = wave.y > 0.05 ? exp(-s * s * 9.0) : 0.0;
   dx -= wave.y * bump * sin(s * 11.0);
   float a = clamp(hair.x - abs(dx), 0.0, 1.0) * hair.y * min(up * 1.6, 1.0);
+  /* in front of letters a wire all but gives way */
+  a *= mix(1.0, smoothstep(-0.3, -0.08, q.y - veil) * 0.84 + 0.16, title.y);
   float sun = clamp((q.y - wave.z) * 1.4 + 0.5, 0.0, 1.0) * clamp((wave.w - q.y) * 1.4 + 0.5, 0.0, 1.0);
   float lit = (hair.z * (1.0 + 3.0 * bump * min(wave.y, 1.0)) + hair.w * sun * up * up) * up * up;
   o = vec4(vec3(sqrt(lit)), 1.0) * a;
@@ -182,16 +201,22 @@ void main() {
   float beam = disc.z, near_ = trip.w;
   float glint = 1.0 - smoothstep(0.0, 1.0, (1.0 - dot(R, toSun)) * 2.0 / (0.0016 + fp * fp * 0.35));
   float spark = power.y * beam * glint * min(14.0, 0.05 / (0.0016 + fp * fp * 0.35));
+  /* the gate: mirrored sharply, and spread by the fine grain of the metal */
+  float open = gate.w * gated(p) * (1.12 + 0.11 * clamp(p.x, -3.0, 3.0)), face2 = max(dot(N, gate.xyz) * 0.92 + 0.08, 0.0);
+  face2 *= face2 * smoothstep(-0.55, 0.35, N.y);
+  /* a few pixels across there is no room for a dark half: it would only be grain */
+  face2 = mix(face2, 1.05, 0.7 * (1.0 - smoothstep(2.0, 6.5, r)));
+  seen += 8.5 * open * gatePanes(p, R, fp);
   float under = 0.5 + 0.5 * N.y;
   float sky = clamp(0.35 - 0.65 * N.x, 0.0, 1.0);
   vec3 c;
   if (disc.w > 0.5) {
     float f = 0.045 + 0.6 * pow(1.0 - face, 5.0);
     float key = max(dot(N, toSun), 0.0) * beam;
-    c = red * (0.05 + 1.5 * sky * sqrt(sky) * (0.4 + 0.6 * under) + 0.57 * power.y * key + 0.06 * (1.0 - under)) + (min(seen, 6.0 / max(power.w, 1.0)) * 1.3 + spark) * f;
+    c = red * min(1.0, 5.0 / (4.0 + power.w)) * (0.05 + 1.5 * sky * sqrt(sky) * (0.4 + 0.6 * under) + 0.57 * power.y * key + 0.9 * open * face2 + 0.06 * (1.0 - under)) + (min(seen, 6.0 / max(power.w, 1.0)) * 1.3 + spark) * f;
   } else {
-    vec3 f = steel + (1.0 - steel) * pow(1.0 - face, 5.0);
-    c = (seen + spark) * f + steel * (0.02 + 0.30 * sky * sky * (0.4 + 0.6 * under));
+    vec3 f = steel + (1.0 - steel) * pow(1.0 - face, 5.0) * min(1.0, 1.5 / max(power.w, 1.0));
+    c = (seen + spark) * f + steel * (0.02 + 0.38 * sky * sky * (0.4 + 0.6 * under) + 0.85 * open * face2);
   }
   c = c * near_ + air * (1.0 - near_);
   o = vec4(film(c), 1.0) * cover;
@@ -245,15 +270,19 @@ void main() {
   vec3 h; float side;
   float t = hallInside(eye, d, h, side), px = 2.0 * t / (lens.y * view.y);
   vec3 c;
+  /* the surface underfoot or ahead, with the mip level worked out by hand: neighbours may lie on another wall */
+  vec2 on = side == 0.0 ? h.xz : side == 3.0 ? h.zy : h.xy;
+  float wide = 256.0 * px / max(side == 0.0 ? -d.y : side == 3.0 ? d.x : abs(d.z), 0.04);
+  float worn = textureLod(grit, on * 0.055, log2(max(wide * 0.055, 1.0))).r, fine = textureLod(grit, on * 0.31, log2(max(wide * 0.31, 1.0))).g;
   if (side == 0.0) {
-    float worn = texture(grit, h.xz * 0.055).r, fine = texture(grit, h.xz * 0.31).g;
     vec2 g = (h.xz - ground.xy) / ground.zw;
     float in_ = step(0.0, min(min(g.x, g.y), min(1.0 - g.x, 1.0 - g.y)));
-    float sh = mix(1.0, textureLod(shade, g, 0.0).r, in_);
+    vec2 dark = mix(vec2(1.0), textureLod(shade, g, 0.0).rg, in_);
+    float sh = dark.r, pool = gate.w * gated(h) * dark.g * exp(-0.035 * h.x * h.x - 0.05 * (h.z - 1.5) * (h.z - 1.5));
     float sun = sunlit(h, 0.03) * sh * power.y * toSun.y;
     float slab = min(abs(fract(h.x / 4.5 + 0.21) - 0.5) * 4.5, abs(fract(h.z / 4.5 + 0.4) - 0.5) * 4.5);
     float seam = 1.0 - 0.45 * (1.0 - clamp(slab / (0.008 + px * 1.5), 0.0, 1.0)) * min(1.0, 0.02 / (0.008 + px));
-    c = stone * (0.15 + 1.1 * worn * worn + 0.5 * worn * fine + 0.25 * fine) * (0.3 * skyOn(h) * mix(0.7, 1.0, sh) + 1.9 * sun * exp(-0.07 * (h.x - HALL_LO.x))) * seam;
+    c = stone * (0.15 + 1.1 * worn * worn + 0.5 * worn * fine + 0.25 * fine) * (0.3 * skyOn(h) * mix(0.7, 1.0, sh) + 1.9 * sun * exp(-0.07 * (h.x - HALL_LO.x)) + 0.9 * pool) * seam;
     /* the polish: a mirror at a low angle, a little wide because the floor is never quite flat */
     float f = polish * (0.10 + 0.90 * pow(1.0 - clamp(-d.y, 0.0, 1.0), 4.0)) * (0.8 + 0.4 * fine);
     vec3 m = vec3(d.x, -d.y, d.z), k; float s2;
@@ -266,7 +295,7 @@ void main() {
     float w = 0.0;
     for (int i = -4; i <= 4; i++) {
       float a = float(i) / 4.0, g2 = exp(-a * a * 1.6);
-      it += textureLod(twin, uv + vec2(0.0011 * (fract(float(i) * 0.618) - 0.5), 0.013 * a), 0.0) * g2;
+      it += textureLod(twin, uv + vec2(0.0011 * (fract(float(i) * 0.618) - 0.5), 0.018 * a), 0.0) * g2;
       w += g2;
     }
     it /= w;
@@ -276,8 +305,7 @@ void main() {
     c = vec3(0.02) + power.x * panes(h.y, h.z, px);
   } else if (side == 1.0) c = vec3(0.004);
   else {
-    vec2 w = side == 3.0 ? h.zy : h.xy;
-    c = stone * (0.45 + 0.6 * texture(grit, w * 0.05).r + 0.15 * texture(grit, w * 0.3).g) * formed(w, px) * skyOn(h) * 0.55 * mix(0.12 + 0.88 * exp(-h.y * 0.3), 1.0, clamp(power.w * 0.2 - 0.2, 0.0, 0.8));
+    c = stone * (0.45 + 0.6 * worn + 0.15 * fine) * formed(on, px) * skyOn(h) * 0.55 * (1.0 - 0.45 * min(gate.w, 1.0) / max(power.w, 1.0)) * mix(0.12 + 0.88 * exp(-h.y * 0.3), 1.0, clamp(power.w * 0.2 - 0.2, 0.0, 0.8));
   }
   float n = exp(-thin * t);
   c = c * n + air * (1.0 - n);

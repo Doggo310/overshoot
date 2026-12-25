@@ -21,7 +21,7 @@ export const entry: Entry = {
       name: 'TURN IT UP',
       options: {
         text: 'TURN\nIT UP', font: '900 "OS Wide", "OS Sans TC", sans-serif', sand: '#f0240a', bow: '#f4f4f2', high: 3,
-        grains: 36000, coarse: 1.35, power: 1.8, tidy: 0.25, light: -40,
+        grains: 50000, power: 1.8, tidy: 0.6, light: -40,
       },
     },
     { name: '純圖形', options: { text: '', shape: 'round', high: 4, grains: 60000, power: 1.4, tidy: 1 } },

@@ -1,12 +1,12 @@
 import { glslKit } from '../../core';
-import { DOMINO_LANE } from './field';
 
 /** Where a point of a slab is: hinge on the floor, lean about the lower front edge (or the back one when it tips backwards). */
 const stand = `
-uniform vec3 body;                 // half width, thickness, height
-vec3 leaned(vec3 p, vec4 seat, float a) {
+uniform vec3 body;                 // half width, thickness, height, all in heights
+vec3 leaned(vec3 p, vec4 seat, float a, float size) {
   float back = a < 0.0 ? body.y : 0.0, c = cos(a), s = sin(a), y = p.y + back;
-  vec2 q = vec2(y * c + p.z * s - back, -y * s + p.z * c);
+  vec2 q = vec2(y * c + p.z * s - back, -y * s + p.z * c) * size;
+  p.x *= size;
   float cy = cos(seat.w), sy = sin(seat.w);
   return vec3(seat.x + p.x * cy - q.x * sy, seat.y + p.x * sy + q.x * cy, q.y);
 }`;
@@ -26,23 +26,24 @@ layout(location = 0) in vec3 corner;   // -1..1, 0..1, 0..1 of the slab
 layout(location = 1) in vec3 face;
 layout(location = 2) in vec4 seat;     // x, y, lean, yaw
 layout(location = 3) in vec4 more;     // turning speed, where the one behind rests on it, how upright its neighbours are, tint
+layout(location = 4) in vec3 kind;     // height, 1 = part of the word, how wide
 uniform float open;                    // seconds the shutter is open
 uniform vec3 eye2, camR2, camU2, camF2;
 ${stand}${eye}
 out vec3 at, local, normal;
 out vec3 now, then;
-out vec3 extra;
+out vec4 extra;
 void main() {
-  vec3 p = vec3(corner.x * body.x, corner.y * body.y, corner.z * body.z);
-  at = leaned(p, seat, seat.z);
+  vec3 p = vec3(corner.x * body.x * kind.z, corner.y * body.y, corner.z * body.z);
+  at = leaned(p, seat, seat.z, kind.x);
   float c = cos(seat.z), n = sin(seat.z), cy = cos(seat.w), sy = sin(seat.w);
   vec2 q = vec2(face.y * c + face.z * n, -face.y * n + face.z * c);
   normal = vec3(face.x * cy - q.x * sy, face.x * sy + q.x * cy, q.y);
   local = p;
-  extra = more.yzw;
+  extra = vec4(more.yzw, kind.y);
   vec4 clip = seen(at, eye, camR, camU, camF);
   float turned = more.x * open;
-  vec4 was = seen(leaned(p, seat, seat.z - turned), eye2, camR2, camU2, camF2);
+  vec4 was = seen(leaned(p, seat, seat.z - turned, kind.x), eye2, camR2, camU2, camF2);
   now = clip.xyw;
   then = was.xyw;
   gl_Position = clip;
@@ -51,20 +52,18 @@ void main() {
 /** The studio, the light on every surface, the shadow. */
 const studio = `
 uniform vec3 toLight, red;
+uniform float key;                 // how strong the lamp is
 uniform vec4 pool;                 // middle of the light on the floor, its reach, how strong
 uniform vec4 blur;                 // focus distance, how fast things go soft, most of it, pixels per unit of clip
 uniform vec4 shadeX, shadeY, shadeZ; // world to shadow map
 uniform float soft;                // how wide the lamp is
 uniform highp sampler2DShadow shadow;
 uniform highp sampler2D depths;
-uniform sampler2D crowd;           // how upright the slabs are, lane by row
-uniform vec4 block;                // lanes, rows, first row's y, spacing
-uniform vec3 white;
-/* x = how much of the floor is taken, y = by slabs that lie there with their back up */
-vec2 held(vec2 p) {
-  vec2 q = vec2(p.x / ${DOMINO_LANE.toFixed(4)} + 0.5 * block.x, (p.y - block.z) / block.w + 0.5), e = clamp(min(q, block.xy - q) + 0.5, 0.0, 1.0);
-  return textureLod(crowd, q / block.xy, 0.0).rg * e.x * e.y;
-}
+uniform sampler2D crowd;           // the floor from above: how much of it is taken
+uniform vec4 block;                // its corner, and one over its size
+uniform vec3 white, rake;
+/* x = how much of the floor is taken, y = by slabs of the field that lie there with their back up, z = by those of the word */
+vec3 held(vec2 p) { return textureLod(crowd, (p - block.xy) * block.zw, 0.0).rgb; }
 float noise(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float lit(vec3 p, vec3 n) {
   vec3 q = p + n * 0.012;
@@ -92,7 +91,10 @@ float lit(vec3 p, vec3 n) {
 float falloff(vec2 p) { vec2 d = (p - pool.xy) / pool.z; float k = 1.0 / (1.0 + dot(d, d)); return 0.16 + 0.84 * k * k; }
 float edge(float x, float a, float w) { return smoothstep(a - w, a + w, x); }
 /* What a polished face sees: the lamp behind, a long box above, a paler wall in front, the red floor below. */
-vec3 room(vec3 p, vec3 r, float rough) {
+/* crowded = how much of the way down is closed by the next one standing. */
+vec3 room(vec3 p, vec3 r, float rough, float crowded) {
+  // The boxes hang at a finite height: what a face sees of them depends on where it lies.
+  r = normalize(r + vec3((p.xy - pool.xy) / pool.z * 0.55, 0.0));
   vec3 side = normalize(vec3(toLight.y, -toLight.x, 0.0));
   float w = 0.05 + rough;
   vec2 k = vec2(dot(r, side), r.z);
@@ -100,13 +102,17 @@ vec3 room(vec3 p, vec3 r, float rough) {
   float lamp = edge(k.x, -0.42, w) * edge(-k.x, -0.42, w) * edge(k.y, 0.10, 0.06 + 0.5 * rough) * edge(-k.y, -0.80, w) * step(0.0, ahead);
   float top = edge(r.z, 0.72, w) * edge(-r.x, -0.30, w) * edge(r.x, -0.62, w);
   float front = edge(r.y, 0.25, 0.3 + w) * edge(r.z, 0.05, w) * edge(-r.z, -0.55, 0.2 + w);
-  vec3 up = vec3(lamp * 3.4 + top * 1.5 + front * 0.16 + 0.018);
+  float window = edge(-r.y, 0.50, 0.12) * edge(r.z, 0.16, 0.05 + 0.3 * rough) * edge(-r.z, -0.62, 0.05 + 0.3 * rough) * edge(-r.x, -0.16, 0.12 + rough) * edge(r.x, -0.46, 0.12 + rough);
+  vec3 up = vec3(lamp * 3.7 + top * 1.5 + window * 1.6 + front * 0.16 + 0.018);
   float down = clamp(-r.z / 0.08, 0.0, 1.0);
   if (r.z < -0.02) {
     vec2 q = p.xy + r.xy * (p.z / max(-r.z, 0.05));
-    vec2 who = held(q);
-    vec3 below = red * (1.0 - 0.96 * who.x) + white * who.y * 0.9;
-    up = mix(up, below * falloff(q) * pool.w * 0.7, down);
+    vec3 who = held(q);
+    // Whoever stands close by is in the way: then only the floor right at the foot is seen.
+    float run = length(r.xy) * p.z / max(-r.z, 0.05);
+    float free = mix(1.0, exp(-4.5 * run), crowded);
+    vec3 below = red * (1.0 - 0.96 * min(who.x, 1.0)) + (white * who.z + rake * who.y) * 0.9;
+    up = mix(up, below * falloff(q) * pool.w * 0.7 * free, down);
   }
   return up;
 }`;
@@ -131,9 +137,9 @@ precision highp float;
 #define LOOKS ${taps > 6 ? 5 : 3}
 in vec3 at, local, normal;
 in vec3 now, then;
-in vec3 extra;
+in vec4 extra;
 uniform vec3 eye, camF, black, body;
-uniform float aspect, polish, seam;
+uniform float aspect, polish;
 ${studio}${finishOut}${shoulder}
 void main() {
   vec3 n = normalize(normal), v = normalize(eye - at);
@@ -147,18 +153,14 @@ void main() {
   float open_ = mix(1.0, 0.16 + 0.84 * high * high, clamp(extra.y, 0.0, 1.0));
   float tucked = 1.0 - 0.62 * paint * exp(-max(local.z - extra.x, 0.0) * 9.0) * step(-0.5, extra.x);
   float sky = (0.30 + 0.70 * clamp(n.z * 0.7 + 0.3, 0.0, 1.0) + 0.7 * max(n.y, 0.0)) * open_ * tucked;
-  vec3 base = mix(black, white, paint) * (1.0 + extra.z);
+  vec3 base = mix(black, mix(rake, white, extra.w), paint) * (1.0 + extra.z);
   vec3 bounce = red * (0.34 * clamp(0.5 - 0.5 * n.z, 0.0, 1.0) * (1.0 - 0.7 * extra.y));
-  vec3 c = base * (vec3(sun * nl * 1.45 * glow) + (vec3(0.30 * sky) + bounce * open_) * glow);
-  /* From far away the gap between two lanes is thinner than a pixel: the slabs are drawn a little too wide and it is painted in. */
-  float px = fwidth(local.x) + 0.0001, e = body.x - abs(local.x);
-  float slit = clamp(min(e + 0.5 * px, seam) - max(e - 0.5 * px, 0.0), 0.0, px) / px * step(abs(normal.x), 0.5);
-  c = mix(c, min(c, red * mix(0.03, 0.12, sun) * glow), slit);
+  vec3 c = base * (vec3(sun * nl * key * glow) + (vec3(0.30 * sky) + bounce * open_) * glow);
   /* polish */
   float rough = mix(0.34, 0.05, polish) + 0.08 * paint;
   vec3 r = reflect(-v, n);
-  float f = 0.045 + 0.955 * pow(1.0 - max(dot(n, v), 0.0), 5.0) * (1.0 - 0.6 * rough);
-  c += room(at, r, rough) * f * glow * mix(0.35, 1.0, open_) * tucked * (0.45 + 0.55 * polish) * (1.0 - slit);
+  float f = 0.045 + 0.955 * pow(clamp(1.0 - dot(n, v), 0.0, 1.0), 5.0) * (1.0 - 0.6 * rough);
+  c += room(at, r, rough, extra.y) * f * glow * mix(0.35, 1.0, open_) * tucked * (0.45 + 0.55 * polish);
   /* the lamp's own highlight, kept off by whatever stands before it */
   vec3 h = normalize(v + toLight);
   float a2 = rough * rough * rough * rough + 0.004, d = max(dot(n, h), 0.0), q = d * d * (a2 - 1.0) + 1.0;
@@ -196,10 +198,10 @@ void main() {
   float glow = falloff(at.xy) * pool.w;
   float near = held(at.xy).x;
   float sun = lit(at, n);
-  vec3 c = red * glow * (sun * toLight.z * 1.55 + 0.30 * (1.0 - 0.86 * near));
+  vec3 c = red * glow * (sun * toLight.z * key * 1.07 + 0.34 * (1.0 - 0.6 * near));
   vec3 r = reflect(-v, n);
-  float f = 0.03 + 0.10 * pow(1.0 - max(v.z, 0.0), 4.0);
-  c += room(at, r, 0.42) * f * glow * sheen * (1.0 - 0.8 * near) * 0.4;
+  float f = 0.03 + 0.10 * pow(clamp(1.0 - v.z, 0.0, 1.0), 4.0);
+  c += room(at, r, 0.42, 0.0) * f * glow * sheen * (1.0 - 0.8 * near) * 0.4;
   float dist = dot(at - eye, camF);
   c = mix(c, haze, smoothstep(hazy, hazy * 3.5, dist));
   leave(shoulder(c), dist, now, then);
@@ -209,10 +211,11 @@ export const dominoShadeVert = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 corner;
 layout(location = 2) in vec4 seat;
+layout(location = 4) in vec3 kind;
 uniform vec4 shadeX, shadeY, shadeZ;
 ${stand}
 void main() {
-  vec4 p = vec4(leaned(vec3(corner.x * body.x, corner.y * body.y, corner.z * body.z), seat, seat.z), 1.0);
+  vec4 p = vec4(leaned(vec3(corner.x * body.x * kind.z, corner.y * body.y, corner.z * body.z), seat, seat.z, kind.x), 1.0);
   gl_Position = vec4(vec3(dot(shadeX, p), dot(shadeY, p), dot(shadeZ, p)) * 2.0 - 1.0, 1.0);
 }`;
 export const dominoShadeFrag = `#version 300 es

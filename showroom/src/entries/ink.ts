@@ -21,7 +21,7 @@ export const entry: Entry = {
       name: 'SLOW',
       options: {
         text: 'SLOW', font: '900 "OS Didone", "OS Sans TC", serif', ink: '#f4f4f2', tint: '#f0240a', ground: '#0a0a0a',
-        heavy: 1.6, roll: 0.35, fine: 0, dense: 1.5, veil: 0.6, current: 0, surface: false, speed: 0.75,
+        heavy: 1.6, roll: 0.35, fine: 0, dense: 0.85, veil: 0.8, current: 0, surface: false, speed: 0.75,
       },
     },
   ],

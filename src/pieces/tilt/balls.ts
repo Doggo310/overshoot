@@ -1,5 +1,5 @@
 import { clamp, hash, type InputTrack } from '../../core';
-import type { TiltPlate } from './plate';
+import { TILT_RED, type TiltPlate } from './plate';
 
 /** One step of the simulation, seconds. */
 export const TILT_DT = 1 / 240;
@@ -68,7 +68,7 @@ export function tiltWorld(o: TiltFeel) {
   const [ux, uy] = way, off: [number, number] = ux ? [0, -1] : [-1, 0];
   const run = ux ? plate.wide : plate.tall, G = 13.4 * run * o.weight, D = o.depth, R = C - 1, hop = Math.sqrt(2.6 * G);
   const floor = 1 - D, back = (-run / 2) * (ux ? 1 : 1.16) - 7;
-  const X1 = plate.wide * 0.5 + 24, Y1 = plate.tall * 0.5 + 24, reach = ux ? [run * 1.6, 0] : [0, run * 1.6];
+  const X1 = plate.wide * 0.5 + 24, Y1 = plate.tall * 0.5 + 24, reach = ux ? [run * 1.6, plate.tall * 1.2] : [plate.wide * 1.2, run * 1.6];
   const cell = 2.06, gridX = Math.ceil((2 * X1 + reach[0]) / cell) + 2, gridY = Math.ceil((2 * Y1 + reach[1]) / cell) + 2, ox = X1 + reach[0], oy = Y1;
   const first = new Int32Array(gridX * gridY), who = new Int32Array(N), where = new Int32Array(N);
   let pairs = new Int32Array(N * 24), hits = new Float32Array(N * 12);
@@ -113,7 +113,7 @@ export function tiltWorld(o: TiltFeel) {
   };
   const clone = (a: TiltState): TiltState => ({ ...a, p: a.p.slice(), mode: a.mode.slice(), own: a.own.slice(), since: a.since.slice(), sent: a.sent.slice(), got: a.got.slice(), home: a.home.slice() });
   /** Its number: the deepest of the pile, so that it comes back last. */
-  const RED = N - 1;
+  const RED = N - 1, wideRed = (1 + TILT_RED) ** 2;
 
   const pathLast = path.length / 2 - 1;
   const lane = (k: number): [number, number] => {
@@ -155,7 +155,11 @@ export function tiltWorld(o: TiltFeel) {
       const to = Array.from({ length: m - k }, (_, i) => k + i).sort((a, b) => V(pile[a * 2], pile[a * 2 + 1]) - V(pile[b * 2], pile[b * 2 + 1]) || a - b);
       who_.forEach((i, q) => {
         st.home[i] = to[q];
-        if (mode[i] === TILT_GONE) { p[i * S] = pile[to[q] * 2]; p[i * S + 1] = pile[to[q] * 2 + 1]; p[i * S + 2] = 1; p[i * S + 3] = p[i * S + 4] = p[i * S + 5] = 0; }
+        if (mode[i] !== TILT_GONE) return;
+        /* who went over the edge comes in again from the side that is out of the picture */
+        const side = ux ? -plate.tall * 1.12 : plate.wide * 1.2, e = i * S;
+        mode[i] = TILT_FREE;
+        p[e] = pile[to[q] * 2] + side * off[0]; p[e + 1] = pile[to[q] * 2 + 1] + side * off[1]; p[e + 2] = 1; p[e + 3] = side * off[0] * -0.5; p[e + 4] = side * off[1] * -0.5; p[e + 5] = 0;
       });
     }
     st.home[RED] = RED;
@@ -188,12 +192,18 @@ export function tiltWorld(o: TiltFeel) {
       const [x, y] = lane(c.last), [x0, y0] = lane(before.last), b = RED * S;
       mode[RED] = TILT_FREE;
       p[b + 3] = (x - x0) / TILT_DT; p[b + 4] = (y - y0) / TILT_DT; p[b + 5] = 0;
-      if (c.last < 1) { p[b] = x0; p[b + 1] = y0; p[b + 2] = 1; }
-      else { own[RED] = R; got[R] = RED; mode[RED] = TILT_IN; st.since[RED] = 0; }
+      /* it climbs over whoever lies in its way */
+      let up = 1;
+      for (let j = 0; j < RED; j++) {
+        const e = j * S, d2 = (p[e] - x0) ** 2 + (p[e + 1] - y0) ** 2;
+        if (mode[j] >= TILT_IN && mode[j] !== TILT_GONE && d2 < wideRed) up = Math.max(up, p[e + 2] + Math.sqrt(wideRed - d2) + 1 - TILT_RED);
+      }
+      if (c.last < 1) { p[b] = x0; p[b + 1] = y0; p[b + 2] = up; }
+      else { own[RED] = R; got[R] = RED; mode[RED] = TILT_IN; st.since[RED] = 0; st.sent[RED] = 1; }
     }
     if (strike) for (let i = 0; i < N; i++) {
       if (mode[i] === TILT_GONE) continue;
-      const b = i * S, u = (p[b] * ux + p[b + 1] * uy) / run + 0.5, v = Math.sqrt(2 * G * o.strike * (0.28 + 0.9 * u) * (0.55 + 0.9 * hash(i, o.seed, 21)));
+      const b = i * S, u = (p[b] * ux + p[b + 1] * uy) / run + 0.5, v = Math.sqrt(2 * G * o.strike * (0.34 + 0.56 * u) * (0.6 + 0.7 * hash(i, o.seed, 21)));
       loose(st, i);
       p[b + 5] = v; p[b + 3] = -ux * v * 0.16 + (hash(i, 22) - 0.5) * 22; p[b + 4] = -uy * v * 0.16 + (hash(i, 23) - 0.5) * 22;
     }
@@ -241,7 +251,8 @@ export function tiltWorld(o: TiltFeel) {
         const j = st.home[i], dx = pile[j * 2] - p[b], dy = pile[j * 2 + 1] - p[b + 1], q = pull * 16;
         if (p[b + 2] < 2.2 || c.left < 0.2) {
           const du = dx * ux + dy * uy, dv = dx * off[0] + dy * off[1], vu = p[b + 3] * ux + p[b + 4] * uy, vv = p[b + 3] * off[0] + p[b + 4] * off[1];
-          const last = clamp((pull - 0.35) / 0.4), au = (ax * ux + ay * uy) * (1 - last) + ((du * 2.1) / tau - vu) * q * last, av = ((dv * 2.1) / tau - vv) * q;
+          const first = i === RED, last = first ? 1 : clamp((pull - 0.35) / 0.4), soon = first ? Math.max(c.left - 0.24, 0.05) : tau;          // the red one is out of the picture before the pile closes
+          const au = (ax * ux + ay * uy) * (1 - last) + ((du * 2.1) / soon - vu) * q * last, av = ((dv * 2.1) / soon - vv) * q;
           ax = au * ux + av * off[0]; ay = au * uy + av * off[1];
           const l = Math.sqrt(ax * ax + ay * ay), most = 26 * G; if (l > most) { ax *= most / l; ay *= most / l; }
         }
@@ -275,7 +286,7 @@ export function tiltWorld(o: TiltFeel) {
       spot[i] = g; chain[i] = head[g]; head[g] = i;
     }
     let q = 0;
-    const apart = pull > 0.8 ? 2 - (pull - 0.8) * 4 : 2, near2 = (apart + 0.08) ** 2;
+    const apart = pull > 0.8 ? 2 - (pull - 0.8) * 4 : 2, near2 = (apart + 0.08) ** 2, nearRed = (apart + 0.08 + TILT_RED - 1) ** 2;
     for (let e = 0; e < n; e++) {
       const i = alive[e], b = i * S, x = p[b], y = p[b + 1], z = p[b + 2], at = spot[i];
       for (let r = -1; r <= 1; r++) {
@@ -283,23 +294,25 @@ export function tiltWorld(o: TiltFeel) {
         for (let g = g0 - 1; g <= g0 + 1; g++) for (let j = head[g]; j >= 0; j = chain[j]) {
           if (j === i || (j < i && mode[j] < TILT_LIES)) continue;
           const c2 = j * S, dx = p[c2] - x, dy = p[c2 + 1] - y, dz = p[c2 + 2] - z;
-          if (dx * dx + dy * dy + dz * dz < near2) {
+          if (dx * dx + dy * dy + dz * dz < (j === RED || i === RED ? nearRed : near2)) {
             if (q * 2 + 2 > two.length) { const more = new Int32Array(two.length * 2), wide = new Float32Array(touchd.length * 2); more.set(two); wide.set(touchd); pairs = two = more; hits = touchd = wide; }
             two[q * 2] = i; two[q * 2 + 1] = j; touchd[q++] = 0;
           }
         }
       }
     }
-    /* ---- nobody inside anybody, nobody inside the plate ---- */
-    for (let round = 0; round < 3; round++) {
+    /* ---- nobody inside anybody, nobody inside the plate; while the pile rests or is led home, two rounds do ---- */
+    const tipped = c.along > 0.02 || st.hand > 0.05 || c.close;
+    for (let round = pull > 0 || !tipped ? 1 : 0; round < 3; round++) {
       for (let f = 0; f < q; f++) {
         const i = two[f * 2], j = two[f * 2 + 1], a = i * S, b = j * S;
         const dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], dz = p[b + 2] - p[a + 2];
         const d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 >= apart * apart || d2 < 1e-9) continue;
+        const gap = j === RED || i === RED ? apart + TILT_RED - 1 : apart;
+        if (d2 >= gap * gap || d2 < 1e-9) continue;
         const d = Math.sqrt(d2), still = mode[j] === TILT_LIES;
         touchd[f] = 1;
-        let push = (apart - d) / d;
+        let push = (gap - d) / d;
         const wait = Math.max(mode[i] === TILT_IN ? st.since[i] : 0, mode[j] === TILT_IN ? st.since[j] : 0);
         if (wait > 0.5) push *= Math.max(0, 1 - (wait - 0.5) * 2.5);
         if (mode[j] >= TILT_IN && (mode[i] === TILT_FREE || st.sent[i]) && dz < -0.3) { const lift = Math.sqrt(Math.max(0, 4 - dx * dx - dy * dy)) + dz; if (lift > 0) p[a + 2] += lift * 0.6; touchd[f] = 0; continue; }   // rolling over a packed row is a rumble, not a wall
@@ -373,8 +386,8 @@ export function tiltWorld(o: TiltFeel) {
       }
       if (st.hand > 0.05 || st.told) { const u = x * ux + y * uy; if (u < back && !st.told) { p[b] += (back - u) * ux; p[b + 1] += (back - u) * uy; }
         const w = x * off[0] + y * off[1] + (ux ? plate.tall : plate.wide) / 2 + 6;
-        if (w < 0) { p[b] -= w * off[0]; p[b + 1] -= w * off[1]; } }
-      if (calm && mode[i] === TILT_FREE && i !== RED && z < 1 - 0.5 * D && !spill) { feel(x, y); if (s > 0.3) claim(st, i, downX, downY, 15); }
+        if (w < 0 && !st.told) { p[b] -= w * off[0]; p[b + 1] -= w * off[1]; } }
+      if (calm && tipped && mode[i] === TILT_FREE && i !== RED && z < 1 - 0.5 * D && !spill) { feel(x, y); if (s > 0.3) claim(st, i, downX, downY, 15); }
     }
 
     if (c.close) for (let e = 0; e < n; e++) {
@@ -404,8 +417,9 @@ export function tiltWorld(o: TiltFeel) {
         }
         if (best < 0) break;
         if (mode[best] === TILT_GONE) {
-          const b = best * S, v = slots[k2 * 2] * off[0] + slots[k2 * 2 + 1] * off[1];
-          p[b] = back * ux + v * off[0]; p[b + 1] = back * uy + v * off[1]; p[b + 2] = 1; p[b + 3] = ux * run * 0.8; p[b + 4] = uy * run * 0.8; p[b + 5] = 0;
+          /* in from the side that is out of the picture, aslant */
+          const b = best * S, u = slots[k2 * 2] * ux + slots[k2 * 2 + 1] * uy - run * (0.1 + 0.2 * hash(k2, o.seed, 51)), v = ux ? -plate.tall * 0.56 - 3 : plate.wide * 0.58 + 3;
+          p[b] = u * ux + v * off[0]; p[b + 1] = u * uy + v * off[1]; p[b + 2] = 1; p[b + 3] = (slots[k2 * 2] - p[b]) * 3; p[b + 4] = (slots[k2 * 2 + 1] - p[b + 1]) * 3; p[b + 5] = 0;
         }
         const from = mode[best];
         mode[best] = TILT_IN; own[best] = k2; got[k2] = best; st.since[best] = 0;

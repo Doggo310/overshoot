@@ -32,11 +32,38 @@ export const humMapFrag = `#version 300 es
 precision highp float; in vec3 kind; out vec4 o;
 void main() { o = vec4(kind / 16.0, 0.0); }`;
 
+/**
+ * The heap without its grains: how high the sand stands (red, in grains out of twelve) and which way it slopes (green
+ * and blue, grains per grain), over a neighbourhood of a few grains. Light has to see the ridge, not every pebble on it.
+ */
+export const humHeapFrag = `#version 300 es
+precision highp float; in vec2 uv; out vec4 o;
+uniform sampler2D map; uniform vec2 cell; uniform float dense;
+void main() {
+  float sum = 0.0, all = 0.0; vec2 lean = vec2(0.0);
+  for (int j = -3; j < 4; j++) for (int i = -3; i < 4; i++) {
+    vec2 q = vec2(float(i), float(j)) * 2.0; float w = exp(dot(q, q) * -0.055), h = textureLod(map, uv + q * cell, 0.0).r * w;
+    sum += h; all += w; lean += h * q;
+  }
+  float k = 16.0 * dense / all;
+  o = vec4(sum * k / 12.0, clamp(0.5 + lean * k * 0.055, 0.0, 1.0), 1.0);
+}`;
+/** How much light a slope takes from the lamp, 1 where the sand lies level. */
+const humSlope = `
+float humSlope(vec3 heap, vec3 toLight) {
+  vec2 g = heap.yz - 0.5;
+  vec3 n = normalize(vec3(g * -11.0 / (1.0 + length(g) * 7.0), 1.0));
+  /* light wanders a little way into sand, so the far side of a ridge is dim and not black */
+  float d = max(0.0, dot(n, toLight) + 0.1) / (toLight.z + 0.1);
+  return d / (0.55 + 0.45 * d);
+}`;
+
 /** The lamp stands low, so a ridge a few grains high throws a shadow many grains long. */
 export const humLightFrag = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform sampler2D map; uniform vec2 texel, span; uniform vec3 toLight; uniform float layer, cloud;
-float high(vec2 p) { return textureLod(map, p, 0.0).r * 16.0 * layer; }
+uniform sampler2D map, heap; uniform vec2 texel, span; uniform vec3 toLight; uniform float layer, cloud, dense, near_;
+/* close by every grain counts; from afar only the heap they make, and that a little steeper than it is */
+float high(vec2 p) { return mix(textureLod(heap, p, 0.0).r * 12.0 * 1.35, textureLod(map, p, 0.0).r * 16.0 * dense, near_) * layer; }
 void main() {
   vec2 e = texel * 1.1;
   float c = high(uv), l = high(uv - vec2(e.x, 0.0)), r = high(uv + vec2(e.x, 0.0)), d = high(uv - vec2(0.0, e.y)), u = high(uv + vec2(0.0, e.y));
@@ -54,7 +81,7 @@ void main() {
   /* sand in the air is a cloud: the lamp comes in from one side and fades on its way through */
   float mist = 0.0;
   if (cloud > 0.5) for (int i = 0; i < 9; i++) mist += textureLod(map, uv + way * (float(i) + start) * 0.09 / span, 3.0).b * 8.0;
-  o = vec4((1.0 - hide) * clamp(dot(n, toLight) / toLight.z * 0.5, 0.0, 1.0), 1.0 / (1.0 + round_ * 0.5 / layer), exp(-mist * 0.42), exp(-over * 16.0 / 6.0 * 0.8));
+  o = vec4((1.0 - 0.85 * hide) * mix(0.5, clamp(dot(n, toLight) / toLight.z * 0.5, 0.0, 1.0), near_), 1.0 / (1.0 + round_ * 0.5 / layer), exp(-mist * 0.42), exp(-over * 16.0 / 6.0 * 0.8));
 }`;
 
 const humLens = `
@@ -71,14 +98,25 @@ vec3 humSee2(vec3 p) { vec3 d = p - eye2; return vec3(dot(d, camR2), dot(d, camU
  */
 export const humGrainVert = `#version 300 es
 precision highp float;
-${humFlight}${humLens}${humLens2}
-uniform float now, open, size, focus, iris; uniform vec2 view, half_; uniform sampler2D lit; uniform vec3 paint; uniform float key; uniform vec2 sunward;
+${humFlight}${humLens}${humLens2}${humSlope}
+uniform float now, open, size, focus, iris, near_, ring; uniform vec2 view, half_; uniform vec3 toLight; uniform highp sampler2D lit, heap; uniform vec3 paint; uniform float key; uniform vec2 sunward;
 out vec3 frame_; out vec3 shape; out vec3 side; out vec4 look;
 float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+vec3 humHop(float x, float own) {
+  float n = mod(floor(x), 512.0), f = fract(x);
+  vec2 a = vec2(hash1(n + own * 97.0), hash1(n + own * 53.0 + 7.0)) - 0.5, b = vec2(hash1(n + 1.0 + own * 97.0), hash1(n + 1.0 + own * 53.0 + 7.0)) - 0.5;
+  return vec3(mix(a, b, f) * 1.9, 8.0 * f * (1.0 - f)) * size * ring;
+}
 void main() {
   humTake(gl_VertexID);
   vec4 p = humAt(now - open * 0.5), q = humAt(now + open * 0.5);
   float own = hash1(floor(humA.z * 7919.0) + humA.w * 613.0), other = fract(own * 57.31);
+  /* the plate rings on, too faintly for all but the finest grains: they hop where they lie */
+  float dance = 0.0;
+  if (ring > 0.0 && other < 0.45 && p.w + q.w < 0.5) {
+    float beat = 0.075 + 0.09 * own, x0 = (now - open * 0.5) / beat + own * 17.0, x1 = (now + open * 0.5) / beat + own * 17.0;
+    vec3 hop = humHop(x0, own); dance = hop.z / size; p.xyz += hop; q.xyz += humHop(x1, own);
+  }
   vec3 a = humSee(p.xyz), b = humSee2(q.xyz);
   float deep = 0.5 * (a.z + b.z);
   vec2 A = a.xy / max(a.z, 0.05) * lens * 0.5 * view, B = b.xy / max(b.z, 0.05) * lens * 0.5 * view;
@@ -100,9 +138,11 @@ void main() {
   float up = 0.5 * (p.w + q.w);
   /* in the air: the lamp has to come through whatever hangs between */
   float sun = mix(around.r * mix(1.0, around.a, 0.5), 1.15 * mix(0.06 + 0.94 * around.b, 1.0, clamp(p.z * 0.8 - 0.2, 0.0, 0.5)), up), sky = mix(around.g, 0.9, up);
-  float grit = 0.72 + 0.42 * own;
-  float glint = step(0.985, other) * 1.6 * sun;
-  look = vec4(paint * grit * (key * sun + 0.055 * sky + glint), ink);
+  sun *= mix(humSlope(textureLod(heap, 0.5 + 0.25 * (p.xy + q.xy) / half_, 0.0).rgb, toLight), 1.0, up);
+  float grit = 0.93 + (own - 0.5) * mix(0.66, 0.42, near_);
+  float glint = (step(0.985, other) * 1.6 + dance * 0.22) * sun;
+  /* even black sand has faces that send the lamp back */
+  look = vec4(paint * grit * (key * sun + 0.10 * sky + glint) + (1.0 - paint) * 0.035 * grit * smoothstep(0.35, 0.9, sun), ink);
 }`;
 export const humGrainFrag = `#version 300 es
 precision highp float; in vec3 frame_; in vec3 shape; in vec3 side; in vec4 look; out vec4 o;${glslKit}
@@ -122,8 +162,8 @@ void main() {
 export const humPlateFrag = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
 ${humLens}
-uniform vec2 half_, view; uniform float corner_, round_, thick, bare, rush, focus, iris; uniform sampler2D lit; uniform vec3 steel, coat, ground, toLight; uniform vec4 lampA;
-${glslKit}
+uniform vec2 half_, view; uniform float corner_, round_, thick, bare, rush, focus, iris, dense, near_1, cloud; uniform sampler2D lit, heap, map; uniform vec3 steel, coat, ground, toLight, paint; uniform vec4 lampA;
+${glslKit}${humSlope}
 float sq(float x) { return x * x; }
 float rim(vec2 p) {
   if (round_ > 0.5) return length(p) - 1.0;
@@ -180,16 +220,25 @@ void main() {
     float A = panel(p, r, lampA, 3.2, 0.42), W = wall(p, r);
     /* raking light on a brushed face: a long lobe across the brushing */
     vec3 H = normalize(toLight - ray); float lobe = exp(-sq(H.y / max(H.z, 0.05) / 0.5) - sq(H.x / max(H.z, 0.05) / 0.32));
-    vec3 face = steel * fres * (0.006 + 0.27 * A + 0.22 * W * smoothstep(-1.2, 1.4, p.y - 0.4 * p.x) + 0.4 * lobe * near_.a) * (1.0 + 0.5 * scratch);
+    vec3 face = steel * fres * (0.006 + 0.62 * A * (0.55 + 0.45 * near_.a) + 0.22 * W * smoothstep(-1.2, 1.4, p.y - 0.4 * p.x) + 0.4 * lobe * near_.a) * (1.0 + 0.5 * scratch);
     face *= mix(1.0, near_.g, 0.75) * mix(1.0, near_.a, 0.35);
     /* a coat of paint takes the light itself, and shows every shadow */
     float fall = 1.12 - 0.16 * dot(p.xy - half_ * vec2(-0.6, 0.6), -normalize(toLight.xy));
     face = face * (1.0 - 0.75 * max(coat.r, max(coat.g, coat.b))) + coat * (1.55 * near_.r * mix(0.4, 1.0, near_.a) * fall + 0.16 * near_.g);
+    /* satin steel gives back what stands on it, softly, on the side towards the eye */
+    vec2 go = r.xy / max(r.z, 0.22), seat = 0.5 + 0.5 * p.xy / half_; float seen = 0.0, off = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    for (int i = 0; i < 5; i++) { float s = 0.014 * (float(i) + 0.4 + off); seen += clamp((textureLod(heap, seat + 0.5 * go * s / half_, 0.0).r * 0.22 - s * 0.55) * 60.0, 0.0, 1.0) * 0.24; }
+    float hung = cloud > 0.5 ? textureLod(map, seat + 0.5 * go * 0.10 / half_, 4.0).b * 4.0 + textureLod(map, seat + 0.5 * go * 0.22 / half_, 4.0).b * 2.5 : 0.0;
+    face += paint * (seen * 0.07 + min(hung, 1.0) * 0.22) * (0.35 + fres);
+    /* under the top grains lie others: what shows between them is sand in the shade */
+    vec3 mound = textureLod(heap, seat, 0.0).rgb;
+    float bed = smoothstep(0.35, 0.95, textureLod(map, seat, 0.0).r * 16.0 * dense) * smoothstep(0.05, 0.11, mound.r);
+    face = mix(face, paint * (0.72 * near_.r * humSlope(mound, toLight) + 0.05 * near_.g), bed * (1.0 - 0.55 * near_1));
     /* machined edge: a narrow chamfer that catches the lamp where it faces it */
     float bevel = smoothstep(-0.016 - foot, -0.016 + foot, d);
     vec2 en = normalize(vec2(rim(p.xy + vec2(0.004, 0.0)) - d, rim(p.xy + vec2(0.0, 0.004)) - d) + 1e-6);
     vec3 r2 = reflect(ray, normalize(vec3(en, 1.0)));
-    float edge = 0.03 + 0.9 * smoothstep(0.0, 1.0, dot(en, normalize(toLight.xy))) + 0.5 * smoothstep(0.3, 0.95, r2.y);
+    float edge = 0.11 + 0.9 * smoothstep(0.0, 1.0, dot(en, normalize(toLight.xy))) + 0.5 * smoothstep(0.3, 0.95, r2.y);
     face = mix(face, steel * edge + coat * (0.35 + 0.5 * dot(en, normalize(toLight.xy))), bevel);
     col = mix(col, face, top); cover = mix(cover, 1.0, top);
   }

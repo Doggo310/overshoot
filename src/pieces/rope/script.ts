@@ -1,65 +1,105 @@
 /**
- * An alphabet for one line. Every letter is a walk over its own strokes: in at the top or at the bottom, out at the
- * top or at the bottom, back over a stroke where there is no other way. Columns 0..6, rows 0 (foot) to 8 (cap).
+ * Alphabets for one line. Every letter is a walk over its own strokes, back over a stroke where there is no other way,
+ * and comes in and goes out at the foot, as in handwriting: a link up there or half way would pass for a crossbar.
+ * Capitals: columns 0..6, rows 0 (foot) to 8 (cap).
  */
-const ropeWalks: Record<string, string> = {
-  A: 'TT 3,8 0,0 .9,2.4 5.1,2.4 6,0 3,8|BB+ 0,0 .9,2.4 5.1,2.4 .9,2.4 3,8 5.1,2.4 6,0',
-  B: 'TT 0,8 0,0 5,0 5,4.2 0,4.2 5,4.2 5,8 0,8 5,8|BB 0,0 0,8 5,8 5,4.2 0,4.2 5,4.2 5,0 0,0 5,0',
-  C: 'TB 0,8 5,8 0,8 0,0 5,0|BT 0,0 5,0 0,0 0,8 5,8|TT 0,8 0,0 5,0 0,0 0,8 5,8|BB 0,0 0,8 5,8 0,8 0,0 5,0',
-  D: 'TT 0,8 0,0 3.4,0 5.4,2 5.4,6 3.4,8 0,8 5,8|BB 0,0 0,8 3.4,8 5.4,6 5.4,2 3.4,0 0,0 5,0',
-  E: 'TB 0,8 4.6,8 0,8 0,4 4,4 0,4 0,0 4.6,0|BT 0,0 4.6,0 0,0 0,4 4,4 0,4 0,8 4.6,8|TT 0,8 0,4 4,4 0,4 0,0 4.6,0 0,0 0,4 0,8 4.6,8|BB 0,0 0,4 4,4 0,4 0,8 4.6,8 0,8 0,4 0,0 4.6,0',
-  F: 'TT 0,8 0,0 0,4 4,4 0,4 0,8 4.6,8|BT 0,0 0,4 4,4 0,4 0,8 4.6,8|BB+ 0,0 0,8 4.6,8 0,8 0,4 4,4 0,4 0,0',
-  G: 'TB 0,8 5.6,8 0,8 0,0 5.6,0 5.6,3.8 2.2,3.8 5.6,3.8 5.6,0|BT 0,0 5.6,0 5.6,3.8 2.2,3.8 5.6,3.8 5.6,0 0,0 0,8 5.6,8|TT 0,8 0,0 5.6,0 5.6,3.8 2.2,3.8 5.6,3.8 5.6,0 0,0 0,8 5.6,8|BB 0,0 0,8 5.6,8 0,8 0,0 5.6,0 5.6,3.8 2.2,3.8 5.6,3.8 5.6,0',
-  H: 'TT 0,8 0,4.1 0,0 0,4.1 5,4.1 5,0 5,8|BB 0,0 0,8 0,4.1 5,4.1 5,8 5,0|BT 0,0 0,8 0,4.1 5,4.1 5,0 5,8|TB 0,8 0,0 0,4.1 5,4.1 5,8 5,0',
-  I: 'BT 0,0 0,8|TB 0,8 0,0|BB 0,0 0,8 0,0|TT+ 0,8 0,0 0,8',
-  J: 'BT 0,0 0,2.4 0,0 4,0 4,8|TT 4,8 4,0 0,0 0,2.4 0,0 4,0 4,8|BB 0,0 0,2.4 0,0 4,0 4,8 4,0',
-  K: 'TT 0,8 0,0 0,4 5,0 0,4 5,8|BB 0,0 0,8 0,4 5,8 0,4 5,0|BT 0,0 0,8 0,4 5,0 0,4 5,8|TB 0,8 0,0 0,4 5,8 0,4 5,0',
-  L: 'TB 0,8 0,0 4.4,0|BB 0,0 0,8 0,0 4.4,0|TT++ 0,8 0,0 4.4,0 0,0 0,8|BT++ 0,0 4.4,0 0,0 0,8',
-  M: 'BB 0,0 0,8 3.3,2.6 6.6,8 6.6,0|TT 0,8 0,0 0,8 3.3,2.6 6.6,8 6.6,0 6.6,8|BT 0,0 0,8 3.3,2.6 6.6,8 6.6,0 6.6,8|TB 0,8 0,0 0,8 3.3,2.6 6.6,8 6.6,0',
-  N: 'BT 0,0 0,8 5.2,0 5.2,8|TT 0,8 0,0 0,8 5.2,0 5.2,8|BB 0,0 0,8 5.2,0 5.2,8 5.2,0|TB 0,8 0,0 0,8 5.2,0 5.2,8 5.2,0',
-  O: 'TT 0,8 0,0 5.2,0 5.2,8 0,8 5.2,8|BB 0,0 0,8 5.2,8 5.2,0 0,0 5.2,0',
-  P: 'TT 0,8 0,0 0,3.6 5,3.6 5,8 0,8 5,8|BB+ 0,0 0,8 5,8 5,3.6 0,3.6 0,0',
-  Q: 'TT 0,8 0,0 4,0 6.4,-1.2 5.2,1 5.2,8 0,8 5.2,8|BB 0,0 0,8 5.2,8 5.2,1 6.4,-1.2 4,0 0,0 5.2,0',
-  R: 'BB 0,0 0,8 5,8 5,4 0,4 5.2,0|TT 0,8 0,0 0,4 5.2,0 0,4 5,4 5,8 0,8 5,8|BT 0,0 0,4 5.2,0 0,4 5,4 5,8 0,8 5,8|TB 0,8 0,0 0,8 5,8 5,4 0,4 5.2,0',
-  S: 'BT 0,0 5,0 5,4 0,4 0,8 5,8|TB 0,8 5,8 0,8 0,4 5,4 5,0 0,0 5,0|TT 0,8 0,4 5,4 5,0 0,0 5,0 5,4 0,4 0,8 5,8|BB 0,0 5,0 5,4 0,4 0,8 5,8 0,8 0,4 5,4 5,0',
-  T: 'TT 0,8 3,8 3,0 3,8 6,8|TB+ 0,8 6,8 3,8 3,0|BT+ 3,0 3,8 0,8 6,8|BB++ 3,0 3,8 6,8 0,8 3,8 3,0',
-  U: 'TT 0,8 0,0 5.2,0 5.2,8|BB 0,0 0,8 0,0 5.2,0 5.2,8 5.2,0|BT 0,0 0,8 0,0 5.2,0 5.2,8|TB 0,8 0,0 5.2,0 5.2,8 5.2,0',
-  V: 'TT 0,8 3,0 6,8|BB+ 3,0 0,8 3,0 6,8 3,0|BT+ 3,0 0,8 3,0 6,8|TB+ 0,8 3,0 6,8 3,0',
-  W: 'TT 0,8 1.6,0 3.8,6 6,0 7.6,8|BB+ 1.6,0 0,8 1.6,0 3.8,6 6,0 7.6,8 6,0|BT+ 1.6,0 0,8 1.6,0 3.8,6 6,0 7.6,8|TB+ 0,8 1.6,0 3.8,6 6,0 7.6,8 6,0',
-  X: 'TT 0,8 2.8,4 0,0 2.8,4 5.6,0 2.8,4 5.6,8|BB 0,0 2.8,4 0,8 2.8,4 5.6,8 2.8,4 5.6,0|TB 0,8 2.8,4 0,0 5.6,8 2.8,4 5.6,0|BT 0,0 2.8,4 0,8 5.6,0 2.8,4 5.6,8',
-  Y: 'TT 0,8 3,3.8 3,0 3,3.8 6,8|BT+ 3,0 3,3.8 0,8 3,3.8 6,8|TB+ 0,8 3,3.8 6,8 3,3.8 3,0|BB++ 3,0 3,3.8 0,8 3,3.8 6,8 3,3.8 3,0',
-  Z: 'TB 0,8 5,8 0,0 5,0|BT 0,0 5,0 0,0 5,8 0,8 5,8|TT 0,8 5,8 0,0 5,0 0,0 5,8|BB 0,0 5,8 0,8 5,8 0,0 5,0',
-  0: 'TT 0,8 0,0 4.6,0 4.6,8 0,8 4.6,8|BB 0,0 0,8 4.6,8 4.6,0 0,0 4.6,0',
-  1: 'BT 1.6,0 1.6,8 0,6.4 1.6,8|TB 0,6.4 1.6,8 1.6,0|BB 1.6,0 1.6,8 0,6.4 1.6,8 1.6,0',
-  2: 'TB 0,8 5,8 5,4 0,4 0,0 5,0|TT 0,8 5,8 5,4 0,4 0,0 5,0 0,0 0,4 5,4 5,8|BT 0,0 5,0 0,0 0,4 5,4 5,8 0,8 5,8|BB 0,0 0,4 5,4 5,8 0,8 5,8 5,4 0,4 0,0 5,0',
-  3: 'TB 0,8 5,8 5,4 1,4 5,4 5,0 0,0 5,0|BT 0,0 5,0 5,4 1,4 5,4 5,8 0,8 5,8|TT 0,8 5,8 5,4 1,4 5,4 5,0 0,0 5,0 5,8|BB 0,0 5,0 5,4 1,4 5,4 5,8 0,8 5,8 5,0',
-  4: 'TT 0,8 0,3 5,3 5,0 5,8|TB 0,8 0,3 5,3 5,8 5,0|BB+ 5,0 5,3 0,3 0,8 0,3 5,3 5,8 5,0|BT+ 5,0 5,3 0,3 0,8 0,3 5,3 5,8',
-  5: 'TB 0,8 5,8 0,8 0,4.6 5,4.6 5,0 0,0 5,0|BT 0,0 5,0 5,4.6 0,4.6 0,8 5,8|TT 0,8 0,4.6 5,4.6 5,0 0,0 5,0 5,4.6 0,4.6 0,8 5,8|BB 0,0 5,0 5,4.6 0,4.6 0,8 5,8 0,8 0,4.6 5,4.6 5,0',
-  6: 'TB 0,8 5,8 0,8 0,4.4 5,4.4 5,0 0,0 0,4.4 0,0 5,0|BB 0,0 0,8 5,8 0,8 0,4.4 5,4.4 5,0 0,0 5,0|BT 0,0 5,0 5,4.4 0,4.4 0,0 0,8 5,8|TT 0,8 0,0 5,0 5,4.4 0,4.4 0,8 5,8',
-  7: 'TT 0,8 5,8 1.6,0 5,8|TB+ 0,8 5,8 1.6,0|BB+ 1.6,0 5,8 0,8 5,8 1.6,0|BT+ 1.6,0 5,8 0,8 5,8',
-  8: 'TT 0,8 0,4.2 0,0 5,0 5,4.2 0,4.2 5,4.2 5,8 0,8 5,8|BB 0,0 0,4.2 0,8 5,8 5,4.2 0,4.2 5,4.2 5,0 0,0 5,0',
-  '.': 'BB .4,0 .4,1 .4,0',
-  ',': 'BB .8,0 .2,-1.4 .8,0',
-  9: 'BT 0,0 5,0 5,8 5,3.6 0,3.6 0,8 5,8|TT 0,8 0,3.6 5,3.6 5,0 0,0 5,0 5,8 0,8 5,8|TB 0,8 5,8 5,3.6 0,3.6 0,8 5,8 5,0|BB 0,0 5,0 5,3.6 0,3.6 0,8 5,8 5,0',
+const ropeCaps: Record<string, string> = {
+  A: '0,0 .8,2.4 5.7,2.4 .8,2.4 3,8 6,0',
+  B: '0,0 4,0 5.4,1.1 5.4,3.3 4.2,4.3 .2,4.3 4,4.3 5,5.2 5,7 4,8 0,8 0,0 5.6,0',
+  C: '1.3,0 0,1.5 0,6.5 1.3,8 5.2,8 1.3,8 0,6.5 0,1.5 1.3,0 5.2,0',
+  D: '0,0 3.6,0 5.4,1.8 5.4,6.2 3.6,8 0,8 0,0 5.4,0',
+  E: '0,0 0,4.2 4.2,4.2 0,4.2 0,8 4.8,8 0,8 0,0 4.8,0',
+  F: '0,0 0,4.2 4.2,4.2 0,4.2 0,8 4.8,8 0,8 0,-1.6 4.6,-1.6',
+  G: '1.3,0 0,1.5 0,6.5 1.3,8 5.4,8 1.3,8 0,6.5 0,1.5 1.3,0 5.6,0 5.6,3.8 3,3.8 5.6,3.8 5.6,0',
+  H: '0,0 0,8 0,4.2 5.2,4.2 5.2,8 5.2,0',
+  I: '0,0 0,8 0,0',
+  J: '1.2,0 0,1.4 0,2.8 0,1.4 1.2,0 3.4,0 4.6,1.4 4.6,8 4.6,0',
+  K: '0,0 0,8 0,3.8 5,8 0,3.8 5.2,0',
+  L: '0,0 0,8 0,0 4.8,0',
+  M: '0,0 0,8 3.4,2.6 6.8,8 6.8,0',
+  N: '0,0 0,8 5.4,0 5.4,8 5.4,0',
+  O: '0,0 4,0 5.6,1.8 5.6,6.2 4,8 1.6,8 0,6.2 0,1.8 1.6,0 5.6,0',
+  P: '0,0 0,8 4,8 5.2,7 5.2,4.7 4,3.7 0,3.7 0,0',
+  Q: '0,0 4,0 5.6,1.8 5.6,6.2 4,8 1.6,8 0,6.2 0,1.8 1.6,0 4,0 3.2,2.2 6.4,0',
+  R: '0,0 0,8 4,8 5.2,7 5.2,5 4,4 0,4 5.4,0',
+  S: '0,0 4,0 5.2,1.2 5.2,3.2 4.2,4.2 1,4.2 0,5.2 0,7 1,8 4.8,8 1,8 0,7 0,5.2 1,4.2 4.2,4.2 5.2,3.2 5.2,0',
+  T: '3,0 3,8 0,8 6,8 3,8 3,0',
+  U: '0,0 0,8 0,1.4 1.4,0 4,0 5.4,1.4 5.4,8 5.4,0',
+  V: '3,0 0,8 3,0 6,8 3,0',
+  W: '1.8,0 0,8 1.8,0 4,6 6.2,0 8,8 6.2,0',
+  X: '0,0 5.8,8 2.9,4 0,8 5.8,0',
+  Y: '3,0 3,3.8 0,8 3,3.8 6,8 3,3.8 3,0',
+  Z: '0,0 5.2,8 0,8 5.2,8 0,0 5.2,0',
+  0: '0,0 3.2,0 4.6,1.8 4.6,6.2 3.2,8 1.4,8 0,6.2 0,1.8 1.4,0 4.6,0',
+  1: '2.8,0 2.8,8 0,6.2 2.8,8 2.8,0',
+  2: '0,0 4.8,4.8 4.8,7 3.8,8 1,8 0,6.8 1,8 3.8,8 4.8,7 4.8,4.8 0,0 5,0',
+  3: '0,0 3.8,0 5,1.1 5,3.3 3.8,4.3 1.6,4.3 3.8,4.3 4.8,5.3 4.8,7 3.8,8 0,8 3.8,8 4.8,7 4.8,5.3 3.8,4.3 5,3.3 5,0',
+  4: '4,0 4,8 0,2.6 6.2,2.6 4,2.6 4,0',
+  5: '0,0 3.8,0 5,1.2 5,3.6 3.8,4.8 0,4.8 0,8 4.6,8 0,8 0,4.8 3.8,4.8 5,3.6 5,0',
+  6: '0,0 3.8,0 5,1.2 5,3.6 3.8,4.7 0,4.7 0,6.4 1.4,8 4.6,8 1.4,8 0,6.4 0,1.4 1.2,0 5,0',
+  7: '1.8,0 5.2,8 0,8 5.2,8 1.8,0',
+  8: '1.2,0 3.8,0 5,1.2 5,3 .3,5.2 .3,7 1.3,8 3.7,8 4.7,7 4.7,5.2 0,3 0,1.2 1.2,0 5,0',
+  9: '.4,0 3.8,0 5,1.4 5,6.8 3.8,8 1.2,8 0,6.8 0,4.7 1.2,3.6 5,3.6 5,0',
+  '.': '.4,0 .4,1 .4,0',
+  ',': '.8,0 .2,-1.4 .8,0',
+  '-': '0,0 0,3.8 3,3.8 0,3.8 0,0',
+  '!': '0,0 0,8 0,0',
 };
+/**
+ * Small letters: script, which has always been one line. The foot of a letter runs on into the next; bowls are full
+ * turns round their pegs, so a ring lies on itself at the foot. A colon marks the dot: a peg that carries nothing.
+ */
+const ropeScript: Record<string, string> = {
+  a: '0,0 5,0 5,4.8 1.4,4.8 0,3.4 0,1.4 1.4,0 6.4,0',
+  b: '0,0 3.2,8 1,8 1,0 3.8,0 5,1.4 5,3.4 3.8,4.8 1,4.8 1,0 6.2,0',
+  c: '0,0 1.4,0 0,1.4 0,3.4 1.4,4.8 4.4,4.8 1.4,4.8 0,3.4 0,1.4 1.4,0 5.6,0',
+  d: '0,0 5.6,0 5.6,8 5.6,4.1 1.8,4.8 .2,3.4 .2,1.4 1.6,0 7,0',
+  e: '0,0 4.4,2.6 4.4,3.8 3.4,4.8 1.6,4.8 .4,3.6 .4,1.4 1.8,0 5.4,0',
+  f: '0,0 3.4,8 1.2,8 1.2,-3.3 4,-3.3 2,0 4.8,0',
+  g: '0,0 5,0 5,4.8 1.4,4.8 0,3.4 0,1.4 1.4,0 5,0 5,-3.3 1.8,-3.3 6.6,0',
+  h: '0,0 3.2,8 1,8 1,0 2.6,4.8 4.8,4.8 4.8,0 6.4,0',
+  i: '0,0 1.6,4.8 1.6,0 3.8,0 :1.6,7.4',
+  j: '0,0 2.6,4.8 2.6,-3.3 -.4,-3.3 4.4,0 :2.6,7.4',
+  k: '0,0 3.2,8 1,8 1,0 1,2.2 4.6,4.8 1,2.2 4.8,0 6.2,0',
+  l: '0,0 3.2,8 1,8 1,0 3.4,0',
+  m: '0,0 1.4,4.8 1.4,0 3,4.8 5,4.8 5,0 6.6,4.8 8.6,4.8 8.6,0 10,0',
+  n: '0,0 1.4,4.8 1.4,0 3,4.8 5.2,4.8 5.2,0 6.6,0',
+  o: '0,0 3.8,0 5.2,1.4 5.2,3.4 3.8,4.8 1.6,4.8 .2,3.4 .2,1.4 1.6,0 6.6,0',
+  p: '0,0 3.8,0 5,1.4 5,3.4 3.8,4.8 1.2,4.8 1.2,-3 1.2,0 6.4,0',
+  q: '0,0 5,0 5,4.8 1.4,4.8 0,3.4 0,1.4 1.4,0 5,0 5,-3 5,0 6.6,0',
+  r: '0,0 1.2,0 1.2,4.8 4,4.8 1.2,4.8 1.2,0 4.2,0',
+  s: '0,0 2.4,5.4 2.6,3.7 5,2.3 5,.6 .8,.6 4.4,.6 6.4,0',
+  t: '0,0 2,0 2,7.4 2,4.8 0,4.8 4.4,4.8 2,4.8 2,0 4.4,0',
+  u: '0,0 1,4.8 1,0 4.6,0 4.6,4.8 4.6,0 6.4,0',
+  v: '0,0 1,4.8 3,0 5.4,4.8 3,0 6.4,0',
+  w: '0,0 1,4.8 1,0 4.4,0 4.4,4.8 4.4,0 7.8,0 7.8,4.8 7.8,0 9.4,0',
+  x: '0,0 4.4,4.8 2.2,2.4 .2,4.8 4.4,0 6,0',
+  y: '0,0 1,4.8 1,0 4.6,0 4.6,4.8 4.6,-3.3 1.4,-3.3 6.2,0',
+  z: '0,0 4.4,4.8 .2,4.8 4.4,4.8 .2,0 5.8,0',
+};
+/** How wide a column is. */
+const ropeColumn = 1.3 / 8;
 
 export interface RopePoint { x: number; y: number }
-export interface RopeForm { from: string; to: string; cost: number; at: RopePoint[]; wide: number; /** as tall as it is wide: not a letter of this alphabet */ square?: boolean }
+export interface RopeForm {
+  from: string; to: string; cost: number; at: RopePoint[]; wide: number;
+  /** As tall as it is wide: not a letter of these alphabets. */
+  square?: boolean;
+  /** Script: runs on into the next letter without a gap. */
+  joined?: boolean;
+  /** Pegs that carry nothing: the dot of an i. */
+  dots?: RopePoint[];
+}
 const ropeForms = new Map<string, RopeForm[]>();
-/** The ways of laying a letter; undefined when the alphabet does not have it. */
+/** The way of laying a letter; undefined when the alphabets do not have it. */
 export function ropeFormsOf(ch: string): RopeForm[] | undefined {
-  const key = ch.toUpperCase(), walks = ropeWalks[key];
-  if (!walks) return undefined;
-  let got = ropeForms.get(key);
+  const joined = ch in ropeScript, walk = joined ? ropeScript[ch] : ropeCaps[ch.toUpperCase()];
+  if (!walk) return undefined;
+  let got = ropeForms.get(ch);
   if (!got) {
-    got = walks.split('|').map((w) => {
-      const [head, ...rest] = w.split(' ');
-      const at = rest.map((p) => { const [x, y] = p.split(',').map(Number); return { x: x / 8, y: y / 8 }; });
-      let length = 0;
-      for (let i = 1; i < at.length; i++) length += Math.hypot(at[i].x - at[i - 1].x, at[i].y - at[i - 1].y);
-      return { from: head[0], to: head[1], cost: length + 2.5 * (head.length - 2), at, wide: Math.max(...at.map((p) => p.x)) };
-    });
-    ropeForms.set(key, got);
+    const spot = (p: string): RopePoint => { const [x, y] = p.split(',').map(Number); return { x: x * ropeColumn, y: y / 8 }; };
+    const all = walk.split(' '), at = all.filter((p) => p[0] !== ':').map(spot), dots = all.filter((p) => p[0] === ':').map((p) => spot(p.slice(1)));
+    ropeForms.set(ch, (got = [{ from: 'B', to: 'B', cost: 0, at, dots, joined, wide: Math.max(...at.map((p) => p.x)) }]));
   }
   return got;
 }
@@ -95,8 +135,9 @@ export function ropePegs(walk: readonly RopePoint[], R: number): RopeTurn[] {
     cut.push(b);
   }
   const n = cut.length, name = (p: RopePoint) => `${Math.round(p.x * 1e3)},${Math.round(p.y * 1e3)}`;
-  const count = new Map<string, number>(), key = (i: number) => [name(cut[i]), name(cut[i + 1])].sort().join(' ');
-  for (let i = 0; i + 1 < n; i++) count.set(key(i), (count.get(key(i)) ?? 0) + 1);
+  /* only where it runs back: a ring that closes lies on top of itself */
+  const legs = new Set<string>(), twice = (i: number) => legs.has(`${name(cut[i + 1])} ${name(cut[i])}`);
+  for (let i = 0; i + 1 < n; i++) legs.add(`${name(cut[i])} ${name(cut[i + 1])}`);
   let out: RopeTurn[] = [];
   const meant: number[] = [];
   for (let i = 1; i + 1 < n; i++) {
@@ -105,12 +146,13 @@ export function ropePegs(walk: readonly RopePoint[], R: number): RopeTurn[] {
     const ux = (p.x - a.x) / la, uy = (p.y - a.y) / la, vx = (b.x - p.x) / lb, vy = (b.y - p.y) / lb;
     const cross = ux * vy - uy * vx, dot = ux * vx + uy * vy;
     if (Math.abs(cross) < 1e-3 && dot > 0) continue;
-    const oa = count.get(key(i - 1))! > 1 ? R : 0, ob = count.get(key(i))! > 1 ? R : 0;
+    const oa = twice(i - 1) ? R : 0, ob = twice(i) ? R : 0;
     if (dot < -0.9999) { out.push({ x: p.x - ux * R, y: p.y - uy * R, way: 1, r: R }); meant.push(Math.PI); continue; }
     /* the middle of the peg lies R to the inside of both strands */
     const way = Math.sign(cross), da = way * R - oa, db = way * R - ob;
-    const x = p.x + (da * vx - db * ux) / cross;
-    let y = p.y + (da * vy - db * uy) / cross;
+    let x = p.x + (da * vx - db * ux) / cross, y = p.y + (da * vy - db * uy) / cross;
+    /* all but turning back: between the legs that point is miles away, so put the peg just inside the tip */
+    if (dot < -0.9 && Math.hypot(x - p.x, y - p.y) > 2.4 * R) { const w = Math.hypot(vx - ux, vy - uy); x = p.x + ((vx - ux) / w) * R; y = p.y + ((vy - uy) / w) * R; }
     /* sharp corners would come out short: up to the line with them */
     if (a.y < p.y - 0.02 && b.y < p.y - 0.02) y = p.y - R;
     if (a.y > p.y + 0.02 && b.y > p.y + 0.02) y = p.y + R;
@@ -120,8 +162,9 @@ export function ropePegs(walk: readonly RopePoint[], R: number): RopeTurn[] {
   /* two pegs that would all but touch are one */
   for (let i = out.length - 1; i > 0; i--) {
     const a = out[i - 1], b = out[i];
-    if (a.way === b.way && Math.hypot(a.x - b.x, a.y - b.y) < R * 0.75 && meant[i] + meant[i - 1] < 3.6) {
-      out[i - 1] = { x: (a.x + b.x) / 2, y: a.way < 0 ? Math.max(a.y, b.y) : Math.min(a.y, b.y), way: a.way, r: R };
+    if (a.way === b.way && Math.hypot(a.x - b.x, a.y - b.y) < R * 0.75 && meant[i] + meant[i - 1] < 5) {
+      const y0 = out[i - 2]?.y ?? 0, y1 = out[i + 1]?.y ?? 0, y = (a.y + b.y) / 2;
+      out[i - 1] = { x: (a.x + b.x) / 2, y: y > y0 && y > y1 ? Math.max(a.y, b.y) : y < y0 && y < y1 ? Math.min(a.y, b.y) : y, way: a.way, r: R };
       meant[i - 1] += meant[i];
       out.splice(i, 1); meant.splice(i, 1);
     }

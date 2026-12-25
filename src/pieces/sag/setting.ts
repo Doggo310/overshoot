@@ -177,8 +177,8 @@ export function sagSetting(width: number, height: number, o: SagWish): SagSettin
   for (const lines of sagBreaks(o.text, 6, narrow)) {
     const rows = set(lines);
     if (!rows.length) continue;
-    const across = wide * (narrow ? 0.88 : 0.84) - (o.last === 'ball' ? 0.03 : 0);
-    const size = o.size * Math.min(across / Math.max(...rows.map((r) => r.long)), (rows.length === 1 ? 0.44 : 0.56 / rows.length) / Math.max(...rows.map((r) => r.tall)));
+    const across = wide * (narrow ? 0.9 : 0.89) - (o.last === 'ball' ? 0.03 : 0);
+    const size = o.size * Math.min(across / Math.max(...rows.map((r) => r.long)), (rows.length === 1 ? 0.53 : 0.56 / rows.length) / Math.max(...rows.map((r) => r.tall)));
     // A broken word has to earn it.
     const worth = size * (rows.length > 1 && !/\s/.test(o.text.trim()) && !isCjk(all[0]) ? 0.8 : 1);
     if (worth > score) { score = worth; best = rows; em = size; }
@@ -186,11 +186,11 @@ export function sagSetting(width: number, height: number, o: SagWish): SagSettin
   const lines = best.length ? best : [];
   const tall = em * Math.max(0.01, ...lines.map((l) => l.tall)), count = Math.max(1, lines.length);
   const strap = lines.length ? clamp(Math.min(0.2 * wide ** 0.5, tall * 0.85), 0.05, 0.3) : 0.2, gauge = clamp(strap * 0.055, 0.0085, 0.016);
-  const depth = clamp(tall * 0.42 * o.depth, 0.01, strap * 0.62);
+  const depth = clamp(tall * 0.19 * o.depth, 0.01, strap * 0.55);
   // The first letter hangs in full above the first band.
   const head = Math.min(0.36, tall + 0.085 + strap * 0.35), room = count > 1 ? (1 - head - 0.03) / (count - 0.42) : 1;
   const rows: SagRow[] = [], parts: SagPart[] = [];
-  const sink = (o.last === 'none' ? 0 : 0.06) * Math.min(1, room * 1.4);
+  const sink = (o.last === 'none' ? 0 : Math.min(0.085, wide * 0.062)) * Math.min(1, room * 1.4);
   const sag = Math.min(o.sag * 0.21, wide * 0.17 * Math.max(0.6, o.sag), Math.max(0.03, room - tall - sink - (count > 1 ? 0.03 : 0.24)));
   lines.forEach((l, k) => {
     const from = parts.length;
@@ -219,13 +219,13 @@ export function sagSetting(width: number, height: number, o: SagWish): SagSettin
   if (o.order === 'middle') queue.sort((a, b) => parts[a].row - parts[b].row || Math.abs(parts[a].x) - Math.abs(parts[b].x));
   parts.forEach((p, i) => { if (p.light) queue.push(i); });
   queue.forEach((i, n) => { parts[i].turn = n; });
-  const last = rows[rows.length - 1], r = clamp(tall * 0.095, 0.006, 0.045);
+  const last = rows[rows.length - 1], r = clamp(tall * 0.125, 0.007, 0.06);
   const edge = parts.length ? Math.max(...parts.slice(last.from).map((p) => p.x + p.shape.box[2] * em)) : 0;
   const first = parts[queue[0]], top = rows[0];
   const start: [number, number] = first ? [first.x, Math.min(top.y + strap * 0.33 + tall * 0.4, 0.5 - 0.04 - first.shape.box[3] * em + first.shape.box[1] * em) - first.shape.box[1] * em] : [0, 0];
   return {
     wide, parts, rows, shapes: [...new Set(parts.map((p) => p.shape))], ball: o.last === 'ball' ? { row: rows.length - 1, r, x: parts.length ? edge + r * 1.6 : 0 } : null,
-    gauge, strap, depth, gap: clamp(tall * 0.95, 0.1, 0.36), start,
+    gauge, strap, depth, gap: clamp(tall * 0.42, 0.06, 0.2), start,
   };
 }
 

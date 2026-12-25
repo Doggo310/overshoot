@@ -1,4 +1,4 @@
-import { clamp, distanceField, fontAt, graphemes, hash, isCjk, layoutText, measurer, smooth, stream } from '../../core';
+import { clamp, distanceField, fontAt, graphemes, hash, isCjk, layoutText, measurer, mix, smooth, stream } from '../../core';
 
 /** A field over the plate: how far each point swings, signed, on a grid that covers the whole plate. */
 export interface HumField {
@@ -20,6 +20,8 @@ export interface HumPlate {
   /** The figures in the order they are played, each as the two halves of its pair, and the word at the end. */
   modes: { a: HumField; b: HumField; turn: number }[];
   word: HumField;
+  /** How high the sand is meant to stand in every cell of the word: a ridge along each stroke. */
+  heap: Uint8Array;
   /** Diameter of a grain, and the cells it may occupy: one grain each on every layer. */
   grain: number;
   cx: number;
@@ -79,6 +81,8 @@ function humSetLines(said: string, font: string): HumSetting | null {
   return { block, lines, w, h };
 }
 
+/** The most a gap between two letters may grow, in hundredths of the type size. */
+const HUM_OPEN = 9;
 /** Distance to the word in plate units, negative inside; null when there is nothing to write. */
 function humWord(p: { hx: number; hy: number; nx: number; ny: number; round: boolean }, text: string, font: string): { sd: Float32Array; ink: number } | null {
   const px = (p.nx - 1) / (2 * p.hx);
@@ -87,17 +91,20 @@ function humWord(p: { hx: number; hy: number; nx: number; ny: number; round: boo
     const set = said ? humSetLines(said, font) : null;
     if (!set) continue;
     // Inside a circle the corners of the block have to fit; on a square only its sides.
-    const s = p.round ? 1.84 / Math.hypot(set.w, set.h) : Math.min((2 * p.hx * 0.88) / set.w, (2 * p.hy * 0.86) / set.h);
+    const s = p.round ? 1.84 / Math.hypot(set.w, set.h) : Math.min((2 * p.hx * 0.88) / set.w, (2 * p.hy * 0.88) / set.h);
     if (!best || s > best.s * 1.04) best = { s, set };
   }
   if (!best) return null;
   const c = document.createElement('canvas');
   c.width = p.nx; c.height = p.ny;
   const ctx = c.getContext('2d', { willReadFrequently: true })!, { set } = best, k = best.s * px;
+  /* where the height is what limits the size, the letters open up to take the width */
+  const many = set.lines.map((_, n) => set.block.glyphs.reduce((a, g) => a + Number(g.line === n), 0)), gaps = Math.min(...many.map((n, i) => (set.lines[i].w > 0 ? (n - 1) * set.lines[i].k : 1e9)));
+  const wider = p.round || gaps < 1 || gaps > 1e8 ? 0 : clamp((2 * p.hx * 0.88) / best.s - set.w, 0, gaps * HUM_OPEN), seen = set.lines.map(() => 0);
   for (const g of set.block.glyphs) {
-    const q = set.lines[g.line];
+    const q = set.lines[g.line], n = many[g.line], out = (q.k * q.w > set.w * 0.98 ? wider / Math.max(1, n - 1) : (wider * q.k * q.w) / set.w / Math.max(1, n - 1)) * (seen[g.line]++ - (n - 1) / 2);
     ctx.font = fontAt(font, 100 * k * q.k);
-    ctx.fillText(g.ch, p.nx / 2 + (q.dx + (g.x - q.x) * q.k - set.w / 2) * k, p.ny / 2 + (q.dy + (g.y - q.y) * q.k - set.h / 2) * k);
+    ctx.fillText(g.ch, p.nx / 2 + (q.dx + (g.x - q.x) * q.k - set.w / 2 + out) * k, p.ny / 2 + (q.dy + (g.y - q.y) * q.k - set.h / 2) * k);
   }
   const rgba = ctx.getImageData(0, 0, p.nx, p.ny).data, data = new Uint8ClampedArray(p.nx * p.ny);
   let ink = 0;
@@ -119,8 +126,9 @@ function humShare(p: { nx: number; ny: number; round: boolean }, sd: Float32Arra
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
     on[i] = p.round && Math.hypot((x / (w - 1)) * 2 - 1, (y / (h - 1)) * 2 - 1) > 1 ? 0 : 1;
     if (!on[i]) continue;
+    const n = Math.min(p.ny - 1, y * q) * p.nx + Math.min(p.nx - 1, x * q);
     all++;
-    need[i] = smooth(0.012, -0.012, sd[Math.min(p.ny - 1, y * q) * p.nx + Math.min(p.nx - 1, x * q)]);
+    need[i] = smooth(0.012, -0.012, sd[n]);
     ink += need[i];
   }
   for (let i = 0; i < need.length; i++) need[i] = 1 - (need[i] * all) / Math.max(1e-3, ink);
@@ -140,6 +148,20 @@ function humShare(p: { nx: number; ny: number; round: boolean }, sd: Float32Arra
     const a = Math.min(w - 2, Math.floor(x / q)), b = Math.min(h - 2, Math.floor(y / q)), s = Math.min(1, x / q - a), t = Math.min(1, y / q - b), n = b * w + a;
     out[i] = clamp(((u[n] * (1 - s) + u[n + 1] * s) * (1 - t) + (u[n + w] * (1 - s) + u[n + w + 1] * s) * t - lo) / (hi - lo || 1));
   }
+  return out;
+}
+
+/** The ridge a letter is heaped to, in whole grains: one or two at the foot, the rest towards the middle of the stroke. */
+function humHeap(p: { hx: number; hy: number; nx: number; ny: number }, sd: Float32Array, grain: number, cx: number, cy: number, layers: number): Uint8Array {
+  const out = new Uint8Array(cx * cy), up = new Float32Array(cx * cy), foot = Math.max(1, layers * 0.62);
+  let sum = 0, n = 0;
+  for (let y = 0, i = 0; y < cy; y++) for (let x = 0; x < cx; x++, i++) {
+    const d = -sd[Math.min(p.ny - 1, Math.round((((y + 0.5) * grain) / (2 * p.hy)) * (p.ny - 1))) * p.nx + Math.min(p.nx - 1, Math.round((((x + 0.5) * grain) / (2 * p.hx)) * (p.nx - 1)))];
+    if (d <= 0) continue;
+    up[i] = 0.02 + 0.13 * (1 - Math.exp(-d / 0.09)); sum += up[i]; n++;
+  }
+  const k = Math.max(0, layers - foot) * (n / Math.max(1e-3, sum));
+  for (let y = 0, i = 0; y < cy; y++) for (let x = 0; x < cx; x++, i++) if (up[i]) out[i] = Math.min(200, Math.floor(foot + up[i] * k + ((52.9829189 * ((x * 0.06711056 + y * 0.00583715) % 1)) % 1)));
   return out;
 }
 
@@ -196,7 +218,8 @@ export function humPlate(width: number, height: number, o: HumSet): HumPlate {
   const word = new Float32Array(nx * ny);
   if (letters) {
     const way = humShare(base, letters.sd);
-    for (let i = 0; i < word.length; i++) word[i] = letters.sd[i] < 0 ? 0.045 : 0.2 + 0.7 * way[i] + 0.1 * Math.min(1, letters.sd[i] / 0.04);
+    /* quietest along the middle of a stroke, so that sand creeps there; and no hard border at its foot */
+    for (let i = 0; i < word.length; i++) { const d = letters.sd[i]; word[i] = d < 0 ? 0.045 + 0.028 * Math.max(-1, d / 0.06) : mix(0.045, 0.2 + 0.7 * way[i] + 0.1 * Math.min(1, d / 0.04), smooth(-0.004, 0.02, d)); }
   }
 
   const count = Math.round(o.grains), area = round ? Math.PI : 4 * hx * hy;
@@ -204,22 +227,25 @@ export function humPlate(width: number, height: number, o: HumSet): HumPlate {
   const grain = Math.sqrt((area * cover) / count) * o.coarse;
   const cx = Math.ceil((2 * hx) / grain), cy = Math.ceil((2 * hy) / grain), corner = 0.05;
 
+  const layers = letters ? Math.max(1, (count * grain * grain) / letters.ink) : 1e9;
+  const heap = letters ? humHeap(base, letters.sd, grain, cx, cy, layers) : new Uint8Array(0);
+
   /* Strewn by hand from the left: thick where it was poured, thin where it was flung, one grain to a place. */
   const strewn = new Float32Array(count * 3), next = stream(o.seed * 131 + 7), taken = new Uint8Array(cx * cy);
   const lump = (x: number, y: number, s: number) => {
     const i = Math.floor(x), j = Math.floor(y), u = smooth(0, 1, x - i), v = smooth(0, 1, y - j), h = (a: number, b: number) => hash(a + 40, b + 40, s + o.seed);
     return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
   };
-  const gw = 96, gh = 96, heap = new Float32Array(gw * gh);
+  const gw = 96, gh = 96, poured = new Float32Array(gw * gh);
   for (let y = 0, i = 0; y < gh; y++) for (let x = 0; x < gw; x++, i++) {
     const X0 = ((x / (gw - 1)) * 2 - 1) * hx, Y0 = ((y / (gh - 1)) * 2 - 1) * hy, c = X0 * 0.8 + Y0 * 0.6, s = Y0 * 0.8 - X0 * 0.6;
-    heap[i] = 0.02 + 1.3 * lump(c * 1.3 + 9, s * 3.4 + 3, 1) ** 3 + 0.5 * lump(c * 4, s * 11, 2) ** 4;
+    poured[i] = 0.02 + 1.3 * lump(c * 1.3 + 9, s * 3.4 + 3, 1) ** 3 + 0.5 * lump(c * 4, s * 11, 2) ** 4;
   }
   for (let i = 0; i < count; i++) {
     for (let tries = 0; ; tries++) {
       const x = (next() * 2 - 1) * (hx - 0.03), y = (next() * 2 - 1) * (hy - 0.03), roll = next();
       if (round && Math.hypot(x, y) > 0.97) continue;
-      const thick = heap[Math.floor((y / hy * 0.5 + 0.5) * gh) * gw + Math.floor((x / hx * 0.5 + 0.5) * gw)];
+      const thick = poured[Math.floor((y / hy * 0.5 + 0.5) * gh) * gw + Math.floor((x / hx * 0.5 + 0.5) * gw)];
       if (roll > thick && tries < 60) continue;
       const cell = Math.floor((y + hy) / grain) * cx + Math.floor((x + hx) / grain);
       if (taken[cell] > (tries > 40 ? 2 : 0)) continue;
@@ -227,5 +253,5 @@ export function humPlate(width: number, height: number, o: HumSet): HumPlate {
       break;
     }
   }
-  return { ...base, corner, modes, word: letters ? { w: word, k: 7 } : { w: new Float32Array(0), k: 0 }, grain, cx, cy, strewn, count, layers: letters ? Math.max(1, (count * grain * grain) / letters.ink) : 1e9 };
+  return { ...base, corner, modes, word: letters ? { w: word, k: 7 } : { w: new Float32Array(0), k: 0 }, heap, grain, cx, cy, strewn, count, layers };
 }

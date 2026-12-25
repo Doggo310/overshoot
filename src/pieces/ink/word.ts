@@ -50,7 +50,9 @@ export function inkWord(width: number, height: number, text: string, font: strin
     });
     const gap = rows.length > 1 ? 13 : 0, w = Math.max(1, ...rows.map((r) => r.left + r.right));
     const high = Math.max(1, rows.reduce((s, r) => s + r.up + r.down, 0) + gap * (rows.length - 1)), size = Math.min(boxW / w, boxH / high);
-    if (!best || size > best.size * 1.04) best = { size, rows, high, gap };
+    /* A Latin word is only broken when it would be tiny in one piece. */
+    const torn = rows.length > 1 && !/\s/.test(said) && ![...said].some(isCjk) ? 2.15 : 1.04;
+    if (!best || size > best.size * (best.rows.length > 1 ? 1.04 : torn)) best = { size, rows, high, gap };
   }
   const long = Math.min(1280, Math.max(1080, Math.round(Math.max(width, height) * 1.25)));
   const w = wide >= tall ? long : Math.round((long * wide) / tall), h = wide >= tall ? Math.round((long * tall) / wide) : long, k = w / wide;

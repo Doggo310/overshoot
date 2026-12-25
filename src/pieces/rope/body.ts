@@ -8,6 +8,8 @@ export interface RopePlan {
   /** Half of the floor that can be seen. */
   hx: number; hy: number;
   lines: RopeTurn[][];
+  /** Pegs that carry nothing. */
+  dots: { x: number; y: number }[];
   /** Bits of grit on the floor. */
   grit: number;
   /** How much more rope lies in the picture before the pull than after it. */
@@ -27,7 +29,7 @@ export interface RopeState {
   o: Float64Array;
   /** Grit: place, speed. */
   g: Float64Array; gv: Float64Array;
-  /** Hand: node it holds (-1 = none), where on the rope it took hold (x, y), since when it holds, when it let go, whether it tore the rope off a peg, node it let go, how fast the ends ran, how long it has lain still, the pull it lies still under, where the node was when it was taken, how long all has been tight, since when it is being helped home. */
+  /** Hand: node it holds (-1 = none), where on the rope it took hold (x, y), since when it holds, when it let go, whether it tore the rope off a peg, node it let go, how fast the ends ran, how long it has lain still, the pull it lies still under, where the node was when it was taken, how long all has been tight, since when it is being helped home, how far it has crept, the greatest speed, whether grit is in the air, whether it is home. */
   h: Float64Array;
 }
 export interface RopeHand { x: number; y: number; down: boolean }
@@ -36,6 +38,8 @@ export interface RopeCue {
   left: number; right: number;
   /** Seconds since the left end was thrown; below nought it has not been. */
   thrown: number;
+  /** How far the taut rope has crept round its pegs, 0 to 1: slowly while it creaks, all at once when it slips. */
+  creep: number;
   hand: RopeHand;
 }
 export interface RopeStrand { from: number; to: number; way: RopeWay; y0: number; y1: number; start: number }
@@ -44,6 +48,8 @@ export const ROPE_DT = 1 / 180;
 const G = 34;
 /** Share of the slack that is taken out to the left, and how long the wave of a throw needs to run through and to fly. */
 const LEFT = 0.8, RUN = 0.75, FLY = 0.46, SLIDE = 0.16, HOP = 0.12;
+/** How far the taut rope creeps in all, in units. */
+const CREEP = 0.24;
 export const ROPE_THROW = RUN + FLY + SLIDE + HOP;
 
 export function ropeBody(plan: RopePlan) {
@@ -64,7 +70,7 @@ export function ropeBody(plan: RopePlan) {
   const thin_ = (0.102 * 0.136) / (ds * R), force = Math.min(4200, plan.force * clamp((n * ds) / plan.lines.length / 46, 0.35, 2.6) * Math.max(1, (plan.slack - 1) / 0.5)) * Math.min(1, thin_ ** -0.15);
   /* and the harder the pull on a thin one, the finer the steps, or it would go through a peg */
   const SUB = Math.max(2, Math.ceil(2 * Math.sqrt((force * thin_) / 940) - 0.02));
-  const pegs = plan.lines.flatMap((l) => l.filter((t) => t.way));
+  const pegs: { x: number; y: number }[] = [...plan.lines.flatMap((l) => l.filter((t) => t.way)), ...plan.dots];
   /** The rope pulled straight: where every node belongs. */
   const home = new Float64Array(n * 3);
   const along = (way: RopeWay, s: number, out: Float64Array, o: number) => {
@@ -280,7 +286,7 @@ export function ropeBody(plan: RopePlan) {
   }
   let rest: RopeState | null = null;
   function lie(): RopeState {
-    const s: RopeState = { p: new Float64Array(n * 3), v: new Float64Array(n * 3), a: new Float64Array(n), w: new Float64Array(n), o: new Float64Array(n * 3), g: grit.slice(), gv: new Float64Array(grit.length), h: new Float64Array([-1, 0, 0, 0, -9, 0, 0, 0, 0, 0, 0, 0, 0, 0]) };
+    const s: RopeState = { p: new Float64Array(n * 3), v: new Float64Array(n * 3), a: new Float64Array(n), w: new Float64Array(n), o: new Float64Array(n * 3), g: grit.slice(), gv: new Float64Array(grit.length), h: new Float64Array([-1, 0, 0, 0, -9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0]) };
     for (const st of strands) {
       const c = st.to - st.from - 1, squeeze = 1 / plan.slack, s0 = st.start + c * ds * (1 - squeeze) * LEFT;
       for (let i = 0; i <= c; i++) { along(st.way, s0 + i * ds * squeeze, s.p, (st.from + i) * 3); s.p[(st.from + i) * 3 + 2] = r; }
@@ -291,7 +297,7 @@ export function ropeBody(plan: RopePlan) {
     for (let k = 0; k < steps; k++) {
       work.len = ds * Math.min(1, 1 / plan.slack + (1 - 1 / plan.slack) * (k / (steps * 0.7)));
       if (k % 2 === 0) meet(s.p);
-      substep(s, 1 / 200, { left: 0, right: 0, thrown: -1, hand: { x: 0, y: 0, down: false } });
+      substep(s, 1 / 200, { left: 0, right: 0, thrown: -1, creep: 0, hand: { x: 0, y: 0, down: false } });
     }
     s.v.fill(0);
     rest = clone(s);
@@ -301,7 +307,7 @@ export function ropeBody(plan: RopePlan) {
   function advance(s: RopeState, t: number, cue: RopeCue) {
     const { p, v, h } = s, held = cue.hand, both = cue.left + cue.right;
     /* nothing moves and nobody asks for anything: leave it lying */
-    if (held.down || cue.thrown >= 0 || h[5] || h[0] >= 0 || both !== h[9]) h[8] = 0;
+    if (held.down || cue.thrown >= 0 || h[5] || h[0] >= 0 || both !== h[9] || cue.creep !== h[14] || h[16]) h[8] = 0;
     h[9] = both;
     if (h[8] > 20) return;
     /* a rope under tension hangs between its pegs and hardly touches the floor */
@@ -329,8 +335,10 @@ export function ropeBody(plan: RopePlan) {
     const back = h[5] && h[0] < 0 ? t - h[4] - 0.38 : -1;
     if (tight === 1 && h[0] < 0 && cue.thrown < 0 && back < 0) {
       h[12] += ROPE_DT;
-      if (!h[13] && (plan.dense ? h[12] > 0.12 : h[12] > 0.6 && h[12] < 0.6 + ROPE_DT * 1.5 && astray(p))) h[13] = h[12];
-    } else h[12] = h[13] = 0;
+      if (plan.dense) { if (!h[13] && h[12] > 0.12) h[13] = h[12]; }
+      /* now and then, once it hardly moves: is it home, or has a loop caught on a peg? */
+      else if (!h[13] && !h[17] && h[12] > 0.3 && (h[15] < 1.5 || h[12] > 1.9) && Math.round(h[12] / ROPE_DT) % 9 === 0) { if (!astray(p)) h[17] = 1; else if (h[12] > 0.6) h[13] = h[12]; }
+    } else h[12] = h[13] = h[17] = 0;
     if (cue.thrown >= 0) { work.fixed = true; work.curl = 1; work.stiff = 0.3; work.rub = 0.5; fly(s, cue.thrown, rest!.p, -1); }
     /* torn off its pegs, the rope is flicked back over them */
     else if (back >= 0) { work.fixed = true; work.stiff = 0.3; work.rub = 0.5; if (fly(s, back, home, h[6])) h[5] = 0; }
@@ -340,6 +348,20 @@ export function ropeBody(plan: RopePlan) {
       if (near > 0.15) held_.fill(0);
       for (let k = 0; k < n * 3; k++) if (k % 3 < 2) p[k] += (home[k] - p[k]) * f;
     }
+    /* taut and at rest it sticks to its pegs; the pull creeps on, it creaks and trembles, then it slips a little and rings */
+    const rate = (cue.creep - h[14]) / ROPE_DT;
+    let slipped = 0;
+    if (tight === 1 && h[0] < 0 && cue.thrown < 0 && back < 0 && h[17] && h[15] < 6) {
+      const go = -rate * CREEP, quick = rate > 1.5, beat = quick ? 0 : Math.min(1, rate * 6) * Math.sin(t * 74) * 0.16;
+      if (quick) slipped = 0.3;
+      work.slip += Math.abs(go) * 1.2;
+      for (const st of strands) for (let i = st.from + 1; i < st.to - 1; i++) {
+        const k = i * 3, x = p[k + 3] - p[k - 3], y = p[k + 4] - p[k - 2], l = Math.sqrt(x * x + y * y) || 1, tx = x / l, ty = y / l;
+        const f = (go - (v[k] * tx + v[k + 1] * ty)) * (quick ? 0.5 : 0.2), a = (i - st.from) * ds, side = (Math.sin(a * 2.3 + 1) + Math.sin(a * 3.7)) * (beat + (quick ? 0.2 : 0));
+        v[k] += tx * f - ty * side; v[k + 1] += ty * f + tx * side;
+      }
+    }
+    h[14] = cue.creep;
     for (let k = 0; k < SUB; k++) substep(s, ROPE_DT / SUB, cue);
     if (h[13] && h[12] > h[13] + 0.4) for (let k = 0; k < n * 3; k++) v[k] *= 0.3;
     /* ---- it rolls where it is dragged sideways, and passes the turn on along itself ---- */
@@ -362,7 +384,8 @@ export function ropeBody(plan: RopePlan) {
     let most = 0;
     for (let k = 0; k < n * 3; k++) { const q2 = v[k] < 0 ? -v[k] : v[k]; if (q2 > most) most = q2; }
     h[8] = most < 0.12 ? h[8] + 1 : 0;
-    hop(s, cue.thrown < 0 && back < 0 && both > 0.2 ? jolt : 0, cue.thrown, Math.round(t / ROPE_DT) & 3);
+    h[15] = most;
+    h[16] = hop(s, cue.thrown < 0 && back < 0 && both > 0.2 ? Math.max(jolt, slipped) : 0, cue.thrown, Math.round(t / ROPE_DT) & 3);
   }
   function astray(p: Float64Array): boolean {
     for (const st of strands) for (let i = st.from; i < st.to; i += 2) {
@@ -390,13 +413,16 @@ export function ropeBody(plan: RopePlan) {
     for (let i = 0; i < M; i++) { let b = 1e9; for (let k = 0; k < n; k++) b = Math.min(b, (home[k * 3] - grit[i * 3]) ** 2 + (home[k * 3 + 1] - grit[i * 3 + 1]) ** 2); out[i] = Math.sqrt(b); }
     return out;
   })();
-  function hop(s: RopeState, jolt: number, thrown: number, turn: number) {
+  /** Every third grain is so fine that it hangs in the air. */
+  const dust = (i: number) => i % 3 === 0;
+  function hop(s: RopeState, jolt: number, thrown: number, turn: number): number {
     const { g, gv, p, v } = s, h = ROPE_DT;
+    let up_ = 0;
     for (let i = 0; i < M; i++) {
       const k = i * 3;
       if (jolt > 0.02) {
         const f = jolt * Math.exp(-nearHome[i] / 0.45) * (0.35 + 1.1 * fate[i]);
-        if (f > 0.05) { gv[k + 2] = Math.max(gv[k + 2], f * 5.2); gv[k] += (fate[(i + 1) % M] - 0.5) * f * 1.5; gv[k + 1] += (fate[(i + 2) % M] - 0.5) * f * 1.5; }
+        if (f > 0.05) { gv[k + 2] = Math.max(gv[k + 2], f * (dust(i) ? 3 + 7 * fate[(i + 4) % M] : 5.2)); gv[k] += (fate[(i + 1) % M] - 0.5) * f * 1.5; gv[k + 1] += (fate[(i + 2) % M] - 0.5) * f * 1.5; }
       }
       if (g[k + 2] <= 0 && gv[k + 2] <= 0) {
         /* swept along by whatever comes past low enough */
@@ -416,10 +442,16 @@ export function ropeBody(plan: RopePlan) {
         }
         if (g[k + 2] <= 0 && gv[k + 2] <= 0) continue;
       }
-      gv[k + 2] -= G * h;
+      up_ = 1;
+      if (dust(i)) {
+        /* fine dust: the air stops it, then it sinks */
+        const f = 7 * h, a = i * 2.4;
+        gv[k] += (0.05 * Math.cos(a) - gv[k]) * f; gv[k + 1] += (0.05 * Math.sin(a) - gv[k + 1]) * f; gv[k + 2] += ((thrown < 0 ? -0.24 - 0.3 * fate[i] : -2) - gv[k + 2]) * f;
+      } else gv[k + 2] -= G * h;
       g[k] += gv[k] * h; g[k + 1] += gv[k + 1] * h; g[k + 2] += gv[k + 2] * h;
       if (g[k + 2] <= 0 && gv[k + 2] < 0) { g[k + 2] = 0; const b = -gv[k + 2] * 0.34; gv[k + 2] = b > 0.35 && thrown < 0 ? b : 0; gv[k] *= gv[k + 2] ? 0.5 : 0; gv[k + 1] *= gv[k + 2] ? 0.5 : 0; }
     }
+    return up_;
   }
   /** The wave of a throw: node after node leaves the floor, and comes down where it belongs. True when all have. */
   function fly(s: RopeState, t: number, goal: Float64Array, from: number): boolean {
@@ -438,7 +470,7 @@ export function ropeBody(plan: RopePlan) {
         const u = Math.min(1, e / FLY), d = Math.max(0, e - FLY), sl = Math.min(1, d / SLIDE), way = 0.86 * u + 0.14 * (1 - (1 - sl) ** 2);
         const again = d > 0 && d < HOP ? 0.5 * G * d * (HOP - d) : 0;
         for (let c = 0; c < 2; c++) aim[k + c] = o[k + c] + (goal[k + c] - o[k + c]) * way;
-        aim[k + 2] = o[k + 2] + (goal[k + 2] - o[k + 2]) * u + 0.5 * G * e * Math.max(0, FLY - e) + again;
+        aim[k + 2] = o[k + 2] + (goal[k + 2] - o[k + 2]) * u + 0.5 * G * e * Math.max(0, FLY - e) * (1 + (from < 0 ? 0.35 * Math.sin((Math.PI * on) / RUN) ** 2 : 0)) + again;
         if (u < 1 && i > st.from && i < st.to - 1) {
           /* on its way its neighbours still have a say, less and less */
           flight[i] = 0.12 + 0.88 * u * u * u;

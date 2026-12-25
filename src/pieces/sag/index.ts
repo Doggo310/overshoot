@@ -39,7 +39,7 @@ const SAG_OPEN = 0.5 / 24;    // the shutter
 const sagPlane = (z: number, side: number): [number, number, number] => { const a = 1 + z / SAG_FAR; return [a, side * (1 - a), SAG_AXIS * (1 - a)]; };
 
 const sagIronSlots = ['corner', 'rect', 'pose', 'rush', 'tile', 'cell'] as const;
-const sagBandSlots = ['seat', 'made', 'lies'] as const;
+const sagBandSlots = ['seat', 'made', 'lies', 'thin'] as const;
 
 function sagMount(host: Host<SagOptions>): Renderer {
   const g = new GL(host.canvas());
@@ -52,7 +52,7 @@ function sagMount(host: Host<SagOptions>): Renderer {
   const orb = g.program(sagBallVert, sagBallFrag);
   const blur = g.program(quadVert, sagBlurFrag);
   const casting = g.program(quadVert, sagCastFrag);
-  const shade = g.target(8, 8), half = g.target(8, 8);
+  const shade = g.target(8, 8), half = g.target(8, 8), pool = g.target(8, 8), pool2 = g.target(8, 8);
   const cast = g.target(256, 256);
   let raw = true;
   const square = new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]);
@@ -64,11 +64,11 @@ function sagMount(host: Host<SagOptions>): Renderer {
   const tiles = new Map<unknown, [number, number]>();
   let iron: Mesh | null = null, strap: Mesh | null = null;
   let rect = new Float32Array(0), pose = rect, rush = rect, tile = rect, cell = rect;
-  let seat = rect, made = rect, lies = rect;
+  let seat = rect, made = rect, lies = rect, slim = rect;
   let cols = 0, fine = 3;
   /** From the outside in, row by row: a side may only be hidden by a front that is nearer to the middle. */
   let queue: number[] = [];
-  const even = new Float64Array(1024);
+  const even = new Float64Array(1024), felt = new Float64Array(1024);
 
   const cue = (t0: number): SagCue => {
     const s = host.score, t = leaving ? t0 : Math.min(t0, s.hold - 1e-3);
@@ -116,6 +116,7 @@ function sagMount(host: Host<SagOptions>): Renderer {
     cols = need;
     fine = sub;
     [seat, made, lies] = [0, 1, 2].map(() => new Float32Array(need * 5 * 4));
+    slim = new Float32Array(need * 5);
     const index: number[] = [];
     let c = 0;
     for (const r of s.rows) {
@@ -124,7 +125,7 @@ function sagMount(host: Host<SagOptions>): Renderer {
       c += m;
     }
     strap?.dispose();
-    strap = g.mesh({ seat: { size: 4, data: seat }, made: { size: 4, data: made }, lies: { size: 4, data: lies } }, sagBandSlots, new Uint32Array(index));
+    strap = g.mesh({ seat: { size: 4, data: seat }, made: { size: 4, data: made }, lies: { size: 4, data: lies }, thin: { size: 1, data: slim } }, sagBandSlots, new Uint32Array(index));
   }
 
   function wake() {
@@ -137,11 +138,11 @@ function sagMount(host: Host<SagOptions>): Renderer {
   }
 
   /** Where every letter shows between two planes. */
-  function place(s: SagState, dt: number, a: readonly number[], b: readonly number[], spare: number, blurred: boolean) {
+  function place(s: SagState, dt: number, a: readonly number[], b: readonly number[], spare: number, blurred: boolean, only?: (i: number) => boolean) {
     const S = set!;
     queue.forEach((i, slot) => {
       const q = slot * 4, p = S.parts[i];
-      if (s.live[i] !== 1) { rect.fill(9, q, q + 4); return; }
+      if (s.live[i] !== 1 || (only && !only(i))) { rect.fill(9, q, q + 4); return; }
       const e = S.rows[p.row].em, x = s.bx[i] + s.bu[i] * dt, y = s.by[i] + s.bv[i] * dt, w = s.ba[i] + s.bw[i] * dt, c = Math.cos(w) * e, n = Math.sin(w) * e, B = p.shape.box;
       let x0 = 9, y0 = 9, x1 = -9, y1 = -9;
       for (let k = 0; k < 4; k++) {
@@ -169,36 +170,42 @@ function sagMount(host: Host<SagOptions>): Renderer {
     let v = 0;
     // Rubber has a thickness: it does not follow every corner.
     even.set(s.y);
+    felt.set(s.load);
     S.rows.forEach((r, q) => {
-      for (let pass = 0; pass < 2; pass++) for (let i = world!.starts[q] + 1, e = world!.starts[q] + r.nodes - 1, was = even[i - 1]; i < e; i++) { const own = even[i]; even[i] = own * 0.5 + (was + even[i + 1]) * 0.25; was = own; }
+      for (let pass = 0; pass < 6; pass++) for (let i = world!.starts[q] + 1, e = world!.starts[q] + r.nodes - 1, was = even[i - 1], wl = felt[i - 1]; i < e; i++) {
+        const own = even[i], l = felt[i];
+        if (pass < 3) even[i] = own * 0.5 + (was + even[i + 1]) * 0.25;
+        felt[i] = l * 0.5 + (wl + felt[i + 1]) * 0.25;
+        was = own; wl = l;
+      }
     });
     S.rows.forEach((r, q) => {
       const lo = world!.starts[q], hi = lo + r.nodes - 1, ds = (r.right - r.left) / (r.nodes - 1), m = (r.nodes - 1) * sub;
-      let strain = 0, load = 0, first = true;
+      let strain = 0, first = true;
       for (let c = 0; c <= m; c++) {
         const i = Math.min(hi - 1, lo + Math.floor(c / sub)), u = (c - (i - lo) * sub) / sub;
         const x = mid(s.x, i, lo, hi, u) + mix(s.u[i], s.u[i + 1], u) * dt + (c === 0 ? -past : c === m ? past : 0), y = mid(even, i, lo, hi, u) + mix(s.v[i], s.v[i + 1], u) * dt;
         const dx = s.x[i + 1] - s.x[i], dy = s.y[i + 1] - s.y[i];
         const a = Math.max(lo, i - 1), b = Math.min(hi, i + 2);
         const slope = mix((even[i + 1] - even[a]) / (s.x[i + 1] - s.x[a] || 1), (even[b] - even[i]) / (s.x[b] - s.x[i] || 1), u);
-        const now = clamp((Math.hypot(dx, dy) / ds - 1) / 0.12), press = mix(s.load[i], s.load[i + 1], u);
+        const now = clamp((Math.hypot(dx, dy) / ds - 1) / 0.12), load = mix(felt[i], felt[i + 1], u);
         // Neighbours share what one place feels.
         const ease = first ? 1 : 0.3 / sub * 1.6;
-        strain += (now - strain) * ease; load += (press - load) * ease * 0.6; first = false;
-        const thin = 1 / (1 + 0.55 * strain), deep = (S.strap / 2) * thin, thick = S.gauge * thin, steep = Math.sqrt(1 + slope * slope);
-        const curl = Math.min(0.01, load * 0.16), turn = clamp(mix(s.turn[i], s.turn[i + 1], u), -0.4, 0.4) * 0.5;
+        strain += (now - strain) * ease; first = false;
+        const drawn = strain * (1 - 0.45 * clamp(load * 9)), thin = 1 / (1 + 1.05 * drawn), deep = (S.strap / 2) * thin, thick = S.gauge * thin, steep = Math.sqrt(1 + slope * slope);
+        const curl = Math.min(0.006, load * 0.10), turn = clamp(mix(s.turn[i], s.turn[i + 1], u), -0.4, 0.4) * 0.5;
         const top = y + (S.gauge / 2) * steep, F = plane(-deep), N = plane(deep);
         const far = (top + curl - turn * deep) * F[0] + F[2], edge = (top + curl + turn * deep) * N[0] + N[2], low = (top + curl + turn * deep - thick * steep) * N[0] + N[2];
         const xf = x * F[0] + F[1], xn = x * N[0] + N[1], shake = Math.abs(mix(s.v[i], s.v[i + 1], u)) * SAG_OPEN + tremble * Math.sin((Math.PI * c) / m);
         const more = (Math.max(shake, px * steep) / 2 + px * 1.5 * steep);
         for (let j = 0; j < 5; j++, v += 4) {
           seat[v] = j < 2 ? xf : xn; seat[v + 1] = j === 0 ? far + more : j === 1 ? far : j === 2 ? edge : j === 3 ? low : low - more; seat[v + 2] = far; seat[v + 3] = edge;
-          made[v] = low; made[v + 1] = (i - lo + u) * ds; made[v + 2] = strain; made[v + 3] = shake;
+          made[v] = low; made[v + 1] = (i - lo + u) * ds; made[v + 2] = drawn; slim[v / 4] = thin; made[v + 3] = shake;
           lies[v] = x; lies[v + 1] = y; lies[v + 2] = slope; lies[v + 3] = load;
         }
       }
     });
-    strap!.update('seat', seat); strap!.update('made', made); strap!.update('lies', lies);
+    strap!.update('seat', seat); strap!.update('made', made); strap!.update('lies', lies); strap!.update('thin', slim);
   }
 
   return {
@@ -252,8 +259,8 @@ function sagMount(host: Host<SagOptions>): Renderer {
         const f = plane ? view(S.depth / 2) : onWall(S.depth / 2), b = plane ? view(-S.depth / 2) : onWall(-S.depth / 2);
         gl.colorMask(!plane, false, !!plane, false);
         if (n) { place(s, dt, f, b, soft * 2, false); ironShade.use({ atlas: atlas!, atlasSize: [atlas!.width, atlas!.height], front: f, back: b, soft: soft * 1.5, wide }); g.draw(iron!, gl.TRIANGLE_STRIP); }
-        if (ball && !plane) {
-          const m = onWall(0), cx = bx * m[0] + m[1], cy = by * m[0] + m[2], R = ball.r + soft * 2;
+        if (ball) {
+          const m = plane ? view(0) : onWall(0), cx = bx * m[0] + m[1], cy = by * m[0] + m[2], R = ball.r + soft * 2;
           orb.use({ rect: [cx - R, cy - R, cx + R, cy + R], ball: [cx, cy, ball.r, 0], rush: [0, 0], wide, pixel: soft, soft, flat_: 1, shots: 1 });
           g.draw(quad, gl.TRIANGLE_STRIP);
         }
@@ -264,7 +271,18 @@ function sagMount(host: Host<SagOptions>): Renderer {
       }
       gl.colorMask(true, true, true, true);
       g.blend('off');
-      for (const reach of [0.0042, 0.0082]) {
+      /* the wall is far away: its half of the map goes on into a smaller one and gets much softer */
+      const ph = clamp(Math.round(mh / 2), 48, 100), pw = Math.round(ph * wide);
+      g.resize(pool, pw, ph);
+      g.resize(pool2, pw, ph);
+      let from: typeof shade = shade;
+      const far = clamp(S.gap / 0.17, 0.55, 1);
+      for (const reach of [0.0060 * far, 0.0105 * far]) {
+        g.begin(pool2, null); blur.use({ src: from, way: [reach / wide, 0] }); g.draw();
+        g.begin(pool, null); blur.use({ src: pool2, way: [0, reach] }); g.draw();
+        from = pool;
+      }
+      for (const reach of [0.0042, 0.0070]) {
         g.begin(half, null); blur.use({ src: shade, way: [reach / wide, 0] }); g.draw();
         g.begin(shade, null); blur.use({ src: half, way: [0, reach] }); g.draw();
       }
@@ -272,24 +290,30 @@ function sagMount(host: Host<SagOptions>): Renderer {
       /* the picture */
       const [gr, gg, gb, ga] = rgba(o.ground), red = linear(o.rubber).slice(0, 3), own = linear(o.iron).slice(0, 3), pale = linear('#f2f2ee').slice(0, 3);
       g.begin(null);
-      wall.use({ shade, ground: [gr, gg, gb], red, wide, bare: ga < 0.5 ? 1 : 0, lamp: lamp.slice(0, 2) });
+      wall.use({ pool, ground: [gr, gg, gb], wide, bare: ga < 0.5 ? 1 : 0, lamp: lamp.slice(0, 2) });
       g.draw();
       g.blend('over');
       stretch(s, dt, view, px, at(score, 'hum', t) * 0.012, 0);
-      if (n) place(s, dt, front, back, px * 2, true);
-      const look = { grit: cast, shade, red, lampAt: lamp, pixel: px, wide, foot: 0.5 - S.depth / S.strap / 2, glass: 1 };
+      /* on its way to a lower band a letter passes in front of what is above */
+      const later = (i: number) => { const p = S.parts[i], r = S.rows[p.row]; return p.row > 0 && s.by[i] - p.reach > r.y - r.sag + 0.02 && s.by[i] + p.reach > S.rows[p.row - 1].y - S.rows[p.row - 1].sag - S.rows[p.row - 1].sink - S.strap * 0.4; };
+      let some = false;
+      for (let i = 0; i < n && S.rows.length > 1; i++) some ||= s.live[i] === 1 && later(i);
+      if (n) place(s, dt, front, back, px * 2, true, some ? (i) => !later(i) : undefined);
+      const look = { grit: cast, shade, red, lampAt: lamp, pixel: px, wide, foot: S.depth / S.strap / 2, glass: 1, side };
       const shots = quality > 0.75 ? 10 : 7;
       band.use({ ...look, only: 0 }); g.draw(strap!);
-      if (n) {
+      const cast_ = () => {
         irons.use({ atlas: atlas!, atlasSize: [atlas!.width, atlas!.height], front, back, grit: cast, shade, iron: own, light_: pale, red, lampAt: lamp, pixel: px, open_: SAG_OPEN, wide, rough: 0.55, grainAt: 1, shots });
         g.draw(iron!, gl.TRIANGLE_STRIP);
-      }
+      };
+      if (n) cast_();
       if (ball) {
         const go = [s.bu[n] * SAG_OPEN, s.bv[n] * SAG_OPEN], R = ball.r + px * 2;
         orb.use({ rect: [bx - R - Math.abs(go[0]), by - R - Math.abs(go[1]), bx + R + Math.abs(go[0]), by + R + Math.abs(go[1])], ball: [bx, by, ball.r, 0], rush: go, light_: pale, red, lampAt: lamp, pixel: px, soft: px, flat_: 0, shade, wide, shots });
         g.draw(quad, gl.TRIANGLE_STRIP);
       }
       band.use({ ...look, only: 1 }); g.draw(strap!);
+      if (some) { place(s, dt, front, back, px * 2, true, later); cast_(); }
       g.blend('off');
     },
     dispose: () => g.dispose(),

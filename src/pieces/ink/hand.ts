@@ -88,7 +88,7 @@ export function inkHand(wide: number, tall: number, input: InputTrack, spot: (x:
       s.v = v[under];
       water.carry(INK_DT);
       /* the way back: quiet first, then all of it at once */
-      const home = clamp((s.quiet - 0.7) / 1.1), back = Math.exp(-INK_DT * 3.4 * home * home), still = Math.exp(-INK_DT * (0.7 + 3 * home));
+      const home = clamp((s.quiet - 0.3) / 0.7), back = Math.exp(-INK_DT * 5 * home * home), still = Math.exp(-INK_DT * (0.7 + 3 * home));
       for (let n = 0; n < N; n++) { s.spin[n] = water.spin[n] * still; s.map[2 * n] = map[2 * n] * back; s.map[2 * n + 1] = map[2 * n + 1] * back; }
       if (s.quiet > 6) { s.spin.fill(0); s.map.fill(0); }
     },

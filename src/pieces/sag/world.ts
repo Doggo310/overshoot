@@ -35,6 +35,7 @@ export interface SagState {
   /** Seconds since it fell or was let go; seconds without touching the band; 1 while it slips in between others. */
   age: Float64Array;
   air: Float64Array;
+  /** … and 2 while it is lifted back over the band, because it got stuck on the wrong side or on a neighbour. */
   ghost: Uint8Array;
   /** What the hand holds: -1 nothing, -2 the band, else a body; where on it; where the hand is. */
   held: number;
@@ -87,7 +88,7 @@ export function sagWorld(set: SagSetting, law: SagLaw, cue: (t: number) => SagCu
   if (ball) { mass[n] = 0.012; ease[n] = 0; rowOf[n] = ball.row; size[n] = ball.r; }
   const stiff = rows.map(() => [90, 90] as [number, number]);
   /** Where everything comes to rest, before and after the last centimetre. */
-  const rest = [0, 1].map(() => ({ x: new Float64Array(m), y: new Float64Array(m), a: new Float64Array(m) }));
+  const rest = [0, 1].map(() => ({ x: new Float64Array(m), y: new Float64Array(m), a: new Float64Array(m), up: new Float64Array(m) }));
   const G = 7 * law.gravity;
   // Scratch: where everything was before this small step.
   const own = mass.slice(), spread = ease.slice();
@@ -121,7 +122,7 @@ export function sagWorld(set: SagSetting, law: SagLaw, cue: (t: number) => SagCu
           const len = Math.hypot(sagNear[1], sagNear[2]) || 1, gx = sagNear[1] / len, gy = sagNear[2] / len;
           const nx = cj * gx - nj * gy, ny = nj * gx + cj * gy;
           const ta = rx * ny - ry * nx, tb = wx * ny - wy * nx, wa = 1 / mass[i], wb = 1 / mass[j];
-          const l = Math.min(deep, 0.003) / (wa + wb + ta * ta * ease[i] + tb * tb * ease[j]);
+          const l = Math.min(deep, 0.0035) / (wa + wb + ta * ta * ease[i] + tb * tb * ease[j]);
           s.bx[i] += l * wa * nx; s.by[i] += l * wa * ny; s.ba[i] += l * ta * ease[i];
           s.bx[j] -= l * wb * nx; s.by[j] -= l * wb * ny; s.ba[j] -= l * tb * ease[j];
           // Iron on iron: a little drag.
@@ -190,7 +191,7 @@ export function sagWorld(set: SagSetting, law: SagLaw, cue: (t: number) => SagCu
         }
         for (let i = r.from; i < r.to; i++) if (s.live[i] === 1 && !s.ghost[i]) for (let j = i + 1; j < Math.min(r.to, i + 4); j++) if (s.live[j] === 1 && !s.ghost[j]) shoulder(s, i, j);
         for (let b = r.from; b < r.to; b++) {
-          if (s.live[b] !== 1) continue;
+          if (s.live[b] !== 1 || s.ghost[b] === 2) continue;
           const S = parts[b].shape, sb = size[b], R = parts[b].reach + 0.02, B = S.box, wb = 1 / mass[b], we = ease[b];
           if (s.by[b] - R > r.y + 0.2) continue;
           const i0 = Math.max(a + 1, Math.floor(a + (s.bx[b] - R - r.left) / ds) - 3), i1 = Math.min(e - 1, Math.ceil(a + (s.bx[b] + R - r.left) / ds) + 3), half = gauge / 2, edge = half / sb;
@@ -250,7 +251,7 @@ export function sagWorld(set: SagSetting, law: SagLaw, cue: (t: number) => SagCu
       for (let i = 0; i < m; i++) {
         if (s.live[i] !== 1) continue;
         s.bu[i] = (s.bx[i] - qx[i]) / SAG_STEP; s.bv[i] = (s.by[i] - qy[i]) / SAG_STEP; s.bw[i] = (s.ba[i] - qa[i]) / SAG_STEP;
-        if (i === n && touch[i] && was[i] < -0.25 && s.bv[i] > was[i]) s.bv[i] = -was[i] * 0.55;
+        if (i === n && touch[i] && was[i] < -0.25 && s.bv[i] > was[i]) s.bv[i] = -was[i] * 0.36;
         s.air[i] = touch[i] ? 0 : s.air[i] + SAG_STEP;
       }
       rows.forEach((r, q) => { if (!still[q]) for (let i = starts[q]; i < starts[q] + r.nodes; i++) { s.u[i] = (s.x[i] - px[i]) / SAG_STEP; s.v[i] = (s.y[i] - py[i]) / SAG_STEP; } });
@@ -265,6 +266,11 @@ export function sagWorld(set: SagSetting, law: SagLaw, cue: (t: number) => SagCu
   }
   const lean = (i: number, of: number) => Math.sin((i / of) * 9 + law.seed);
 
+  /** Height of a band at a place. */
+  const level = (s: SagState, q: number, x: number) => {
+    const r = rows[q], a = starts[q], f = clamp((x - r.left) / (r.right - r.left)) * (r.nodes - 1), i = Math.min(r.nodes - 2, Math.floor(f));
+    return mix(s.y[a + i], s.y[a + i + 1], f - i);
+  };
   /** Slope of the band under a body. */
   const slope = (s: SagState, b: number) => {
     const r = rows[rowOf[b]], a = starts[rowOf[b]], ds = (r.right - r.left) / (r.nodes - 1), half = b < n ? parts[b].shape.box[2] * size[b] * 0.8 : 0.01;
@@ -312,7 +318,7 @@ export function sagWorld(set: SagSetting, law: SagLaw, cue: (t: number) => SagCu
       });
     }
   };
-  const note = (g: number) => { rest[g].x.set(calm.bx); rest[g].y.set(calm.by); rest[g].a.set(calm.ba); rows.forEach((_, q) => { stiff[q][g] = k[q]; }); };
+  const note = (g: number) => { rest[g].x.set(calm.bx); rest[g].y.set(calm.by); rest[g].a.set(calm.ba); for (let b = 0; b < m; b++) rest[g].up[b] = calm.by[b] - level(calm, rowOf[b], calm.bx[b]); rows.forEach((_, q) => { stiff[q][g] = k[q]; }); };
   if (n) {
     settle(210, (r) => r.sag);
     if (ball) { calm.bx[n] = ball.x; calm.by[n] = rows[ball.row].y + 0.01; calm.live[n] = 1; settle(40, (r) => r.sag); }
@@ -394,12 +400,15 @@ export function sagWorld(set: SagSetting, law: SagLaw, cue: (t: number) => SagCu
       if (s.live[b] !== 1) continue;
       s.age[b] += SAG_DT;
       const R = b < n ? parts[b].reach : ball!.r;
-      if (out) { if (s.by[b] - R > 0.5 && b !== first) s.live[b] = 2; }
+      if (out) { if (s.ghost[b] === 2) s.ghost[b] = 1; if (s.by[b] - R > 0.5 && b !== first) s.live[b] = 2; }
       else if (s.held !== b && (Math.abs(s.bx[b]) - R > set.wide / 2 + 0.05 || s.by[b] + R < -0.55 || s.by[b] - R > 1.1)) s.live[b] = 0;
       else if (b < n && s.held !== b) {
         // Lying across the others with no room of its own: it slips down in front of them.
         const off = Math.abs(s.bx[b] - mix(rest[0].x[b], rest[1].x[b], c.give)) / size[b];
-        if (s.age[b] > 1.1 && (s.air[b] > 0.9 || off > 0.13)) s.ghost[b] = 1;
+        const up = s.by[b] - level(s, rowOf[b], s.bx[b]) - rest[0].up[b], ta = mix(rest[0].a[b], rest[1].a[b], c.give), turn = Math.abs(Math.atan2(Math.sin(s.ba[b] - ta), Math.cos(s.ba[b] - ta)));
+        if (s.ghost[b] === 2) { if (off < 0.03 && turn < 0.05 && up > -0.05 * size[b]) s.ghost[b] = 0; }
+        else if (s.age[b] > 1.5 && (off > 0.13 || turn > 0.3 || up < -0.2 * size[b])) s.ghost[b] = 2;
+        else if (s.age[b] > 1.1 && (s.air[b] > 0.9 || off > 0.13)) s.ghost[b] = 1;
         else if (s.ghost[b] && s.air[b] === 0 && off < 0.09) s.ghost[b] = 0;
       }
     }
@@ -429,7 +438,15 @@ export function sagWorld(set: SagSetting, law: SagLaw, cue: (t: number) => SagCu
           continue;
         }
         if (b === n) { const g = smooth(0.25, 1.1, age); s.bu[b] += ((rest[1].x[b] - s.bx[b]) * (12 + 50 * g) - s.bu[b] * (2 + 8 * g)) * h; continue; }
+        // Rubber gives back a lot, but nobody jumps up to the band above.
+        if (s.shot < 0.02 && s.bv[b] > 0) { const most = 2 * G * Math.max(0.002, rest[0].y[b] + size[b] * (rows.length > 1 ? 0.45 : 0.9) - s.by[b]); if (s.bv[b] * s.bv[b] > most) s.bv[b] -= (s.bv[b] - Math.sqrt(most)) * 60 * h; }
         const tx = mix(rest[0].x[b], rest[1].x[b], c.give), ta = mix(rest[0].a[b], rest[1].a[b], c.give);
+        if (s.ghost[b] === 2) {
+          const to = level(s, rowOf[b], s.bx[b]) + mix(rest[0].up[b], rest[1].up[b], c.give) + 0.01 + 0.25 * Math.min(0.4, Math.abs(tx - s.bx[b]));
+          s.bu[b] += ((tx - s.bx[b]) * 190 - s.bu[b] * 26) * h; s.bv[b] += ((to - s.by[b]) * 190 - s.bv[b] * 26 + G) * h;
+          s.bw[b] += (Math.atan2(Math.sin(ta - s.ba[b]), Math.cos(ta - s.ba[b])) * 190 - s.bw[b] * 26) * h;
+          continue;
+        }
         const g = smooth(0.35, 1.5, age), sure = smooth(1.1, 2.4, age), miss = Math.abs(tx - s.bx[b]);
         const kx = (mix(inAir ? flight : 14, 60, g) + 420 * sure) * (s.ghost[b] ? 1.6 : 1), dx = mix(1, 9, g) + 24 * sure;
         s.bu[b] += ((tx - s.bx[b]) * kx - s.bu[b] * (miss > 0.15 ? 2.5 : dx)) * h;

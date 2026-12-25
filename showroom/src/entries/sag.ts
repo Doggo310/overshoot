@@ -27,7 +27,7 @@ export const entry: Entry = {
     {
       name: 'TOO MUCH',
       options: {
-        text: 'TOO\nMUCH', font: '900 "OS Archivo", "OS Sans TC", sans-serif', last: 'none', order: 'right', ground: '#f4f4f2', rubber: '#0a0a0a', iron: '#f0240a',
+        text: 'TOO\nMUCH', font: '900 "OS Archivo", "OS Sans TC", sans-serif', last: 'none', order: 'right', ground: '#c4c6c7', rubber: '#0a0a0a', iron: '#0a0a0a',
         gravity: 1.8, sag: 0.45, bounce: 0.1, depth: 0.5, light: 50,
       },
     },

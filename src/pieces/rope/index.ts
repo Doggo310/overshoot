@@ -12,7 +12,7 @@ import { ropeCastFrag, ropeCastVert, ropeConcreteFrag, ropeFloorFrag, ropeFrag, 
  * throw from the left takes letter after letter off its pegs.
  */
 const ropeParams = {
-  text: text('TAUT', '文字', { max: 40, multiline: true, hint: '英文和數字有專屬的一筆字；其他字沿中線走' }),
+  text: text('hold', '文字', { max: 40, multiline: true, hint: '英文和數字有專屬的一筆字；其他字沿中線走' }),
   font: font('900 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif', '字體（中文與符號）'),
   rope: color('#f0240a', '繩子顏色'),
   mark: color('#0a0a0a', '標線顏色', { hint: '編在裡面的一股；繩子滑動和滾動時看得出來' }),
@@ -38,6 +38,9 @@ function ropeScore(): Score {
       ] },
       right: { label: '右端拉力', count: 1, keys: [
         { t: 0, v: 0, e: 'hold' }, { t: right, v: 0.1, e: 'linear' }, { t: rest, v: 0.22, e: 'hold' }, { t: rest + 0.02, v: 0.04, e: 'hold' }, { t: yank + 0.05, v: 1.1, e: 'linear' }, { t: hold, v: 1, e: [0.3, 0, 0.6, 1] }, { t: hold + 0.12, v: 0 },
+      ] },
+      creep: { label: '繃緊滑動', count: 1, keys: [
+        { t: 2.5, v: 0, e: 'linear' }, { t: 2.98, v: 0.1, e: curves.settle }, { t: 3.08, v: 0.55, e: 'hold' }, { t: 3.4, v: 0.55, e: 'linear' }, { t: 3.82, v: 0.64, e: curves.settle }, { t: 3.9, v: 1 },
       ] },
       throw_: { label: '甩出', count: 1, keys: [{ t: off, v: 0, e: 'linear' }, { t: off + ROPE_THROW, v: 1 }] },
       camera: { label: '鏡頭', count: 1, keys: [
@@ -78,7 +81,7 @@ function ropeMount(host: Host<RopeOptions>): Renderer {
     set = ropeSetting(host.width, host.height, { text: o.text, font: o.font, thick: o.thick, tall: o.tall });
     /* a lot of rope: less of it to spare, and points further apart */
     const dense = set.r < 0.052 * o.thick, big = dense || set.letters > 14;
-    body = ropeBody({ r: set.r, rp: set.rp, tall: tallness(), hx: set.hx * ROPE_WIDE, hy: set.hy * ROPE_WIDE, lines: set.lines, force: 1000 * o.pull, dense, slack: big ? Math.min(o.slack, 1.3) : o.slack, step: big ? 1.55 : 1.2, seed: o.seed, grit: Math.round(o.grit * 1900) });
+    body = ropeBody({ r: set.r, rp: set.rp, tall: tallness(), hx: set.hx * ROPE_WIDE, hy: set.hy * ROPE_WIDE, lines: set.lines, dots: set.dots, force: 1000 * o.pull, dense, slack: big ? Math.min(o.slack, 1.3) : o.slack, step: big ? 1.55 : 1.2, seed: o.seed, grit: Math.round(o.grit * 1900) });
     built++;
     const { n, strands } = body, rings = strands.reduce((a, s) => a + (s.to - s.from - 1) * ROPE_SUB + 1, 0), V = rings * 2;
     A = new Float32Array(V * 4); B = new Float32Array(V * 4); C = new Float32Array(V * 4); D = new Float32Array(V * 3);
@@ -123,7 +126,7 @@ function ropeMount(host: Host<RopeOptions>): Renderer {
       advance: (state, time, input) => {
         const t = leaving ? time : Math.min(time, s.hold - 1e-3), thrown = at(s, 'throw_', t), hand = input.at(time);
         const [x, y] = hand.down ? spot(hand.x, hand.y, t) : [0, 0];
-        b.advance(state, time, { left: at(s, 'left', t), right: at(s, 'right', t), thrown: thrown > 0 ? thrown * ROPE_THROW : -1, hand: { x, y, down: hand.down } });
+        b.advance(state, time, { left: at(s, 'left', t), right: at(s, 'right', t), thrown: thrown > 0 ? thrown * ROPE_THROW : -1, creep: at(s, 'creep', t), hand: { x, y, down: hand.down } });
       },
     }, host.input);
   }
@@ -255,7 +258,7 @@ function ropeMount(host: Host<RopeOptions>): Renderer {
         dust.use({ ...light, shade: 0, tone: sand, layer: [-1, set.r * 1.5] }); g.draw(specks, gl.TRIANGLE_STRIP);
       }
       if (posts) { pegs.use({ ...light, steel: linear(o.peg).slice(0, 3).map((c) => c + 0.004) }); g.draw(posts, gl.TRIANGLE_STRIP); }
-      strand.use({ ...light, mark: linear(o.mark).slice(0, 3), braid: [Math.max(4, Math.round(10 / o.braid)), 0.86 / o.braid, 1, 0.55], samples: quality > 0.8 ? 7 : 4 });
+      strand.use({ ...light, mark: linear(o.mark).slice(0, 3), braid: [Math.max(4, Math.round(10 / o.braid)), 0.86 / o.braid, 1, 0.55], samples: quality > 0.8 ? 12 : 6 });
       g.draw(ribbon!);
       if (specks) { dust.use({ ...light, shade: 0, tone: sand, layer: [set.r * 1.5, 99] }); g.draw(specks, gl.TRIANGLE_STRIP); }
       g.blend('off');

@@ -1,10 +1,10 @@
 import {
-  GL, Sim, at, clamp, color, curves, define, font, linear, mix, num, pick, quadVert, smooth, text,
+  GL, at, clamp, color, curves, define, font, linear, mix, num, pick, quadVert, smooth, text,
   type Host, type Renderer, type Score, type Values,
 } from '../../core';
 import { humPlate, type HumPlate } from './plate';
-import { HUM_DT, HUM_G, HUM_N, humWorld, type HumState, type HumWorld } from './sand';
-import { humBowFrag, humGrainFrag, humGrainVert, humLightFrag, humMapFrag, humMapVert, humPlateFrag, humTipFrag } from './shaders';
+import { HUM_DT, HUM_G, HUM_N, HumReel, humWorld, type HumState } from './sand';
+import { humBowFrag, humGrainFrag, humGrainVert, humHeapFrag, humLightFrag, humMapFrag, humMapVert, humPlateFrag, humTipFrag } from './shaders';
 
 /**
  * Hum: a plate of black steel, strewn with sand and played with a bow. Every grain is thrown by the plate under it and
@@ -28,30 +28,32 @@ const humParams = {
 type HumOptions = Values<typeof humParams>;
 
 function humScore(): Score {
-  const a = 0.38, b = 1.44, c = 2.46, w = 3.46, hold = 6.55, hit = hold + 0.42, end = hold + 1.95;
+  /* long, short, shorter, silence, word */
+  const a = 0.38, b = 1.66, c = 2.42, w = 3.52, hold = 6.55, hit = hold + 0.42, end = hold + 1.95;
   return {
     tracks: {
-      mode: { label: '振型', count: 1, keys: [{ t: b, v: 0, e: 'linear' }, { t: b + 0.2, v: 1, e: 'hold' }, { t: c, v: 1, e: 'linear' }, { t: c + 0.18, v: 2, e: 'hold' }, { t: w, v: 2, e: 'linear' }, { t: w + 0.22, v: 3 }] },
+      mode: { label: '振型', count: 1, keys: [{ t: b, v: 0, e: 'linear' }, { t: b + 0.2, v: 1, e: 'hold' }, { t: c, v: 1, e: 'linear' }, { t: c + 0.16, v: 2, e: 'hold' }, { t: w, v: 2, e: 'linear' }, { t: w + 0.15, v: 3 }] },
       drive: { label: '運弓力道', count: 1, keys: [
         { t: a, v: 0, e: curves.settle }, { t: a + 0.14, v: 1, e: 'linear' }, { t: a + 0.7, v: 0.85, e: curves.swing }, { t: a + 0.88, v: 0, e: 'hold' },
-        { t: b, v: 0, e: curves.snap }, { t: b + 0.08, v: 1, e: 'linear' }, { t: b + 0.68, v: 0.85, e: curves.swing }, { t: b + 0.84, v: 0, e: 'hold' },
-        { t: c, v: 0, e: curves.snap }, { t: c + 0.06, v: 1, e: 'linear' }, { t: c + 0.66, v: 0.85, e: curves.swing }, { t: c + 0.82, v: 0, e: 'hold' },
+        { t: b, v: 0, e: curves.snap }, { t: b + 0.08, v: 1, e: 'linear' }, { t: b + 0.54, v: 0.9, e: curves.swing }, { t: b + 0.67, v: 0, e: 'hold' },
+        { t: c, v: 0, e: curves.snap }, { t: c + 0.06, v: 1, e: 'linear' }, { t: c + 0.56, v: 0.9, e: curves.swing }, { t: c + 0.68, v: 0, e: 'hold' },
         { t: w, v: 0, e: curves.settle }, { t: w + 0.12, v: 1, e: 'linear' }, { t: w + 0.62, v: 0.92, e: [0.4, 0, 0.6, 1] }, { t: w + 0.92, v: 0.6, e: 'linear' }, { t: w + 1.3, v: 0.55, e: curves.swing }, { t: w + 1.52, v: 0 },
       ] },
       bow: { label: '琴弓', count: 1, unit: '×', keys: [
-        { t: 0, v: 0.9, e: 'linear' }, { t: a, v: 0.86, e: [0.3, 0.1, 0.6, 1] }, { t: a + 1, v: -0.7, e: 'linear' }, { t: b, v: -0.74, e: [0.2, 0.2, 0.6, 1] }, { t: b + 0.7, v: 0.62, e: 'linear' },
-        { t: c, v: 0.64, e: [0.2, 0.2, 0.6, 1] }, { t: c + 0.56, v: -0.5, e: 'linear' }, { t: w, v: -0.54, e: [0.25, 0.1, 0.6, 1] }, { t: w + 1.25, v: 0.95, e: 'linear' }, { t: hold, v: 0.9 }, { t: end, v: 0.9 },
+        { t: 0, v: 0.9, e: 'linear' }, { t: a, v: 0.86, e: [0.3, 0.1, 0.6, 1] }, { t: a + 1, v: -0.7, e: 'linear' }, { t: b, v: -0.74, e: [0.2, 0.2, 0.6, 1] }, { t: b + 0.6, v: 0.62, e: 'linear' },
+        { t: c, v: 0.64, e: [0.2, 0.2, 0.6, 1] }, { t: c + 0.56, v: -0.4, e: 'linear' }, { t: c + 0.7, v: -0.44, e: curves.swing }, { t: w - 0.06, v: -0.95, e: [0.25, 0.1, 0.6, 1] }, { t: w + 1.25, v: 0.95, e: 'linear' }, { t: hold, v: 0.9 }, { t: end, v: 0.9 },
       ] },
       lift: { label: '弓離開板子', count: 1, keys: [
-        { t: 0, v: 0.05, e: curves.swing }, { t: a - 0.04, v: 0, e: 'hold' }, { t: w + 1.3, v: 0, e: [0.5, 0, 0.6, 1] }, { t: w + 2, v: 1, e: 'hold' }, { t: hold - 0.1, v: 1, e: [0.3, 0, 0.4, 1] }, { t: hit - 0.12, v: 0.3, e: curves.gather }, { t: hit, v: -0.02, e: curves.settle }, { t: hit + 0.3, v: 0.12, e: curves.swing }, { t: end, v: 0.05 },
+        { t: 0, v: 0.05, e: curves.swing }, { t: a - 0.04, v: 0, e: 'hold' }, { t: c + 0.7, v: 0, e: curves.swing }, { t: c + 0.88, v: 0.07, e: curves.swing }, { t: w, v: 0, e: 'hold' }, { t: w + 1.3, v: 0, e: [0.5, 0, 0.6, 1] }, { t: w + 2, v: 1, e: 'hold' }, { t: hold - 0.1, v: 1, e: [0.3, 0, 0.4, 1] }, { t: hit - 0.12, v: 0.3, e: curves.gather }, { t: hit, v: -0.02, e: curves.settle }, { t: hit + 0.3, v: 0.12, e: curves.swing }, { t: end, v: 0.05 },
       ] },
+      ring: { label: '餘音', count: 1, keys: [{ t: w + 0.95, v: 0, e: 'linear' }, { t: w + 1.5, v: 1, e: 'linear' }, { t: hold, v: 0.7, e: 'linear' }, { t: hit, v: 0 }] },
       strike: { label: '敲擊', count: 1, keys: [{ t: hold, v: 0, e: 'hold' }, { t: hit, v: 1 }] },
       slow: { label: '沙的時間', count: 1, unit: '×', keys: [{ t: hit + 0.03, v: 1, e: [0.2, 0.6, 0.3, 1] }, { t: hit + 0.16, v: 0.2, e: 'linear' }, { t: hit + 0.62, v: 0.16, e: [0.6, 0, 0.7, 0.4] }, { t: hit + 0.95, v: 1 }] },
       pitch: { label: '鏡頭俯角', count: 1, unit: '°', keys: [
-        { t: 0, v: 15, e: 'linear' }, { t: a, v: 17, e: curves.swing }, { t: a + 1.0, v: 42, e: 'linear' }, { t: b, v: 43, e: curves.swing }, { t: b + 0.9, v: 56, e: curves.swing }, { t: w + 1.1, v: 74, e: 'linear' }, { t: hold, v: 77, e: [0.7, 0, 0.3, 1] }, { t: hit + 0.12, v: 12, e: 'linear' }, { t: end, v: 15 },
+        { t: 0, v: 15, e: 'linear' }, { t: a, v: 17, e: curves.swing }, { t: a + 1.0, v: 42, e: 'linear' }, { t: b, v: 43, e: curves.swing }, { t: c, v: 54, e: curves.swing }, { t: w, v: 47, e: curves.swing }, { t: w + 1.15, v: 74, e: 'linear' }, { t: hold, v: 77, e: [0.7, 0, 0.3, 1] }, { t: hit + 0.12, v: 12, e: 'linear' }, { t: end, v: 15 },
       ] },
       near: { label: '鏡頭遠近', count: 1, unit: '×', keys: [
-        { t: 0, v: 0.40, e: 'linear' }, { t: a, v: 0.42, e: curves.swing }, { t: a + 1.0, v: 0.92, e: 'linear' }, { t: b, v: 0.925, e: curves.swing }, { t: b + 0.9, v: 0.96, e: curves.swing }, { t: w + 1.1, v: 1, e: 'linear' }, { t: hold, v: 0.975, e: [0.7, 0, 0.3, 1] }, { t: hit + 0.12, v: 1.16, e: 'linear' }, { t: hit + 0.6, v: 1.12, e: [0.45, 0, 0.5, 1] }, { t: end, v: 0.40 },
+        { t: 0, v: 0.40, e: 'linear' }, { t: a, v: 0.42, e: curves.swing }, { t: a + 1.0, v: 0.93, e: 'linear' }, { t: b, v: 0.94, e: curves.swing }, { t: c, v: 0.98, e: curves.swing }, { t: w, v: 0.96, e: curves.swing }, { t: w + 1.15, v: 1, e: 'linear' }, { t: hold, v: 0.975, e: [0.7, 0, 0.3, 1] }, { t: hit + 0.12, v: 1.16, e: 'linear' }, { t: hit + 0.6, v: 1.12, e: [0.45, 0, 0.5, 1] }, { t: end, v: 0.40 },
       ] },
     },
     marks: [{ t: a, label: '起弓' }, { t: b, label: '換音' }, { t: c, label: '再高' }, { t: w, label: '成字' }, { t: hit, label: '敲板' }],
@@ -74,15 +76,16 @@ function humMount(host: Host<HumOptions>): Renderer {
   const g = new GL(host.canvas(), {});
   const { gl } = g;
   const plan = g.program(humMapVert, humMapFrag);
+  const heaped = g.program(quadVert, humHeapFrag);
   const dusk = g.program(quadVert, humLightFrag);
   const slab = g.program(quadVert, humPlateFrag);
   const dots = g.program(humGrainVert, humGrainFrag);
   const wood = g.program(quadVert, humBowFrag);
   const tip = g.program(quadVert, humTipFrag);
-  const map = g.target(8, 8), lit = g.target(8, 8);
+  const map = g.target(8, 8), lit = g.target(8, 8), heap = g.target(8, 8, { float: true });
   const sand = { tex: gl.createTexture()!, width: 1, height: 1 };
 
-  let plate!: HumPlate, world: HumWorld | null = null, sim: Sim<HumState> | null = null;
+  let plate!: HumPlate, sim: HumReel | null = null, ahead = 0;
   let plates = 0, simKey = '', leaving = true, fit = 4, sent: Float32Array | null = null, sentAt = -1;
   let sorted = new Float32Array(0), keys = new Uint16Array(0), slots = new Uint32Array(4097);
   /** The sand's own time against the film's: they part when the plate is struck. */
@@ -96,9 +99,9 @@ function humMount(host: Host<HumOptions>): Renderer {
 
   const camera = (t: number, far = fit) => {
     const s = host.score, tip = (at(s, 'pitch', t) * Math.PI) / 180, near = at(s, 'near', t), low = clamp((74 - (tip * 180) / Math.PI) / 58);
-    const yaw = -0.02 + 0.26 * low, ce = Math.cos(tip), se = Math.sin(tip), cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const yaw = 0.06 + 0.2 * low, ce = Math.cos(tip), se = Math.sin(tip), cy = Math.cos(yaw), sy = Math.sin(yaw);
     const f = [-sy * ce, cy * ce, -se], r = [cy, sy, 0], u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-    const close = clamp((0.95 - near) / 0.5), up = at(s, 'strike', t) * (t > s.hold ? 1 : 0), look = [0.74 * close * plate.hx, -0.30 * close * plate.hy, 0.1 * low + 0.3 * up * (1 - close)];
+    const close = clamp((0.95 - near) / 0.5), up = at(s, 'strike', t) * (t > s.hold ? 1 : 0), look = [0.74 * close * plate.hx + 0.4 * low * (1 - low) * (1 - close), -0.30 * close * plate.hy, 0.1 * low + 0.3 * up * (1 - close)];
     const d = far * near;
     /* the blow goes through the stand and into the camera */
     const since = up ? t - s.tracks.strike.keys[s.tracks.strike.keys.length - 1].t : 0;
@@ -141,14 +144,22 @@ function humMount(host: Host<HumOptions>): Renderer {
     warp[0] = s.hold;
     for (let i = 1; i < warp.length; i++) warp[i] = warp[i - 1] + WARP * at(s, 'slow', s.hold + (i - 0.5) * WARP);
     const blow = s.tracks.strike.keys.reduce((a, b) => (a.v > 0.5 ? a : b)).t, struck = own(blow);
-    world = humWorld({
+    const world = humWorld({
       plate, power: o.power, tidy: o.tidy, seed: o.seed,
-      cue: (t) => { const q = leaving ? t : Math.min(t, s.hold), note = at(s, 'mode', q); return { mode: Math.round(note), rattle: Math.min(1, Math.abs(note - Math.round(note)) * 6), drive: at(s, 'drive', q), struck: leaving && t >= struck - 1e-6 }; },
+      cue: (t) => { const q = leaving ? t : Math.min(t, s.hold), note = at(s, 'mode', q); return { mode: Math.round(note), rattle: Math.min(1, Math.abs(note - Math.round(note)) * 6), drive: at(s, 'drive', q), struck: leaving && t >= struck - HUM_DT * 0.6 }; },
       last: humLast(s),
       pick: (x, y, t) => spot(x, y, leaving ? t : Math.min(t, s.hold)),
     });
-    sim = new Sim<HumState>({ dt: HUM_DT, every: 60, init: world.init, clone: world.clone, advance: world.advance }, host.input);
+    sim = new HumReel(world, host.input);
     sent = null;
+    prepare();
+  }
+
+  /** While nothing else needs the page, the sand's film is worked out ahead, a few milliseconds at a time. */
+  function prepare() {
+    clearTimeout(ahead);
+    const slice = () => { if (sim?.ahead(6, own(leaving ? host.score.end : host.score.hold))) ahead = window.setTimeout(slice, 24); };
+    ahead = window.setTimeout(slice, 60);
   }
 
   /** The sand, furthest first, so that nearer grains cover it. */
@@ -222,7 +233,7 @@ function humMount(host: Host<HumOptions>): Renderer {
       if (!plate || ['*', 'size', 'font', 'text', 'seed', 'shape', 'high', 'grains', 'coarse'].some((k) => changed.has(k))) lay();
       return 1;
     },
-    onInput: (t) => sim?.forget(t),
+    onInput(t) { sim?.forget(t); clearTimeout(ahead); },
     draw({ t, clock, quality }) {
       const { opts: o, score: s } = host;
       if (clock > s.hold && leaving !== (t === clock)) { leaving = t === clock; simKey = ''; }
@@ -233,7 +244,8 @@ function humMount(host: Host<HumOptions>): Renderer {
       send(state, cam, step);
 
       const layer = plate.grain * 0.8, half_ = [plate.hx, plate.hy];
-      const lamp = 40 * (t < s.hold ? t / s.hold : 1 - smooth(s.hold, s.end, t));
+      /* the lamp goes round while the figures change, and comes to stand where every stroke has a bright side and a dark one */
+      const said = humLast(s)[0], lamp = 40 * smooth(0, said, t) - 52 * smooth(said, said + 1.5, t) - 6 * smooth(said + 1, s.hold + 0.3, t) + 18 * smooth(s.hold, s.end, t);
       const turn = ((135 + o.light - lamp) * Math.PI) / 180, tilt = HUM_LAMP;
       const toLight = [Math.cos(turn) * Math.cos(tilt), Math.sin(turn) * Math.cos(tilt), Math.sin(tilt)];
       const flight = { sand, grav: HUM_G, layer, now: time };
@@ -252,11 +264,15 @@ function humMount(host: Host<HumOptions>): Renderer {
         gl.generateMipmap(gl.TEXTURE_2D);
       }
       g.blend('off');
-      g.begin(lit, null);
-      dusk.use({ map, texel: [1 / mw, 1 / mh], span: [2 * plate.hx, 2 * plate.hy], toLight, layer, cloud: cloud ? 1 : 0 });
+      /* how many pixels a grain is wide decides whether light falls on grains or on the heap */
+      const dense = (mw * mh) / (plate.cx * plate.cy), near_ = 0.2 + 0.8 * smooth(0.6, 3.0, (plate.grain * 0.56 * cam.lens[1] * 0.5 * H) / cam.far);
+      g.resize(heap, mw >> 1, mh >> 1);
+      g.begin(heap, null);
+      heaped.use({ map, cell: [1 / plate.cx, 1 / plate.cy], dense });
       g.draw();
-      gl.bindTexture(gl.TEXTURE_2D, map.tex);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      g.begin(lit, null);
+      dusk.use({ map, heap, dense, near_, texel: [1 / mw, 1 / mh], span: [2 * plate.hx, 2 * plate.hy], toLight, layer, cloud: cloud ? 1 : 0 });
+      g.draw();
 
       const low = clamp((74 - at(s, 'pitch', t)) / 58), iris = 0.0025 + 0.022 * low * low, focus = cam.far * (1 - 0.05 * low);
       const view = [W, H], lens = { eye: cam.eye, camR: cam.r, camU: cam.u, camF: cam.f, lens: cam.lens, view, focus, iris };
@@ -265,14 +281,16 @@ function humMount(host: Host<HumOptions>): Renderer {
       for (const c of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const p = [c[0] * plate.hx, c[1] * plate.hy, 0], a = seen(opens, p), b = seen(shuts, p); rush = Math.max(rush, Math.hypot((a[0] - b[0]) * W, (a[1] - b[1]) * H) * 0.3); }
       g.begin(null);
       slab.use({
-        ...lens, half_, corner_: plate.corner, round_: plate.round ? 1 : 0, thick: 0.05, bare: ga < 0.5 ? 1 : 0, rush, lit, steel: [0.27, 0.28, 0.295], coat: linear(o.plate).slice(0, 3), ground: [gr, gg, gb], toLight,
+        ...lens, half_, corner_: plate.corner, round_: plate.round ? 1 : 0, thick: 0.05, bare: ga < 0.5 ? 1 : 0, rush, lit, heap, map, dense, near_1: near_, cloud: cloud ? 1 : 0, paint: linear(o.sand).slice(0, 3), steel: [0.276, 0.28, 0.287], coat: linear(o.plate).slice(0, 3), ground: [gr, gg, gb], toLight,
         lampA: [-1.1, 1.9, 1.5, 1.1],
       });
       g.draw();
+      gl.bindTexture(gl.TEXTURE_2D, map.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       g.blend('over');
       const pace = leaving && t > s.hold ? at(s, 'slow', t) : 1;
-      dots.use({ ...lens, ...flight, eye: opens.eye, camR: opens.r, camU: opens.u, camF: opens.f, eye2: shuts.eye, camR2: shuts.r, camU2: shuts.u, camF2: shuts.f, half_, open: open * pace * (state.struck ? 0.55 : 1), // a falling grain is fast enough as it is
-        size: plate.grain * 0.56, lit, paint: linear(o.sand).slice(0, 3), key: 1.5, sunward: [humDot(toLight, cam.r), humDot(toLight, cam.u)] });
+      dots.use({ ...lens, ...flight, eye: opens.eye, camR: opens.r, camU: opens.u, camF: opens.f, eye2: shuts.eye, camR2: shuts.r, camU2: shuts.u, camF2: shuts.f, half_, open: open * pace * (state.struck ? 0.8 : 1), // a falling grain is fast enough as it is
+        size: plate.grain * 0.56, lit, heap, toLight, near_, ring: at(s, 'ring', t), paint: linear(o.sand).slice(0, 3), key: 1.5, sunward: [humDot(toLight, cam.r), humDot(toLight, cam.u)] });
       gl.bindVertexArray(null);
       gl.drawArrays(gl.POINTS, 0, plate.count);
       drawBow(state, clock, t, cam, opens, shuts, focus, iris, -1);
@@ -289,6 +307,8 @@ function humMount(host: Host<HumOptions>): Renderer {
       g.blend('off');
     },
     dispose() {
+      clearTimeout(ahead);
+      sim = null;
       gl.deleteTexture(sand.tex);
       g.dispose();
     },

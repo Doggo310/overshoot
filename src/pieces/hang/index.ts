@@ -32,25 +32,30 @@ function hangScore(_: HangOptions, units: number): Score {
   return {
     tracks: {
       swell: { label: '起伏幅度', count: 1, keys: [{ t: 0, v: 1, e: 'linear' }, { t: 0.7, v: 1, e: curves.swing }, { t: go, v: 1.35 }] },
-      hoist: { label: '絞盤', each: 0.75 / n, keys: [{ t: go - 0.2, v: 0, e: [0.4, 0, 0.7, 0.4] }, { t: go, v: -0.07, e: [0.5, 0, 0.12, 1] }, { t: go + 0.85, v: 1 }] },
-      slide: { label: '滑車', each: 0.7 / n, keys: [{ t: go, v: 0, e: curves.swing }, { t: go + 0.8, v: 1 }] },
+      hoist: { label: '絞盤', each: 0.75 / n, keys: [{ t: go - 0.2, v: 0, e: [0.4, 0, 0.7, 0.4] }, { t: go, v: -0.07, e: [0.5, 0, 0.12, 1] }, { t: go + 1.05, v: 1 }] },
+      trim: { label: '收攏', count: 1, keys: [{ t: stand - 0.15, v: 0, e: [0.6, 0, 0.5, 1] }, { t: face - 0.05, v: 1 }] },
+      slide: { label: '滑車', each: 0.7 / n, keys: [{ t: go, v: 0, e: curves.swing }, { t: go + 1.0, v: 1 }] },
       solo: { label: '紅球滑車', count: 1, keys: [{ t: go, v: 0, e: [0.5, 0, 0.25, 1] }, { t: go + 1.75, v: 1 }] },
       orbit: { label: '鏡頭繞行', count: 1, unit: '°', keys: [
-        { t: 0, v: -38, e: 'linear' }, { t: go - 0.2, v: -46, e: [0.45, 0.1, 0.5, 0.75] }, { t: stand, v: -17, e: [0.35, 0.45, 0.12, 1] }, { t: face + 0.35, v: 0.35, e: 'linear' }, { t: hold, v: -0.7, e: curves.swing }, { t: end, v: -38 },
+        { t: 0, v: -38, e: 'linear' }, { t: go - 0.2, v: -46, e: [0.45, 0.1, 0.5, 0.75] }, { t: stand, v: -25, e: [0.3, 0.3, 0.14, 1] }, { t: face + 0.3, v: 0.35, e: 'linear' }, { t: hold, v: -0.7, e: curves.swing }, { t: end, v: -38 },
       ] },
       dolly: { label: '鏡頭距離', count: 1, keys: [
         { t: 0, v: 0, e: 'linear' }, { t: go - 0.2, v: 0.04, e: curves.swing }, { t: face, v: 1, e: 'linear' }, { t: hold + 0.5, v: 0.97, e: curves.swing }, { t: end, v: 0 },
       ] },
-      sun: { label: '日光', count: 1, keys: [{ t: 0, v: 0.6, e: 'linear' }, { t: stand, v: 0.45, e: [0.6, 0, 0.3, 1] }, { t: face + 0.45, v: 1.2, e: 'linear' }, { t: hold, v: 1, e: curves.swing }, { t: end, v: 0.6 }] },
+      sun: { label: '日光', count: 1, keys: [{ t: 0, v: 0.6, e: 'linear' }, { t: stand, v: 0.45, e: [0.6, 0, 0.3, 1] }, { t: face + 0.45, v: 0.72, e: 'linear' }, { t: hold, v: 0.8, e: curves.swing }, { t: end, v: 0.6 }] },
+      gate: { label: '開門', count: 1, keys: [{ t: stand + 0.25, v: 0, e: [0.45, 0, 0.5, 1] }, { t: face + 0.35, v: 1.2, e: curves.swing }, { t: face + 0.95, v: 1, e: 'linear' }, { t: hold + 1.35, v: 1, e: curves.swing }, { t: end - 0.4, v: 0 }] },
       drop: { label: '鬆開', each: 0.02, keys: [{ t: hold + 0.06, v: 0, e: 'hold' }, { t: hold + 0.08, v: 1 }] },
       back: { label: '滑車歸位', each: 0.35 / n, keys: [{ t: hold + 0.85, v: 0, e: curves.swing }, { t: hold + 1.6, v: 1 }] },
       rise: { label: '升起', each: 0.6 / n, keys: [{ t: hold + 1.2, v: 0, e: [0.55, 0, 0.2, 1] }, { t: end - 0.75, v: 1 }] },
     },
-    marks: [{ t: go, label: '散開' }, { t: stand, label: '停住' }, { t: face, label: '正面' }, { t: hold + 0.07, label: '鬆開' }, { t: hold + 0.85, label: '接住' }],
+    marks: [{ t: go, label: '散開' }, { t: stand, label: '收攏' }, { t: face, label: '正面' }, { t: hold + 0.07, label: '鬆開' }, { t: hold + 0.85, label: '接住' }],
     hold,
     end,
   };
 }
+
+/** Towards the tall gate behind the visitor's left shoulder. */
+const HANG_GATE = [-0.48, 0.52, 0.7065];
 
 interface HangView { eye: number[]; r: number[]; f: number[]; lens: number[]; far: number }
 
@@ -182,21 +187,26 @@ function hangMount(host: Host<HangOptions>): Renderer {
 
       const sun = [-0.66 - 0.25 * o.light, 0.62, -0.34 + 0.34 * o.light], l = Math.hypot(...sun), toSun = sun.map((k) => k / l);
       const stone = linear(o.stone).slice(0, 3), pale = Math.min(6, (stone[0] + stone[1] + stone[2]) / 0.39);
-      const day = Math.max(0, at(s, 'sun', t)), light = { toSun, power: [4.3 + 1.6 * day, 2.6 * day, 2.4, pale] };
+      const stands = smooth(0.85, 1, at(s, 'dolly', t)) * (1 - smooth(s.hold, s.hold + 0.2, t));
+      const gate = at(s, 'gate', t);
+      const day = Math.max(0, at(s, 'sun', t)), light = { toSun, power: [4.3 + 1.6 * day, 2.6 * day, 2.4, pale], gate: [...HANG_GATE, gate * mix(1, 0.2, smooth(1.5, 5, pale))], leaf: [mix(-rig!.halfX - 1.6, rig!.halfX + rig!.frame.tall * 0.4 + 1.6, Math.min(1, gate)), Math.min(1, gate)] };
       const drift = 5, ground = [-rig!.halfX - 1, -rig!.halfZ - 1.2, rig!.halfX * 2 + 2 + drift, rig!.halfZ * 2 + 2.4 + drift];
       const size = quality > 0.75 ? 768 : 448;
       g.resize(shade, size, size);
       gl.disable(gl.DEPTH_TEST);
       g.begin(shade, [1, 1, 1, 1]);
       g.blend('over');
+      gl.colorMask(true, false, false, true);
       shadow.use({ toSun, ground, grain: ground[3] / size });
       some(0, n);
+      if (gate > 0.01) { gl.colorMask(false, true, false, true); shadow.use({ toSun: HANG_GATE }); some(0, n); }
+      gl.colorMask(true, true, true, true);
 
       const reds = linear(o.red).slice(0, 3), steel = linear(o.steel).slice(0, 3);
       const focus = mix((now.at[0] - c.eye[0]) * c.f[0] + (now.at[2] - c.eye[2]) * c.f[2], c.far, clamp(at(s, 'dolly', t)));
       const lensPx = o.focus * 0.055 * H;
       const look = {
-        ...light, eye: c.eye, camR: c.r, camF: c.f, lens: c.lens, steel, red: reds, air: stone.map((k) => k * 0.025 * pale), thin: 0.018,
+        ...light, eye: c.eye, camR: c.r, camF: c.f, lens: c.lens, steel, red: reds, air: stone.map((k) => k * 0.025 * pale), thin: 0.018, title: [rig!.top, stands * mix(1, 0.45, smooth(1.5, 5, pale)), rig!.eye[2]],
         lead: [now.at[0], now.at[1], now.at[2], rig!.lead], crowd: [drive!.mean, 0.85 - 0.6 * at(s, 'dolly', t)],
       };
       const tw = Math.ceil(W * 0.4), th = Math.ceil(H * 0.4);
@@ -205,7 +215,7 @@ function hangMount(host: Host<HangOptions>): Renderer {
       const horizon = clamp((c.lens[2] * 0.5 + 0.5) * th + 1, 0, th);
       gl.enable(gl.SCISSOR_TEST);
       gl.scissor(0, 0, tw, Math.max(1, Math.round(horizon)));
-      bead.use({ ...look, haze: 0.0016 * th, view: [tw, th, -1], focus: [focus, lensPx * 0.4] });
+      bead.use({ ...look, haze: (0.0016 + 0.005 * stands) * th, view: [tw, th, -1], focus: [focus, lensPx * 0.4] });
       some(0, n);
       gl.disable(gl.SCISSOR_TEST);
 

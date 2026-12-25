@@ -254,7 +254,8 @@ void main() {
   float l = length(S);
   S = l > 1e-3 ? S / l : camR;
   vec3 N = cross(S, T);
-  go = vec2(dot(c.xyz, S), dot(c.xyz, T)) * open / r;
+  go = vec2(dot(c.xyz, S), dot(c.xyz, T) * 0.45) * open / r;      // sliding along itself it keeps its flecks, as short streaks
+  go.x *= smoothstep(0.08, 0.4, abs(go.x));      // a tremble stays sharp
   float z = dot(P - eye, camF), px = pixel * z / dot(-eye, camF) / r;
   float reach = 1.14 + px + 0.75 * abs(go.x);
   vec3 w = P + S * a.w * reach * r;
@@ -339,16 +340,17 @@ vec4 sheath(float x, float s, vec3 t, vec3 b, vec3 n, vec3 V, float fine) {
 void main() {
   vec3 t = normalize(T), b = normalize(S), n = cross(b, t), V = normalize(eye - P);
   float px = body.w, cells = px * TAU / braid.x * 0.5;                  // width of a strand in pixels
-  float fine = smoothstep(1.0, 2.6, cells) * (1.0 - smoothstep(0.3, 1.3, abs(go.y) * braid.y));
+  float fine = smoothstep(1.0, 2.6, cells) * (1.0 - 0.6 * smoothstep(0.3, 1.6, abs(go.y) * braid.y));
   float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float take = clamp(ceil(max(abs(go.x) * px * 0.4, abs(go.y) * px * 0.12)), 1.0, samples);
   vec4 sum = vec4(0.0);
   float soft = 1.0 / (1.0 / px + (take > 1.5 ? abs(go.x) / take : 0.0));      // between two looks the edge goes on
   /* loose fibres stand off the edge */
   float s0 = body.y, hair = braid.w;
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < 14; i++) {
     if (float(i) >= take) break;
-    float tau = take < 1.5 ? 0.0 : (float(i) + jit) / take - 0.5;
+    /* the outline is smeared evenly, only the weave inside it is jittered */
+    float tau = (float(i) + 0.5) / take - 0.5, shake = take < 1.5 ? 0.0 : (jit - 0.5) / take;
     float x = body.x - go.x * tau, s = s0 - go.y * tau, ax = abs(x);
     /* the edge follows the strands */
     float th = (x < 0.0 ? -1.5708 : 1.5708) + body.z, ripple = 0.5 + 0.5 * cos((th / TAU * braid.x + s * braid.y) * TAU);
@@ -356,10 +358,10 @@ void main() {
     float cover = clamp((edge - ax) * soft + 0.5, 0.0, 1.0);
     if (hair > 0.0 && ax > edge - 1.5 / px && ax < 1.13) {
       float strand = noise(vec2(s * 9.0 + (x < 0.0 ? 40.0 : 0.0) + (ax - 1.0) * 16.0 * sin(s * 2.3), 3.0)) * noise(vec2(s * 2.1, x < 0.0 ? 8.0 : 1.0));
-      cover = max(cover, hair * smoothstep(0.24, 0.62, strand - (ax - edge) * 2.6) * 0.8);
+      cover = max(cover, hair * smoothstep(0.24, 0.62, strand - (ax - edge) * 2.6) * 0.8 / (1.0 + 2.0 * abs(go.x)));
     }
     if (cover <= 0.0) continue;
-    sum += vec4(sheath(x, s, t, b, n, V, fine).rgb * cover, cover);
+    sum += vec4(sheath(x - go.x * shake, s - go.y * shake, t, b, n, V, fine).rgb * cover, cover);
   }
   sum /= take;
   if (sum.a < 0.003) discard;

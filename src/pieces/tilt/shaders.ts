@@ -25,6 +25,7 @@ void main() {
 }`;
 export const tiltShadeFrag = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 p;
 in vec4 made;
 in vec2 run;
@@ -53,8 +54,8 @@ float ceiling(vec3 P, vec3 R, float blur) {
   float up = max(D.z, 0.015);
   vec2 at = D.xy / up - P.xy * reachUp;
   float w = blur / (up * up) + 0.02, on = smoothstep(0.0, 0.08, D.z);
-  float turn = D.x * 0.55 - D.y * 0.55 + 0.42;                   // one half of the room is lit, the other is black cloth
-  float c = 0.022 + 0.34 * smoothstep(0.25, 1.15, turn) * smoothstep(0.02, 0.5, D.z) + 0.05 * smoothstep(0.7, 1.0, D.z);
+  /* a white wall on the side of the lamp, black cloth on the other: polished steel lives on the line between them */
+  float turn = dot(D.xy, normalize(keyBox.xy)), c = 0.015 + mix(0.02, 0.76 - 0.34 * D.z, smoothstep(-0.03 - blur, 0.07 + blur, turn)) * smoothstep(0.0, 0.22, D.z);
   float key = pane(at, keyBox, w);
   c = mix(c, power.x * (0.72 + 0.28 * smoothstep(-1.0, 1.0, (at.y - keyBox.y) / keyBox.w)), key * on);
   c = mix(c, power.y, pane(at, strip, w) * on);
@@ -65,6 +66,7 @@ float ceiling(vec3 P, vec3 R, float blur) {
 
 export const tiltPlateFrag = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 uv;
 uniform sampler2D relief, shade;
 uniform vec3 eye, camR, camU, camF, toLight, ground, floorColor;
@@ -73,6 +75,7 @@ uniform vec4 field, map;               // extent of the shade map and of the rel
 uniform vec4 slab;                     // right edge, near edge, thickness, how far the floor lies below
 uniform float deepest, px, bare, flat_;
 uniform vec4 rouge;                    // the red ball
+uniform vec2 seat;                     // where it belongs: drilled deeper than the rest
 uniform vec3 paint;
 out vec4 o;
 ${glslKit}
@@ -136,7 +139,11 @@ void main() {
       float room = 1.0 - 0.42 * (1.0 - smoothstep(0.0, 2.6, d)) * smoothstep(0.0, 0.6, h) - 0.06 * smoothstep(0.0, 0.6, h);
       lit = mix(even, 0.62 * nl * lip * loss.y + 0.38 * (0.5 + 0.5 * N.z) * room * loss.x, inside);
     }
-    lit = lit * (1.0 + edge_) * mix(1.0, loss.x, 0.35);
+    if (inside > 0.0) {
+      float r = length(q - seat), rim_ = r - 0.98;
+      lit = mix(lit * (1.0 + 0.5 * smoothstep(0.16 + px, 0.0, abs(rim_ - 0.05)) * dot(normalize(q - seat + 1e-4), toLight.xy)), 0.035 + 0.05 * smoothstep(0.2, 1.0, r), inside * clamp(0.5 - rim_ / (px * 1.2), 0.0, 1.0));
+    }
+    lit = lit * (1.0 + edge_) * mix(1.0, loss.x, mix(0.35, 0.95, inside));                  // hardly any light gets down between them
     /* light falls off away from the lamp */
     lit *= flat_ * (1.0 - 0.10 * smoothstep(0.1, 1.5, length((p - field.zw * vec2(-0.45, 0.55)) / field.zw * vec2(0.8, 0.7))));
     float rim = min(slab.x - p.x, p.y - slab.y);
@@ -160,7 +167,7 @@ void main() {
 /** A ball, as a disc that faces the camera, long enough for the way it goes while the shutter is open. */
 export const tiltBallVert = `#version 300 es
 layout(location = 0) in vec2 corner;
-layout(location = 1) in vec4 ball;     // place, 1 = the red one
+layout(location = 1) in vec4 ball;     // place; radius of the red one, 0 for the others
 layout(location = 2) in vec4 go;       // the way it goes while the shutter is open
 layout(location = 3) in vec4 turned;
 layout(location = 4) in vec4 n0;
@@ -177,19 +184,21 @@ out vec4 body;
 out vec4 a0; out vec4 a1; out vec4 a2; out vec4 a3; out vec4 a4;
 void main() {
   vec3 W = normalize(eye - ball.xyz), X = normalize(cross(camU, W)), Y = cross(W, X);
-  vec2 m = vec2(dot(go.xyz, X), dot(go.xyz, Y));
+  float size = max(ball.w, 1.0);
+  vec2 m = vec2(dot(go.xyz, X), dot(go.xyz, Y)) / size;
   float l = length(m), pad = 1.0 + px * 1.5;
   vec2 u = l > 1e-4 ? m / l : vec2(1.0, 0.0), v = vec2(-u.y, u.x);
   vec2 e = u * corner.x * (pad + l * 0.5) + v * corner.y * pad;
   spot = vec4(e, m);
   at = ball; body = turned;
   a0 = n0; a1 = n1; a2 = n2; a3 = n3; a4 = n4;
-  vec3 A = ball.xyz + X * e.x + Y * e.y - eye;
+  vec3 A = ball.xyz + (X * e.x + Y * e.y) * size - eye;
   float w = dot(A, camF);
   gl_Position = vec4(dot(A, camR) * lens.x, dot(A, camU) * lens.y, 0.0, w);
 }`;
 export const tiltBallFrag = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec4 spot, at, body, a0, a1, a2, a3, a4;
 uniform sampler2D shade;
 uniform vec3 eye, camU, toLight, ground, paint, metal;
@@ -221,7 +230,8 @@ void near_(vec3 n, vec3 N, vec3 R, float blur, inout float cover, inout float t,
 }
 vec3 look(vec2 e, vec3 W, vec3 X, vec3 Y, float rush) {
   float z = sqrt(max(1.0 - dot(e, e), 0.0));
-  vec3 N = X * e.x + Y * e.y + W * z, R = 2.0 * z * N - W, P = at.xyz + N;
+  /* the room is seen from a little lower than the balls are, so that the plate takes the lower half */
+  vec3 N = X * e.x + Y * e.y + W * z, V = W * 0.906 - Y * 0.423, R = 2.0 * dot(N, V) * N - V, P = at.xyz + N;
   float blur = min((1.8 * px + rush) / max(z, 0.22), 0.8);
   /* marks turn with the ball: a fine band where the halves were ground together, and handling */
   vec4 q = body;
@@ -245,14 +255,13 @@ vec3 look(vec2 e, vec3 W, vec3 X, vec3 Y, float rush) {
     seen = mix(seen, again(vec3(at.xyz + who + M) * vec3(1.0), Q, blur * 2.0, rouge.w * step(dot(far, far), 0.3)), cover);
   }
   float f = 1.0 - z, f5 = f * f * f * f * f;
-  /* where two bodies touch, no light gets in */
-  float foot = 1.0;
   if (at.w > 0.5) {
     float nl = max(dot(N, toLight), 0.0), under = 0.5 + 0.5 * N.z;
-    vec3 c = paint * (0.92 * nl + 0.34 * under) * (1.0 - 0.18 * seam);
-    return c + mix(vec3(0.045), vec3(1.0), f5 * 0.7) * seen;
+    vec3 c = paint * (0.98 * nl + 0.24 * under) * (1.0 - 0.18 * seam);
+    return c + mix(vec3(0.13), vec3(1.0), f5 * 0.5) * max(seen - 0.25, vec3(0.0));       // lacquer: only the lamps show in it
   }
-  vec3 c = mix(metal, vec3(1.0), f5 * 0.6) * seen * (1.0 - 0.10 * worn * worn);
+  /* a dark ring where it curves away parts it from the next one */
+  vec3 c = mix(metal, vec3(1.0), f5 * 0.6) * seen * (1.0 - 0.10 * worn * worn) * (1.0 - 0.72 * smoothstep(0.84 - px, 1.0, length(e)));
   return mix(c, c * 0.62 + 0.10, seam * 0.7);
 }
 void main() {
@@ -278,7 +287,7 @@ void main() {
     if (A.z < 0.0) cover *= clamp((x0 - slab.x) / px + 0.5, 0.0, 1.0);
   }
   vec3 c = vec3(0.0);
-  float n = a < 0.01 ? 1.0 : clamp(ceil(sqrt(a) * 2.6) + 1.0, 2.0, many);
+  float n = a < 0.01 ? 1.0 : clamp(ceil(sqrt(a) * 1.7) + 1.0, 2.0, many);
   for (int i = 0; i < 7; i++) {
     if (float(i) >= n) break;
     vec2 q = e - m * mix(t0, t1, (float(i) + 0.5) / n);

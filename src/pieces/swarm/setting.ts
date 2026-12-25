@@ -1,7 +1,7 @@
 import { distanceField, fontAt, graphemes, isCjk, layoutText, measurer, stream, type TextBlock } from '../../core';
 
 /**
- * The word as birds know it: a place for each of them, and a slow current inside every letter to fly along.
+ * The word as birds know it: a place for each of them, and which way the side of its stroke lies.
  * Lengths are in half stage heights, y up, the middle of the stage at 0.
  */
 export interface SwarmWord {
@@ -12,18 +12,37 @@ export interface SwarmWord {
   seat: Float32Array;
   /** Wing span that fills the letters. */
   span: number;
-  /** The map of the letters: distance to the edge (negative inside) and the current, `cols` by `rows` cells. */
+  /** The map of the letters: distance to the edge (negative inside), `cols` by `rows` cells. */
   cols: number;
   rows: number;
   cell: number;
   edge: Float32Array;
-  flowX: Float32Array;
-  flowY: Float32Array;
+  /** Towards the middle of the stroke, 1 long at the edge and 0 on its spine. */
+  inX: Float32Array;
+  inY: Float32Array;
+  /** Where the middle of the word goes when it is turned (sine and cosine of the angle), so that both ends stay in the picture. */
+  middle: (s: number, c: number) => number;
   left: number;
   top: number;
-  /** How far a bird keeps from the edge of its letter, in cells. */
+  /** How far a bird keeps from the edge of its letter, and how far the edge can be, in cells. */
   keep: number;
+  deepest: number;
   glyphs: number;
+}
+
+/** Distance from the lens to the flock, in half stage heights: a long lens. */
+export const SWARM_EYE = 4.6;
+/** The word is laid out for its widest pose. */
+const SWARM_TURNED = (19 * Math.PI) / 180;
+/** Where the two ends of a turned word of this half width are seen. */
+function swarmEnds(half: number, s: number, c: number) {
+  return [(-half * c * SWARM_EYE) / (SWARM_EYE - half * s), (half * c * SWARM_EYE) / (SWARM_EYE + half * s)];
+}
+/** Width of a word that fills this sky when it is turned. */
+function swarmFit(wide: number) {
+  let half = wide;
+  for (let i = 0; i < 8; i++) { const [a, b] = swarmEnds(half, Math.sin(SWARM_TURNED), Math.cos(SWARM_TURNED)); half *= (1.74 * wide) / (b - a); }
+  return half * 2;
 }
 
 interface SwarmType { size: number; blocks: { block: TextBlock; x: number; y: number }[]; ring: number }
@@ -54,8 +73,11 @@ function swarmType(source: string, font: string, W: number, H: number): SwarmTyp
   let best: SwarmType = none, most = 0;
   for (const lines of ways) {
     const set = lines.map((l) => {
-      const block = layoutText(l, { font, size: P, tracking: 0.03 });
+      const block = layoutText(l, { font, size: P, tracking: 0.005 });
       measurer(font, P);
+      // A flock has no use for wide word spaces.
+      let tight = 0;
+      for (const q of block.glyphs) { q.x -= tight; if (q.ch === ' ') tight += ctx.measureText(' ').width * 0.35; }
       let l0 = 1e9, r0 = -1e9, up = 0, down = 0;
       for (const q of block.glyphs) {
         const m = ctx.measureText(q.ch);
@@ -66,7 +88,7 @@ function swarmType(source: string, font: string, W: number, H: number): SwarmTyp
     }).filter((q) => q.r > q.l);
     if (!set.length) continue;
     const gap = P * 0.17, w = Math.max(...set.map((q) => q.r - q.l)), h = set.reduce((a, q) => a + q.up + q.down, 0) + gap * (set.length - 1);
-    const k = Math.min((W * 0.84) / w, (H * 0.58) / h);
+    const k = Math.min(swarmFit(W / H) * H * 0.5 / w, (H * 0.6) / h);
     if (k <= most * (1 + 0.12 * (lines.length - 1))) continue;   // another line has to be worth it
     most = k;
     let y = -h / 2;
@@ -96,7 +118,7 @@ export function swarmWord(text: string, font: string, W: number, H: number, want
   for (let i = 0; i < data.length; i++) { data[i] = rgba[i * 4 + 3]; ink += data[i] / 255; }
   const edge = distanceField({ data, width: cols, height: rows });
 
-  /* the current: along the edges, round every letter, still in the middle of a stroke. Its stream function is the depth, softened. */
+  /* depth inside the strokes, softened: its slope points away from the nearest side */
   let deep = Float32Array.from(edge, (d) => Math.max(0, -d)), swap = new Float32Array(deep.length);
   let most = 1;
   for (const d of deep) if (d > most) most = d;
@@ -113,25 +135,24 @@ export function swarmWord(text: string, font: string, W: number, H: number, want
     }
     [deep, swap] = [swap, deep];
   }
-  const flowX = new Float32Array(deep.length), flowY = new Float32Array(deep.length);
+  const inX = new Float32Array(deep.length), inY = new Float32Array(deep.length);
   for (let y = 1; y < rows - 1; y++) for (let x = 1; x < cols - 1; x++) {
-    const i = y * cols + x;
-    flowX[i] = (deep[i + cols] - deep[i - cols]) / 2;
-    flowY[i] = (deep[i + 1] - deep[i - 1]) / 2;
+    const i = y * cols + x, gx = deep[i + 1] - deep[i - 1], gy = deep[i - cols] - deep[i + cols], l = Math.max(Math.hypot(gx, gy), 1);
+    inX[i] = gx / l; inY[i] = gy / l;
   }
 
   /* as many birds as asked for, unless the letters are too small to hold them */
-  const area = ink * cell * cell, small = 2.9 / unit;
-  let count = Math.max(300, Math.min(want, Math.round((1.15 * area) / (0.3 * small * small))));
-  let span = Math.sqrt((1.15 * area) / (0.3 * count)) * size;
-  span = Math.min(Math.max(span, small), most * cell * 1.5);
+  const area = ink * cell * cell, small = 2.3 / unit;
+  let count = Math.max(300, Math.min(want, Math.round((1.6 * area) / (0.3 * small * small))));
+  let span = Math.sqrt((1.6 * area) / (0.3 * count)) * size;
+  span = Math.min(Math.max(span, small), most * cell * 0.75);
   /* even places: a loose honeycomb over the ink, a wing away from the edge */
   const next = stream(seed + 5), keep = Math.min(span * 0.36, most * cell * 0.45) / cell;
   let list: number[] = [], pitch = Math.sqrt((ink * 1.1547) / count) * 0.94;
   for (let round = 0; round < 7; round++) {
     list = [];
     for (let row = 0, y = pitch * 0.3; y < rows; y += pitch * 0.866, row++) for (let x = (row & 1) * pitch * 0.5; x < cols; x += pitch) {
-      const X = x + (next() - 0.5) * pitch * 0.4, Y = y + (next() - 0.5) * pitch * 0.4, i = Math.floor(Y) * cols + Math.floor(X);
+      const X = x + (next() - 0.5) * pitch * 0.75, Y = y + (next() - 0.5) * pitch * 0.75, i = Math.floor(Y) * cols + Math.floor(X);
       if (X >= 1 && Y >= 1 && X < cols - 1 && Y < rows - 1 && edge[i] < -keep) list.push(X, Y);
     }
     const n = list.length / 2;
@@ -142,5 +163,8 @@ export function swarmWord(text: string, font: string, W: number, H: number, want
   count = list.length / 2;
   const seat = new Float32Array(count * 2), left = -(cols / 2) * cell, top = (rows / 2) * cell;
   for (let i = 0; i < count; i++) { seat[i * 2] = left + list[i * 2] * cell; seat[i * 2 + 1] = top - list[i * 2 + 1] * cell; }
-  return { count, wide: W / H, seat, span, cols, rows, cell, edge, flowX, flowY, left, top, keep, glyphs: set.blocks.reduce((a, b) => a + b.block.glyphs.length, 0) };
+  let half = 0.1;
+  for (let i = 0; i < count; i++) half = Math.max(half, Math.abs(seat[i * 2]));
+  const middle = (s: number, c: number) => { const [a, b] = swarmEnds(half, s, c); return -(a + b) / 2; };
+  return { count, wide: W / H, seat, span, cols, rows, cell, edge, inX, inY, middle, left, top, keep, deepest: most, glyphs: set.blocks.reduce((a, b) => a + b.block.glyphs.length, 0) };
 }

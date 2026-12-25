@@ -24,6 +24,8 @@ export interface HangRig {
   halfZ: number;
   /** The piece of the world the frame shows at z = 0. */
   frame: { wide: number; tall: number; foot: number };
+  /** Upper edge of the word. */
+  top: number;
   /** The one point from which it reads. */
   eye: [number, number, number];
 }
@@ -82,20 +84,20 @@ function hangCompose(lines: string[], font: string): HangPress {
  * Spheres side by side inside a shape: a row along the contour with one in every corner, then row by row inwards,
  * then a little shaking until they sit. `p` is the distance from one to the next, in pixels.
  */
-function hangPack(sd: Float32Array, w: number, h: number, p: number): number[] {
+function hangPack(sd: Float32Array, w: number, h: number, p: number): { dots: number[]; voids: number[] } {
   const inset = 0.47 * p, data = new Uint8ClampedArray(w * h);
   for (let i = 0; i < data.length; i++) data[i] = 127.5 + (-sd[i] - inset) * 30;
   const xs: number[] = [], ys: number[] = [], edge: number[] = [];
   const near = new Float32Array(w * h).fill(9 * p);
   const reach = Math.ceil(p * 1.6);
-  const take = (x: number, y: number, rim: number) => {
-    xs.push(x); ys.push(y); edge.push(rim);
+  const spread = (x: number, y: number) => {
     const i0 = Math.max(0, Math.floor(x) - reach), i1 = Math.min(w - 1, Math.floor(x) + reach), j0 = Math.max(0, Math.floor(y) - reach), j1 = Math.min(h - 1, Math.floor(y) + reach);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const dx = i + 0.5 - x, dy = j + 0.5 - y, d = Math.sqrt(dx * dx + dy * dy);
       if (d < near[j * w + i]) near[j * w + i] = d;
     }
   };
+  const take = (x: number, y: number, rim: number) => { xs.push(x); ys.push(y); edge.push(rim); spread(x, y); };
   const gap = (x: number, y: number) => {
     let best = 9 * p;
     for (let k = xs.length - 1; k >= 0; k--) { const dx = xs[k] - x, dy = ys[k] - y, d = dx * dx + dy * dy; if (d < best * best) best = Math.sqrt(d); }
@@ -160,7 +162,7 @@ function hangPack(sd: Float32Array, w: number, h: number, p: number): number[] {
     const a = clamp(x - 0.5, 0, w - 1.001), b = clamp(y - 0.5, 0, h - 1.001), i = Math.floor(a), j = Math.floor(b), s = a - i, t = b - j, n = j * w + i;
     return (sd[n] * (1 - s) + sd[n + 1] * s) * (1 - t) + (sd[n + w] * (1 - s) + sd[n + w + 1] * s) * t;
   };
-  for (let round = 0; round < 24; round++) {
+  for (let round = 0; round < 40; round++) {
     head.fill(-1);
     for (let i = 0; i < N; i++) { const c = Math.floor(ys[i] / p) * cw + Math.floor(xs[i] / p); next[i] = head[c]; head[c] = i; }
     for (let i = 0; i < N; i++) {
@@ -182,7 +184,19 @@ function hangPack(sd: Float32Array, w: number, h: number, p: number): number[] {
   }
   const out: number[] = [];
   for (let i = 0; i < N; i++) out.push(xs[i], ys[i]);
-  return out;
+  /* what is still open, widest first: places for spheres to look out from behind the others */
+  near.fill(9 * p);
+  for (let i = 0; i < N; i++) spread(xs[i], ys[i]);
+  const open: number[] = [], voids: number[] = [];
+  for (let n = 0; n < sd.length; n++) if (-sd[n] > 0.4 * p && near[n] > 0.6 * p) open.push(n);
+  for (let k = 0; k < 60; k++) {
+    let best = -1, wide = 0.6 * p;
+    for (const n of open) if (near[n] > wide) { wide = near[n]; best = n; }
+    if (best < 0) break;
+    voids.push((best % w) + 0.5, Math.floor(best / w) + 0.5);
+    spread((best % w) + 0.5, Math.floor(best / w) + 0.5);
+  }
+  return { dots: out, voids };
 }
 
 export function hangRig(width: number, height: number, o: HangSet): HangRig {
@@ -190,7 +204,7 @@ export function hangRig(width: number, height: number, o: HangSet): HangRig {
   /* The frame at the word, in metres: always the same amount of hall. */
   const area = 5.6, wide = area * Math.sqrt(aspect), high = area / Math.sqrt(aspect);
   const foot = -0.16 * high - (tall ? 0.45 : 0);
-  const low = tall ? 0.6 : 0.34, room = { wide: wide * (tall ? 0.86 : 0.84), tall: Math.min(high * 0.62, foot + high * 0.9 - low) };
+  const low = tall ? 0.6 : 0.34, room = { wide: wide * (tall ? 0.91 : 0.92), tall: Math.min(high * 0.69, foot + high * 0.94 - low) };
 
   /* The last full stop is the red sphere, so the text gives up its own. */
   const said = o.text.trim().replace(/[.。．·]+$/, ''), ring = !said.replace(/\s/g, '');
@@ -220,10 +234,10 @@ export function hangRig(width: number, height: number, o: HangSet): HangRig {
   for (let i = 0; i < ink.length; i++) { ink[i] = rgba[i * 4 + 3]; inked += ink[i] / 255; }
   const sd = distanceField({ data: ink, width: w, height: h });
 
-  let p = Math.sqrt(inked / o.count / 0.93), dots: number[] = [];
+  let p = Math.sqrt(inked / o.count / 0.93), dots: number[] = [], voids: number[] = [];
   for (let k = 0; k < 3; k++) {
     p = clamp(p, 4, Math.max(w, h) / 6);
-    dots = hangPack(sd, w, h, p);
+    ({ dots, voids } = hangPack(sd, w, h, p));
     const n = dots.length / 2;
     if (!n || Math.abs(n / o.count - 1) < 0.06) break;
     p *= Math.sqrt(n / o.count);
@@ -243,8 +257,9 @@ export function hangRig(width: number, height: number, o: HangSet): HangRig {
   /* a grid as wide as the word, and one rail for the red sphere alone, in front of all the others */
   const C = Math.max(3, Math.round(Math.sqrt(N / (0.5 * o.depth)))), g = span / (C - 1), R = Math.max(3, Math.ceil(N / C)), total = C * R, count = total + 1;
 
-  /* Every rail place needs a sphere: the few that the word has no use for hide exactly behind another one. */
+  /* Every rail place needs a sphere: those left over fill the gaps, and the last few hide exactly behind another one. */
   const list = Array.from({ length: N }, (_, i) => [X(dots[i * 2]), Y(dots[i * 2 + 1])]);
+  for (let k = 0; k < voids.length && list.length < total; k += 2) list.push([X(voids[k]), Y(voids[k + 1])]);
   while (list.length < total) list.push(list[Math.floor(next() * N)].slice());
   list.sort((a, b) => a[0] - b[0]);
 
@@ -252,7 +267,7 @@ export function hangRig(width: number, height: number, o: HangSet): HangRig {
     count, r, lead, columns: C, halfX: half, halfZ: ((R - 1) / 2) * g,
     gx: new Float32Array(count), gz: new Float32Array(count), wx: new Float32Array(count), wy: new Float32Array(count),
     near: new Uint16Array(count * 4), column: new Float32Array(count),
-    frame: { wide, tall: high, foot }, eye,
+    frame: { wide, tall: high, foot }, eye, top: Y(pad),
   };
   /** Where a sphere on rail z has to hang to be seen at (x, y) on the word. */
   const place = (i: number, x: number, y: number, z: number) => {

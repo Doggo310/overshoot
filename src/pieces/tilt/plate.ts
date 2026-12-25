@@ -28,17 +28,17 @@ export interface TiltPlate {
   /** The pile at the start: x, y for every ball there is, deepest last. */
   pile: Float32Array;
   total: number;
-  /** The way of the last ball, as points one unit apart. It ends at the edge of the pocket. */
+  /** The way of the last ball, as points one unit apart. It ends on the brink of the last place. */
   path: Float32Array;
   glyphs: number;
 }
 interface TiltSetting { size: number; turned: boolean; blocks: { block: TextBlock; x: number; y: number }[] }
 
-/** Lines share one size and are as large as the box allows. On a tall stage a Latin word is set turned, Chinese is stacked. */
+/** Lines share one size and are as large as the box allows. On a tall stage a short word is stacked letter by letter; a long one is only turned when it would be tiny otherwise. */
 function tiltSet(source: string, font: string, W: number, H: number): TiltSetting | null {
   const said = source.trim();
   if (!said) return null;
-  const ways: { lines: string[]; turned: boolean }[] = [];
+  const ways: { lines: string[]; turned: boolean }[] = [], tall = H > W * 1.15;
   const given = said.split('\n').map((l) => l.trim()).filter(Boolean);
   if (given.length > 1) ways.push({ lines: given, turned: false });
   else {
@@ -55,8 +55,9 @@ function tiltSet(source: string, font: string, W: number, H: number): TiltSettin
       });
       if (line.length) lines.push(line.join(loose ? '' : ' '));
       ways.push({ lines, turned: false });
-      if (!loose && H > W * 1.15 && rows < 4) ways.push({ lines, turned: true });
+      if (!loose && tall && rows < 4) ways.push({ lines, turned: true });
     }
+    if (!loose && tall && chars.length < 6 && parts.length === 1) ways.push({ lines: chars, turned: false });
   }
   const P = 100, ctx = measurer(font, P);
   let best: TiltSetting | null = null, score = 0;
@@ -80,7 +81,7 @@ function tiltSet(source: string, font: string, W: number, H: number): TiltSettin
     const [bw, bh] = way.turned ? [H, W] : [W, H];
     const k = Math.min(bw / w, bh / h);
     const long = way.lines.map((l) => l.length), uneven = way.lines.some((l) => isCjk(l[0])) && long.some((n) => n > long[0]);
-    const worth = k * (way.turned ? 0.8 : 1) * (uneven ? 0.75 : 1);
+    const worth = k * (way.turned ? 0.4 : 1) * (uneven ? 0.75 : 1);
     if (worth <= score * 1.02) continue;
     score = worth;
     let y = -h / 2;
@@ -90,14 +91,16 @@ function tiltSet(source: string, font: string, W: number, H: number): TiltSettin
 }
 
 export interface TiltWish { text: string; font: string; size: number; spare: number; seed: number; lift: number }
+/** Radius of the red ball; the others have 1. */
+export const TILT_RED = 1.32;
 /** Balls one plate can carry. */
-const TILT_MOST = 1500;
+const TILT_MOST = 1900;
 
 export function tiltPlate(W: number, H: number, o: TiltWish): TiltPlate {
   /* Everything in CSS pixels first, measured on the plate, which the camera sees a little from the front. */
   const tallPx = H / o.lift, upright = H > W * 1.15;
-  const set = tiltSet(o.text, o.font, W * (upright ? 0.78 : 0.8), tallPx * (upright ? 0.78 : 0.7));
-  const midX = upright ? W * 0.02 : W * 0.03, midY = tallPx * (upright ? -0.035 : 0.045);
+  const set = tiltSet(o.text, o.font, W * (upright ? 0.78 : 0.8), tallPx * (upright ? 0.76 : 0.7));
+  const midX = upright ? W * 0.02 : W * 0.03, midY = tallPx * (upright ? 0.005 : 0.045);
   const paint = (k: number) => {
     const c = document.createElement('canvas');
     c.width = Math.max(2, Math.ceil(W * k));
@@ -128,7 +131,7 @@ export function tiltPlate(W: number, H: number, o: TiltWish): TiltPlate {
   }
   ridge.sort((a, b) => a - b);
   const stem = ridge.length ? (2 * ridge[Math.floor(ridge.length * 0.5)]) / rough : 8;
-  let rows = Math.max(1, Math.round(5 / o.size));
+  let rows = Math.max(1, Math.round(4 / o.size));
   const radius = (n: number) => stem / (2 + 1.75 * (n - 1)) / 1.015;
   while (rows > 1 && ink / rough / rough / (3.7 * radius(rows) ** 2) > TILT_MOST * 0.62) rows--;
   const unit = Math.max(radius(rows), Math.sqrt(ink / rough / rough / (3.7 * TILT_MOST * 0.62)));
@@ -142,7 +145,7 @@ export function tiltPlate(W: number, H: number, o: TiltWish): TiltPlate {
   const away = distanceField({ data: wideEnough, width: hw, height: hh });
   for (let y = 1; y < gh - 1; y++) for (let x = 1; x < gw - 1; x++) {
     const i = y * gw + x, d = depth[i];
-    if (d <= 0 || d >= 0.97 || (away[Math.min(hh - 1, y >> 1) * hw + Math.min(hw - 1, x >> 1)] * 2) / fine < 1.8) continue;
+    if (d <= 0 || d >= 0.97 || (away[Math.min(hh - 1, y >> 1) * hw + Math.min(hw - 1, x >> 1)] * 2) / fine < 2.5) continue;
     if ((d >= depth[i - 1] && d >= depth[i + 1]) || (d >= depth[i - gw] && d >= depth[i + gw])) thin.push([x, y]);
   }
   for (const [x, y] of thin) {
@@ -257,25 +260,37 @@ export function tiltPlate(W: number, H: number, o: TiltWish): TiltPlate {
     index();
   };
   /* a gap shows from afar, a hair's breadth too little between two balls does not: so rather one more */
-  fill(1.6); relax(30); thinOut(1.66); fill(1.58); relax(40); thinOut(1.7); fill(1.62); relax(40); thinOut(1.74); fill(1.7); relax(16);
+  fill(1.6); relax(30); thinOut(1.66); fill(1.58); relax(40); thinOut(1.7); fill(1.62); relax(40); thinOut(1.74);
+  for (let k = 0; k < 3; k++) { fill(1.5); relax(36); thinOut(1.76); }
+  fill(1.66); relax(24);
   if (!xs.length) add(0, 0);
   let count = xs.length;
 
-  /* ---- the last place: on the side of the word that is turned to the open plate, near its end ---- */
+  /* ---- the last place: in the middle of a stroke, behind one row or two, on the side turned to the open plate, near the end of the word ---- */
   const way: [number, number] = upright ? [0, -1] : [1, 0], off: [number, number] = upright ? [-1, 0] : [0, -1];
   const U = (i: number) => xs[i] * way[0] + ys[i] * way[1], V = (i: number) => xs[i] * off[0] + ys[i] * off[1];
   let far = -1e9, near = 1e9, low = -1e9, high = 1e9;
   for (let i = 0; i < count; i++) { far = Math.max(far, U(i)); near = Math.min(near, U(i)); low = Math.max(low, V(i)); high = Math.min(high, V(i)); }
   let last = 0, worth = -1e9;
   for (let i = 0; i < count; i++) {
-    let open = true;
-    for (let j = 0; j < count && open; j++) if (j !== i && V(j) > V(i) && Math.abs(U(j) - U(i)) < 1.7 && V(j) - V(i) > 0.6) open = false;
-    if (!open) continue;
-    const u = (U(i) - near) / (far - near || 1), w = -Math.abs(u - 0.9) * 3 - (low - V(i)) * 0.12;
+    let before = 0;                                      // how many it has to climb over
+    for (let j = 0; j < count && before < 9; j++) if (j !== i && Math.abs(U(j) - U(i)) < 1.7 && V(j) - V(i) > 0.6) before += V(j) - V(i) > 6 ? 9 : 1;
+    if (before > 4) continue;
+    const u = (U(i) - near) / (far - near || 1), w = -Math.abs(u - 0.9) * 3 - (low - V(i)) * 0.12 + 1.6 * Math.min(1, (deep(xs[i], ys[i]) - 1) / 1.5);
     if (w > worth) { worth = w; last = i; }
   }
   [xs[last], xs[count - 1]] = [xs[count - 1], xs[last]];
   [ys[last], ys[count - 1]] = [ys[count - 1], ys[last]];
+  /* it is the larger one: its neighbours make room */
+  for (let round = 0; round < 24; round++) {
+    const g = count - 1, s = deep(xs[g], ys[g]), e = 0.35;
+    if (s < TILT_RED) {
+      const nx = deep(xs[g] + e, ys[g]) - deep(xs[g] - e, ys[g]), ny = deep(xs[g], ys[g] + e) - deep(xs[g], ys[g] - e), l = Math.hypot(nx, ny) || 1;
+      xs[g] += (nx / l) * (TILT_RED - s) * 0.5; ys[g] += (ny / l) * (TILT_RED - s) * 0.5;
+    }
+    for (let i = 0; i < g; i++) { const dx = xs[i] - xs[g], dy = ys[i] - ys[g], d = Math.hypot(dx, dy); if (d < 1 + TILT_RED && d > 1e-4) { xs[i] += (dx / d) * (1 + TILT_RED - d); ys[i] += (dy / d) * (1 + TILT_RED - d); } }
+    relax(1);
+  }
   const slots = new Float32Array(count * 2);
   for (let i = 0; i < count; i++) { slots[i * 2] = xs[i]; slots[i * 2 + 1] = ys[i]; }
 
@@ -290,7 +305,7 @@ export function tiltPlate(W: number, H: number, o: TiltWish): TiltPlate {
   for (let k = 0; k <= 60; k++) {
     /* a curve that arrives square to the outline */
     const p = k / 60, q = 1 - p, u = q * q * q * (gu - bend) + 3 * q * q * p * (gu - bend * 0.35) + 3 * q * p * p * gu + p * p * p * gu, v = q * q * q * v0 + 3 * q * q * p * v0 + 3 * q * p * p * (gv + (v0 - gv) * 0.7) + p * p * p * gv;
-    if (deep(u * way[0] + v * off[0], u * way[1] + v * off[1]) > -0.1) break;
+    if (Math.hypot(u - gu, v - gv) < 0.95) break;
     wayBack(u, v);
   }
   /* one step per unit of length */
@@ -301,27 +316,24 @@ export function tiltPlate(W: number, H: number, o: TiltWish): TiltPlate {
     s += l;
   }
 
-  /* ---- the pile: in every lane as many balls as that lane of the word will swallow, and some more ---- */
-  const lanes: number[] = [], need: number[] = [];
-  for (let v = -halfV * 1.04; v < rim - 2.2; v += 1.76) {
+  /* ---- the pile: a third of the picture, deepest in the lanes that have most to fill, and it lies across the first letter ---- */
+  const lanes: number[] = [], need: number[] = [], all: [number, number][] = [], broad = Math.max(5, halfV * 0.5);
+  for (let v = -halfV * (upright ? 1.22 : 1.04); v < (upright ? halfV * 1.22 : rim - 2.2); v += 1.76) {
     let c = 0;
-    for (let i = 0; i < count; i++) { const d = Math.abs(V(i) - v); if (d < 3.5) c += 1 - d / 3.5; }
+    for (let i = 0; i < count; i++) { const d = Math.abs(V(i) - v) / broad; if (d < 1) c += (1 - d * d) ** 2; }
     lanes.push(v);
-    need.push((v > low + 0.8 || v < high - 0.8 ? 0 : c * 1.76) / 3.5);
+    need.push(c);
   }
-  const hunger = need.reduce((a, b) => a + b, 0), spare = Math.max(24, Math.round(Math.min(count * o.spare, TILT_MOST - count)));
-  const all: [number, number][] = [];
-  const front = (v: number) => -halfU + halfU * (0.15 + 0.05 * noise1((v / halfV) * 1.6 + 7.3, o.seed) + 0.03 * Math.cos((v / halfV) * 2.6 + 0.5) - 0.09 * (v / halfV) ** 2);
-  const more = halfU * (upright ? 0.16 : 0.06);        // the far side of a tilted plate shows more
+  const most = Math.max(...need), more = halfU * (upright ? 0.24 : 0.07);        // the far side of a tilted plate shows more
+  const share = lanes.map((v, k) => (upright ? 0.26 + 0.74 * (need[k] / most) : 0.5 + 0.5 * (need[k] / most)) + 0.16 * noise1((v / halfV) * 1.9 + 7.3, o.seed) + 0.05 * (hash(k, o.seed, 3) - 0.5));
+  const third = (lanes.length * (halfU * 0.68 + more)) / 2.05, wanted = Math.min(TILT_MOST, clamp(third, count * 1.5, count * 1.85) * (0.73 + 0.6 * o.spare)), each = wanted / share.reduce((a, b) => a + b, 0);
   lanes.forEach((v, k) => {
-const n = Math.round((need[k] / hunger) * (count * 1.04 + spare * 0.5) + Math.max(3, (front(v) + halfU) / 2.3 + 3 * hash(k, o.seed, 3)) * (0.35 + 1.3 * o.spare) + more / 2);
-    let u = front(v) + (k & 1 ? 1 : 0) + (hash(k, o.seed, 5) - 0.5) * 1.6;
+    const n = Math.max(2, Math.round(each * share[k]));
+    let u = -halfU - more + n * 2.05 + (k & 1 ? 1 : 0) + (hash(k, o.seed, 5) - 0.5) * 1.6;
     for (let i = 0; i < n; i++) {
       all.push([u + (hash(k, i, 1) - 0.5) * 0.1, v + (hash(k, i, 2) - 0.5) * 0.1]);
-      u -= 2.03 + (hash(k, i, 4) ** (i < 3 ? 3 : 7)) * 2.4;
+      u -= 2.03 + (hash(k, i, 4) ** (i < 3 ? 3 : 9)) * 2.4;
     }
-    /* stragglers, far behind, outside the picture */
-    for (let i = 0; i < Math.round((3 + 9 * hash(k, o.seed, 6)) * o.spare); i++) all.push([(u = Math.min(u, -halfU - more - 3) - 2.4 - 9 * hash(k, i, 7)), v]);
   });
   while (all.length < count + 8) all.push([-halfU - 90 - hash(all.length, 7) * 40, (hash(all.length, 8) - 0.5) * halfV]);
   /* pressed together they settle: nobody inside anybody */
@@ -339,7 +351,7 @@ const n = Math.round((need[k] / hunger) * (count * 1.04 + spare * 0.5) + Math.ma
           a[0] -= dx * f; a[1] -= dy * f; b[0] += dx * f; b[1] += dy * f;
         }
       }
-      for (const a of all) a[1] = Math.min(a[1], rim - 1.4);
+      if (!upright) for (const a of all) a[1] = Math.min(a[1], rim - 1.4);
     }
   };
   /* never more than a plate can carry: whoever waits furthest back stays at home */

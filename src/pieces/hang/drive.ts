@@ -48,6 +48,7 @@ export function hangDrive(rig: HangRig, s: Score, o: HangTune): HangDrive {
   const { count, gx, gz, wx, wy, column } = rig;
   const omega = 15 / Math.sqrt(0.25 + 0.75 * o.stretch), damp = 0.42;
   const hoist = hangServo(s.tracks.hoist.keys, omega, damp), rise = hangServo(s.tracks.rise.keys, omega * 1.25, 0.6);
+  const trim = hangServo(s.tracks.trim.keys, omega * 1.5, 0.5);
   const solo = hangServo(s.tracks.solo.keys, 9, 1), slide = hangServo(s.tracks.slide.keys, 14, 1), back = hangServo(s.tracks.back.keys, 14, 1);
   const drop = s.tracks.drop.keys[0].t, end = s.end;
   const each = (id: string) => s.tracks[id].each ?? 0;
@@ -55,10 +56,16 @@ export function hangDrive(rig: HangRig, s: Score, o: HangTune): HangDrive {
 
   const wide = rig.halfX * 2, tall = rig.frame.tall > rig.frame.wide * 1.08, mean = clamp(rig.frame.foot + rig.frame.tall * 0.42, 1.5, 3.2) + (tall ? 0.5 : 0);
   const crest = (tall ? 0.92 : 0.62) * o.swell * Math.min(1, mean / 2.2), k1 = (2 * Math.PI) / (wide * 0.92), k2 = (2 * Math.PI) / (wide * 0.62);
-  /** The slow swell: one long wave with a crest sharper than its trough, and a second one across it. */
+  /** The slow swell: one long wave with a crest sharper than its trough, and rings running outwards from the red one, which is where they come from. */
   const swell = (x: number, z: number, t: number) => {
-    const a = k1 * (x * 0.86 + z * 0.51) - 2.1 * t + 0.6, b = k2 * (x * -0.35 + z * 0.94) - 2.6 * t + 2.0;
-    return crest * (Math.sin(a) + 0.2 * Math.sin(2 * a + 1.4) + 0.42 * Math.sin(b));
+    const a = k1 * (x * 0.86 + z * 0.51) - 2.1 * t + 0.6, d = Math.hypot(x - gx[0], z - gz[0]);
+    return crest * (Math.sin(a) + 0.2 * Math.sin(2 * a + 1.4) + 0.5 * Math.exp(-d / (0.5 * wide)) * Math.sin(k2 * d - 2.6 * t - 0.3));
+  };
+
+  /** Height in the swell, never lower than a hand above the floor. */
+  const ride = (i: number, z: number, t: number, big: number) => {
+    const least = i ? rig.r + 0.12 : rig.lead + (tall ? 0.6 : 0.86), h = mean + big * swell(gx[i], z, t) - least;
+    return least + 0.5 * (h + Math.sqrt(h * h + 0.04));
   };
 
   /* Who goes when: a front runs outwards from the red one; nobody is quite as quick as the next. */
@@ -78,8 +85,10 @@ export function hangDrive(rig: HangRig, s: Score, o: HangTune): HangDrive {
         const way = i ? slide : solo;
         x = gx[i] + (wx[i] - gx[i]) * hangRead(way, way.pos, q);
         a = (wx[i] - gx[i]) * hangRead(way, way.acc, q);
-        const low = mean + at(s, 'swell', t) * swell(gx[i], z, t);
-        y = low + (wy[i] - low) * u;
+        const low = ride(i, z, t, at(s, 'swell', t));
+        /* the last half metre is trimmed by each winch on its own, all of them at once */
+        const loose = i ? (hash(i, 5, o.seed) + hash(i, 6, o.seed) - 1) * 0.55 * (1 - hangRead(trim, trim.pos, t - odd[i] * 0.07)) : 0;
+        y = low + (Math.max(wy[i] + loose, r * 1.5) - low) * u;
       } else {
         const gone = t - drop - odd[i] * ed, stop = r + HANG_GAP + (odd[i] - 0.5) * 0.02;
         const high = Math.max(wy[i], stop), last = Math.sqrt((2 * (high - stop)) / HANG_G);
@@ -94,7 +103,7 @@ export function hangDrive(rig: HangRig, s: Score, o: HangTune): HangDrive {
         x = wx[i] + (gx[i] - wx[i]) * hangRead(back, back.pos, q);
         a = (gx[i] - wx[i]) * hangRead(back, back.acc, q);
         const u = hangRead(rise, rise.pos, t - front * er - odd[i] * 0.05), full = u + (1 - u) * (i ? final : smooth(end - 0.14, end, time));
-        y += (mean + swell(gx[i], z, t - end) - y) * full;
+        y += (ride(i, z, t - end, 1) - y) * full;
         x += (gx[i] - x) * final;
       }
       p[j] = x; p[j + 1] = y; p[j + 2] = z;

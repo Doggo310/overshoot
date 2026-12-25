@@ -32,7 +32,7 @@ void main() {
 export const swarmBirdVert = `#version 300 es
 precision highp float; precision highp int;
 layout(location = 0) in vec3 seat;
-uniform highp sampler2D flock; uniform vec4 lens, view; uniform float span, open, clock, haze, beats, minimum;
+uniform highp sampler2D flock; uniform vec4 lens, view; uniform float span, open, clock, haze, beats;
 out vec4 wings, spine; out vec4 at; out vec2 trail; out float dark;
 void main() {
   int i = int(seat.z + 0.5);
@@ -40,15 +40,16 @@ void main() {
   vec4 A = texelFetch(flock, t, 0), B = texelFetch(flock, t + ivec2(1, 0), 0), C = texelFetch(flock, t + ivec2(2, 0), 0);
   float away = max(0.6, lens.z - A.z), k = lens.z / away * lens.w * view.y * 0.5;
   vec2 mid = (A.xy - lens.xy) * k;
-  vec3 f = normalize(B.xyz + vec3(1e-4, 0.0, 0.0));
+  float speed = length(B.xyz), still = 1.0 - smoothstep(0.25, 0.9, speed);
+  vec3 f = normalize(B.xyz + vec3(cos(B.w), sin(B.w), 0.0) * (0.43 * still) + vec3(1e-4, 0.0, 0.0));
   vec3 r = normalize(cross(f, C.xyz + vec3(0.0, 1e-3, 0.0))), up = cross(r, f);
   /* a few quick beats, then a glide */
-  float beat = 6.28319 * (A.w + clock * (floor(beats * (0.1 + 0.05 * B.w)) * 8.0 / view.w));
+  float beat = 6.28319 * (A.w + clock * (floor(beats * (0.1 + 0.05 * fract(A.w * 37.0))) * 8.0 / view.w));
   float power = smoothstep(-0.5, 0.3, sin(beat * 0.125 + A.w * 40.0));
   float flap = sin(beat) * 0.75 * power + 0.12;
   float s = span * C.w * k, half_ = 0.5 * s;
   /* the faster, the closer it holds its wings */
-  float tuck = smoothstep(0.9, 2.6, length(B.xyz));
+  float tuck = smoothstep(0.9, 2.6, speed);
   half_ *= 1.0 - 0.5 * tuck; flap *= 1.0 - 0.8 * tuck;
   vec3 stroke = up * sin(flap) * half_, out_ = r * cos(flap) * half_, back = f * (-0.17 - 0.1 * tuck) * s;
   vec2 a = (stroke - out_ + back).xy, b = (stroke + out_ + back).xy, nose = f.xy * s * 0.22, tail = -f.xy * s * 0.27;
@@ -65,7 +66,6 @@ void main() {
   at = vec4(p, max(0.035, 0.155 * ca) * s, max(0.035, 0.155 * cb) * s);
   float fog = clamp(haze * (0.16 - A.z * 0.62), 0.0, 0.86);
   dark = (1.0 - fog) * (0.42 * s) / (0.42 * s + min(run, most) * 0.75);
-  dark = dark < minimum ? 0.0 : dark;
   gl_Position = vec4((mid + p) * 2.0 / view.xy, 0.0, 1.0);
 }`;
 export const swarmBirdFrag = `#version 300 es
@@ -87,15 +87,15 @@ void main() {
   o = vec4(ink * c, c);
 }`;
 
-/** A single large bird: the falcon, or a starling that crosses right in front of the lens, out of focus. */
-export const swarmLoneVert = `#version 300 es
+/** The falcon. */
+export const swarmHunterVert = `#version 300 es
 precision highp float;
 uniform vec4 box; uniform vec2 view; out vec2 p;
 void main() { vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)); p = mix(box.xy, box.zw, c); gl_Position = vec4(p * 2.0 / view, 0.0, 1.0); }`;
-export const swarmLoneFrag = `#version 300 es
+export const swarmHunterFrag = `#version 300 es
 precision highp float;
 in vec2 p; out vec4 o;
-uniform vec4 joints[5]; uniform vec4 girth; uniform vec2 trail; uniform vec3 ink; uniform float soft, dark, looks, broad;
+uniform vec4 joints[8]; uniform vec2 girth, trail; uniform vec3 ink; uniform float soft, looks;
 float limb(vec2 q, vec2 a, vec2 b, float r0, float r1) {
   vec2 d = b - a;
   float h = clamp(dot(q - a, d) / max(dot(d, d), 1e-4), 0.0, 1.0);
@@ -108,15 +108,16 @@ float wedge(vec2 q, vec2 a, vec2 b, vec2 c) {
   vec2 d = min(min(vec2(dot(x, x), turn * (qa.x * ab.y - qa.y * ab.x)), vec2(dot(y, y), turn * (qb.x * bc.y - qb.y * bc.x))), vec2(dot(z, z), turn * (qc.x * ca.y - qc.y * ca.x)));
   return -sqrt(d.x) * (d.y > 0.0 ? 1.0 : -1.0);
 }
+/* one wing: arm and hand, from the shoulder over the wrist to the tip and back along the feathers */
+float wing(vec2 q, vec2 shoulder, vec2 wrist, vec2 bend, vec2 root, vec2 tip) {
+  return min(min(wedge(q, shoulder, wrist, bend), wedge(q, shoulder, bend, root)), wedge(q, wrist, tip, bend));
+}
 float bird(vec2 q) {
-  vec2 mid = joints[4].xy;
-  float d = min(limb(q, joints[0].xy, mid, girth.x * 0.5, girth.x), limb(q, mid, joints[0].zw, girth.x, girth.x * 0.5));
-  d = min(d, min(limb(q, joints[1].xy, joints[2].xy, girth.y, girth.z), limb(q, joints[1].zw, joints[2].zw, girth.y, girth.z)));
-  d = min(d, min(limb(q, joints[2].xy, joints[3].xy, girth.z, girth.w), limb(q, joints[2].zw, joints[3].zw, girth.z, girth.w)));
-  /* the arm feathers: from the wrist back to the body */
-  d = min(d, min(limb(q, joints[2].xy, joints[4].zw, girth.z, girth.y), limb(q, joints[2].zw, joints[4].zw, girth.z, girth.y)));
-  /* a starling's wing is a plain triangle, broad where it leaves the body */
-  if (broad > 0.5) d = min(limb(q, joints[0].xy, mid, girth.x * 0.7, girth.x * 1.5), min(limb(q, mid, joints[0].zw, girth.x * 1.5, girth.x), min(wedge(q, mid, joints[3].xy, joints[4].zw), wedge(q, mid, joints[3].zw, joints[4].zw)) - girth.w));
+  vec2 nose = joints[0].xy, chest = joints[0].zw, rump = joints[1].xy, tailA = joints[1].zw, tailB = joints[2].xy;
+  float d = min(limb(q, nose, chest, girth.x * 0.55, girth.x), limb(q, chest, rump, girth.x, girth.x * 0.55));
+  d = min(d, wedge(q, chest, tailA, tailB));
+  d = min(d, wing(q, joints[2].zw, joints[3].zw, joints[4].zw, joints[5].zw, joints[6].zw) - girth.y);
+  d = min(d, wing(q, joints[3].xy, joints[4].xy, joints[5].xy, joints[6].xy, joints[7].xy) - girth.y);
   float e = clamp(0.5 - d / soft, 0.0, 1.0);
   return e * e * (3.0 - 2.0 * e);
 }
@@ -126,6 +127,6 @@ void main() {
     float k = (float(i) + 0.5) / looks - 0.5;
     if (float(i) < looks) e += bird(p - trail * k);
   }
-  e *= dark / looks;
+  e /= looks;
   o = vec4(ink * e, e);
 }`;
