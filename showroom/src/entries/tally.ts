@@ -20,14 +20,14 @@ export const entry: Entry = {
     {
       name: 'DAYS OFF',
       options: {
-        data: 'Weekdays 261\nWeekends 104', row: 2, title: '2027', font: '800 "OS Wide", "OS Sans TC", sans-serif', dots: 350, size: 0.7, weight: 0.85, rest: 0.55,
+        data: 'Weekdays 261\nWeekends 104', row: 2, title: '2027', font: '800 "OS Wide", "OS Sans TC", sans-serif', dots: 350, size: 0.86, weight: 0.85, rest: 0.55,
         ground: '#f0240a', ink: '#0a0a0a', hot: '#f4f4f2',
       },
     },
   ],
   ground: '#0a0a0a',
   notes: [
-    '資料一行一項，名稱加數字就好；逗號、冒號、Tab、金額、百分比和單位都讀得懂，最多八行。',
+    '資料一行一項，名稱加數字就好；逗號、冒號、Tab、金額、百分比和單位都讀得懂，最多九行。',
     '一點代表多少會自動取整數，右上角會寫出來；畫面上的數字就是已經到位的點數，全程不增不減。',
     '最後的大字可以是總和，也可以換成一個短字；從左讀到右還是同一份比例。',
     '第一格和最後一格相同，開啟循環與退場、循環間隔設 0 就接得起來。',

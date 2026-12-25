@@ -8,14 +8,15 @@ import { constructFit, constructRead, type ConstructShape } from './path';
 import { constructPlan, constructSide, type ConstructCut, type ConstructPlan } from './plan';
 
 /**
- * Construct: a mark that is cut, not drawn. One black disc or slab comes in, far larger than the picture; discs and
- * half-planes are driven into it, and the last thing left standing is the mark.
+ * Construct: a mark that is cut, not drawn. One black disc or slab comes in, far larger than the picture; discs,
+ * half-planes and what they have in common are driven into it, and the last thing left standing is the mark.
  *
  * path.ts reads SVG, letters.ts reads a font. plan.ts finds the circles and lines the outline is really made of and
- * the few big cuts that leave it over. A cut runs ahead in white, the ground closes up behind it.
+ * the few big cuts that leave it over. A blade goes in in its own colour, stands, and is pulled out again; behind the last one
+ * the mark is whole.
  */
 const params = {
-  mark: text('M-60 -58H-21.138A86 86 0 0 0 59.806 5.972A92 92 0 0 1 32.578 53.439L-48.882 64.843A68 68 0 0 0 -60 -34.991ZM34 24A17 17 0 1 0 0 24A17 17 0 1 0 34 24Z', '標誌', { multiline: true, hint: '貼上 SVG 路徑，或整段 <svg>' }),
+  mark: text('M63.379 62L33.871 32.493A51 51 0 0 0 37.189 -1L15.117 -1A30 30 0 0 1 17.227 15.848L-7.393 -8.772A30 30 0 1 0 -53.497 -19.171A51 51 0 0 0 20.366 50.1L32.266 62ZM5.418 35.152A30 30 0 0 1 -36.53 -6.796ZM-38.17 -39.548A14 14 0 1 1 -18.83 -20.209Z', '標誌', { multiline: true, hint: '貼上 SVG 路徑，或整段 <svg>' }),
   text: text('', '改用文字', { max: 30, multiline: true, hint: '填了就用這幾個字的外形，不用上面的標誌' }),
   font: font('900 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif', '字體', { hint: '只用在文字' }),
   size: num(1, '大小', { min: 0.4, max: 1.3, step: 0.01, unit: '×', hint: '完成時標誌佔畫面多少' }),
@@ -23,17 +24,19 @@ const params = {
   open: num(2.1, '開場放大', { min: 1, max: 4, step: 0.05, unit: '×', hint: '開場離得多近，之後邊切邊退' }),
   turn: num(-40, '鏡頭轉角', { min: -90, max: 90, step: 1, unit: '°', hint: '從這個角度轉正' }),
   pace: num(1, '節奏', { min: 0.6, max: 1.8, step: 0.05, unit: '×', hint: '刀與刀之間隔多久' }),
-  blade: num(0.16, '白邊', { min: 0, max: 0.35, step: 0.01, unit: '秒', hint: '底色晚多久補上；越久，切過去的白越寬' }),
+  dwell: num(0.14, '停刀', { min: 0, max: 0.35, step: 0.01, unit: '秒', hint: '每一刀切到底之後停多久才抽走' }),
   weight: num(0.5, '重量', { min: 0, max: 1, hint: '到位時衝過頭多少，拖曳放開時也一樣' }),
-  ground: color('#f0240a', '底色', { clear: true }),
+  ground: color('#f4f4f2', '底色', { clear: true }),
   ink: color('#0a0a0a', '標誌顏色'),
-  white: color('#f4f4f2', '刀的顏色'),
+  cutter: color('#f0240a', '刀的顏色'),
 };
 type Options = Values<typeof params> & CommonOptions;
 
 /** Seconds between one cut and the next: phrases, not a metronome. */
-const CONSTRUCT_GAPS = [0.14, 0.56, 0.24, 0.56, 0.22, 0.42];
+const CONSTRUCT_GAPS = [0.03, 0.62, 0.34, 0.6, 0.42, 0.24];
 const CONSTRUCT_BIG = 6;
+/** How far in the block already stands in the first frame. */
+const CONSTRUCT_START = 0.64;
 
 function score(o: Options, units: number): Score {
   const n = Math.max(2, units), p = o.pace, over = 0.008 + 0.034 * o.weight;
@@ -42,22 +45,22 @@ function score(o: Options, units: number): Score {
   for (let i = 1; i <= Math.min(CONSTRUCT_BIG, n - 2); i++) beats.push({ t: (s += CONSTRUCT_GAPS[i - 1] * p), v: i });
   if (n - 2 > CONSTRUCT_BIG) beats.push({ t: (s += Math.min(1.1, 0.07 * (n - 2 - CONSTRUCT_BIG)) * p), v: n - 2 });
   const cut = beats[1]?.t ?? 0, nick = beats[CONSTRUCT_BIG + 1] ? beats[CONSTRUCT_BIG].t + 0.05 : 0;
-  const last = s + (n > 2 ? 0.52 : 0.5) * p, slam = last + 0.92, open = slam + 0.3;
-  const hold = open + 1.95, go = hold + 0.2, end = go + 1.1;
+  const last = s + (n > 2 ? 0.52 : 0.5) * p, slam = last + 0.92, open = slam + o.dwell + 0.8;
+  const hold = open + 1.8, go = hold + 0.2, end = go + 1.1;
   return {
     tracks: {
       first: { label: '第一刀', count: 1, keys: [
-        { t: 0, v: 0.5, e: [0.3, 0.3, 0.16, 1] }, { t: 0.86, v: 1 + over * 0.5, e: [0.4, 0, 0.4, 1] }, { t: 1.12, v: 1, e: 'hold' },
-        { t: end - 0.62, v: 0, e: [0.4, 0.1, 0.75, 0.7] }, { t: end, v: 0.5 },
+        { t: 0, v: CONSTRUCT_START, e: [0.3, 0.3, 0.45, 1] }, { t: 0.95, v: 1 + over * 0.5, e: [0.4, 0, 0.4, 1] }, { t: 1.2, v: 1, e: 'hold' },
+        { t: end - 0.8, v: 0, e: [0.4, 0.1, 0.75, 0.7] }, { t: end, v: CONSTRUCT_START },
       ] },
       beat: { label: '下刀', unit: '刀', count: 1, keys: beats },
-      cut: { label: '大刀', count: 1, keys: [{ t: cut, v: 0, e: [0.34, 0.05, 0.1, 1] }, { t: cut + 0.74, v: 1 + over, e: [0.4, 0, 0.4, 1] }, { t: cut + 1.0, v: 1 }] },
+      cut: { label: '大刀', count: 1, keys: [{ t: cut, v: 0, e: [0.45, 0.1, 0.6, 0.94] }, { t: cut + 0.46, v: 1 + over, e: [0.4, 0, 0.4, 1] }, { t: cut + 0.62, v: 1 }] },
       nick: { label: '細部', count: 1, keys: [{ t: nick, v: 0, e: [0.3, 0.1, 0.1, 1] }, { t: nick + 0.5, v: 1 + over * 0.6, e: [0.4, 0, 0.4, 1] }, { t: nick + 0.68, v: 1 }] },
       last: { label: '最後一刀', count: 1, keys: [
-        { t: last, v: 0, e: [0.2, 0.3, 0.1, 1] }, { t: last + 0.55, v: 0.8, e: [0.4, 0, 0.6, 1] }, { t: slam - 0.13, v: 0.785, e: [0.6, 0, 0.7, 0.8] },
+        { t: last, v: 0, e: [0.2, 0.3, 0.1, 1] }, { t: last + 0.42, v: 0.62, e: [0.4, 0, 0.5, 1] }, { t: slam - 0.16, v: 0.54, e: [0.6, 0, 0.8, 0.8] },
         { t: slam, v: 1 + over, e: [0.3, 0, 0.4, 1] }, { t: slam + 0.2, v: 1 },
       ] },
-      open: { label: '開口', count: 1, keys: [{ t: slam + 0.16, v: 0, e: [0.7, 0, 0.12, 1] }, { t: open + 0.16, v: 1 }] },
+      open: { label: '抽刀', count: 1, keys: [{ t: slam + o.dwell, v: 0, e: [0.55, 0, 0.7, 0.75] }, { t: open, v: 1 }] },
       camera: { label: '鏡頭', count: 1, keys: [
         { t: 0, v: 1, e: [0.5, 0, 0.3, 1] }, { t: last * 0.45, v: 0.62, e: [0.6, 0, 0.3, 1] }, { t: last + 0.35, v: 0.12, e: 'linear' },
         { t: slam - 0.02, v: 0.1, e: [0.1, 0.9, 0.3, 1] }, { t: slam + 0.3, v: 0.07, e: [0.3, 0.3, 0.6, 0.8] }, { t: hold, v: 0 },
@@ -86,6 +89,7 @@ function constructPlanFor(o: Options, aspect: number, fresh: boolean): Construct
   return plan;
 }
 
+const CONSTRUCT_BAND = 0.42; // width of the last blade when it has to sweep the whole picture, as part of it
 const CONSTRUCT_WIDE = 80; // half the size of a plane without end, in units of the mark
 
 function mount(host: Host<Values<typeof params>>): Renderer {
@@ -99,7 +103,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let starts: number[] = [];
 
   /** Pixels per unit of the finished mark, and how far the corners of the picture are from its middle. */
-  const scale = () => Math.min((host.width * 0.76) / plan.width, (host.height * 0.78) / plan.height) * host.opts.size;
+  const scale = () => Math.min((host.width * 0.8) / plan.width, (host.height * 0.84) / plan.height) * host.opts.size;
   const far = () => Math.hypot(host.width, host.height) / 2 / scale();
 
   const camera = (t: number) => {
@@ -138,9 +142,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       k = Math.max(1.2, (R * 2.1 + away) / c.reach) ** u;
       shift = R * u;
     } else {
-      const big = c.kind === 'disc' ? (c.reach > 0.3 ? 1.5 : 8) : c.area > 0 ? 2.4 : 1;
+      // With one flat side it comes straight at the edge that stops it; anything else turns into its place.
+      const flat = c.kind === 'cell' && c.prims.filter((p) => p.kind === 'line').length === 1;
+      const big = c.kind === 'disc' ? (c.reach > 0.3 ? 1.5 : 8) : c.area > 0 ? (flat ? 1.7 : 2.4) : 1;
       k = big ** u;
-      if (c.area > 0 && c.kind === 'cell') a = c.turn * 0.9 * u;
+      if (c.area > 0 && c.kind === 'cell' && !flat) a = c.turn * 0.9 * u;
       shift = (R + away + c.reach * big) * u;
       const swing = c.kind === 'disc' ? c.turn * (c.reach > 0.3 ? 0.4 : 1.1) * Math.max(0, u) : 0;
       [dx, dy] = [dx * Math.cos(swing) - dy * Math.sin(swing), dx * Math.sin(swing) + dy * Math.cos(swing)];
@@ -150,27 +156,28 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     ctx.scale(k, k);
     ctx.translate(-c.x, -c.y);
   };
-  const outline = (p: ConstructCut['prims'][number]) => {
+  /** `more` widens it a little, so that two blacks overlap where they meet. */
+  const outline = (p: ConstructCut['prims'][number], more = 0) => {
     const B = CONSTRUCT_WIDE;
     ctx.beginPath();
     if (p.kind === 'line') {
-      const x = p.nx * p.d, y = p.ny * p.d;
+      const x = p.nx * (p.d - more), y = p.ny * (p.d - more);
       ctx.moveTo(x - p.ny * B, y + p.nx * B);
       ctx.lineTo(x - p.ny * B + p.nx * B, y + p.nx * B + p.ny * B);
       ctx.lineTo(x + p.ny * B + p.nx * B, y - p.nx * B + p.ny * B);
       ctx.lineTo(x + p.ny * B, y - p.nx * B);
       ctx.closePath();
     } else {
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, p.r + (p.out ? -more : more), 0, Math.PI * 2);
       if (p.out) ctx.rect(-B, -B, B * 2, B * 2);
     }
   };
   /** Fill what a cut takes away. */
-  const stamp = (i: number, u: number, x: number, y: number) => {
+  const stamp = (i: number, u: number, x: number, y: number, more = 0) => {
     const { prims } = plan.cuts[i];
     ctx.save();
     carry(i, u, x, y);
-    prims.forEach((p, k) => { outline(p); if (k < prims.length - 1) ctx.clip('evenodd'); else ctx.fill('evenodd'); });
+    prims.forEach((p, k) => { outline(p, more); if (k < prims.length - 1) ctx.clip('evenodd'); else ctx.fill('evenodd'); });
     ctx.restore();
   };
 
@@ -201,8 +208,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   /** The blade, thinning out into the ground when it is no wider than a hair. */
   const blade = (px: number) => {
     const o = host.opts;
-    if (px >= 1 || o.ground === 'transparent') return solid(o.white);
-    const a = rgba(o.white), b = rgba(o.ground), k = px * px;
+    if (px >= 1 || o.ground === 'transparent') return solid(o.cutter);
+    const a = rgba(o.cutter), b = rgba(o.ground), k = px * px;
     solid(`rgb(${[0, 1, 2].map((i) => Math.round((b[i] + (a[i] - b[i]) * k) * 255)).join(' ')})`);
   };
   const flood = () => ctx.fillRect(-CONSTRUCT_WIDE, -CONSTRUCT_WIDE, CONSTRUCT_WIDE * 2, CONSTRUCT_WIDE * 2);
@@ -248,7 +255,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     onInput: (t) => sim?.forget(t),
     draw({ t, clock }) {
       const { opts: o, score: s, width: W, height: H } = host;
-      const lag = o.blade;
+      const lag = o.dwell;
       // When cut i goes in: the moment the staircase of the beat track reaches its number.
       const keys = s.tracks.beat.keys;
       starts = Array.from({ length: units }, (_, i) => {
@@ -257,7 +264,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         const a = keys[k - 1], b = keys[k];
         return a.t + ((b.t - a.t) * (i - a.v)) / (b.v - a.v || 1);
       });
-      const hand = host.input.touches.length ? (sim ??= new Sim(constructHands({ count: plan.cuts.length, spot, pick, weight: () => host.opts.weight, trail: () => host.opts.blade }), host.input)).at(clock) : null;
+      const hand = host.input.touches.length ? (sim ??= new Sim(constructHands({ count: plan.cuts.length, spot, pick, weight: () => host.opts.weight, trail: () => host.opts.dwell }), host.input)).at(clock) : null;
       const moved = (i: number) => !!hand && (hand.held === i || !!hand.x[i] || !!hand.y[i] || !!hand.tx[i] || !!hand.ty[i]);
       const view = camera(Math.min(t, s.hold));
       const size = scale();
@@ -266,12 +273,49 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       ctx.globalCompositeOperation = 'source-over';
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+      /** How far the blade has gone again, 0..1: the last track, seen from the moment this cut went home. */
+      const gone = (i: number) => {
+        const home = s.tracks.last.keys[3].t;
+        if (i === units - 1) return at(s, 'open', t);
+        const c = s.tracks[i > CONSTRUCT_BIG ? 'nick' : 'cut'].keys;
+        return Math.min(1, at(s, 'open', t - (starts[i] + c[1].t - c[0].t) + home) * 1.8); // the last one takes its time
+      };
+      /** One cut at work: the blade goes in, stands, and leaves the ground showing. */
+      const bite = (i: number) => {
+        const c = plan.cuts[i], u = 1 - reach(i, t), v = gone(i), x = hand?.x[i] ?? 0, y = hand?.y[i] ?? 0;
+        if (u >= 1) return;
+        if (v >= 1) return;
+        const sharp = v * (c.area > 0 ? c.reach * 2 : 1) * size * view.zoom > 1.2; // before that it would only put a pale rim round the blade
+        if (v > 0 && !sharp) { solid(o.cutter); stamp(i, 0, x, y); return; }
+        if (sharp && i === units - 1 && c.kind === 'cell' && c.area > 0) {
+          // The last one was struck right through: it flies on behind the finished mark.
+          ground(); flood();
+          ctx.save();
+          const l = v * (far() / view.zoom + Math.hypot(c.x, c.y) + c.reach);
+          ctx.translate(-c.dx * l, -c.dy * l);
+          solid(o.cutter); stamp(i, 0, x, y);
+          ctx.restore();
+          solid(o.ink); ctx.fill(plan.path, plan.shape.rule);
+          return;
+        }
+        if (v > 0) { ground(); stamp(i, 0, x, y); }
+        solid(o.cutter);
+        if (c.area < 0 || !v) { stamp(i, v || u, x, y); return; }
+        // Out of a hole it does not come back the way it came: it goes on, under the mark.
+        ctx.save();
+        carry(i, 0, x, y);
+        for (const p of c.prims) { outline(p); ctx.clip('evenodd'); }
+        ctx.translate(-c.dx * v * c.reach * 2.1, -c.dy * v * c.reach * 2.1);
+        c.prims.forEach((p, k) => { outline(p); if (k < c.prims.length - 1) ctx.clip('evenodd'); else ctx.fill('evenodd'); });
+        ctx.restore();
+      };
+
       const exact = () => { ground(); flood(); solid(o.ink); ctx.fill(plan.path, plan.shape.rule); };
       const cut = (i: number, now: number, first = i === 0) => {
         const u = 1 - reach(i, now), v = 1 - reach(i, now - lag);
         const x = hand?.x[i] ?? 0, y = hand?.y[i] ?? 0, tx = hand?.tx[i] ?? 0, ty = hand?.ty[i] ?? 0;
         if (hand?.held === i) {
-          solid(o.white);
+          solid(o.cutter);
           if (first) { flood(); solid(o.ink); block(u, x, y); } else stamp(i, u, x, y);
           return;
         }
@@ -299,7 +343,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           const { path, shape: { rule } } = plan;
           frame(1, 0); ground(); flood();
           if (through < 1) {
-            solid(o.white);
+            // Less than a pixel apart they would only put a rim round the mark.
+            if (Math.abs(ahead - through) * need * size < 3) { go(through); solid(o.ink); ctx.fill(path, rule); return; }
+            solid(o.cutter);
             go(ahead); ctx.fill(path, rule);
             go(through); ctx.fill(path, rule);
             ctx.save();
@@ -326,7 +372,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         ground(); flood();
         solid(o.ink); ctx.fill(plan.path, plan.shape.rule);
         ctx.restore();
-        for (const i of away) if (plan.cuts[i].prims.length > 1) { solid(o.ink); stamp(i, 0, 0, 0); }
+        for (const i of away) if (plan.cuts[i].prims.length > 1) { solid(o.ink); stamp(i, 0, 0, 0, 1 / size); }
         plan.cuts.forEach((_, i) => { if (!moved(i)) { ground(); stamp(i, 0, 0, 0); } });
         for (const i of away) cut(i, t, false);
         return;
@@ -334,26 +380,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
 
       frame(view.zoom, view.angle);
       ground(); flood();
-      const whole = plan.cuts.length === units;
-      for (let i = 0; i < plan.cuts.length - (whole ? 1 : 0); i++) cut(i, t);
+      cut(0, t);
+      // What has been cut first, the blades on top of it.
+      const at0 = plan.cuts.length === units ? units : units - 1;
+      for (let i = 1; i < at0; i++) if (gone(i) > 0.02) { ground(); stamp(i, 0, hand?.x[i] ?? 0, hand?.y[i] ?? 0); }
+      for (let i = 1; i < at0; i++) bite(i);
+      if (at0 === units) return;
       const u = 1 - reach(units - 1, t);
       if (u >= 1) return;
-      if (whole) {
-        const i = units - 1, c = plan.cuts[i], x = hand?.x[i] ?? 0, y = hand?.y[i] ?? 0;
-        solid(o.white);
-        stamp(i, u, x, y);
-        if (opened <= 0) return;
-        // The ground slides in under it, and the opening is open.
-        ctx.save();
-        carry(i, u, x, y);
-        for (const p of c.prims) { outline(p); ctx.clip('evenodd'); }
-        const l = (1 - opened) * c.reach * 2.1;
-        ctx.translate(-c.dx * l, -c.dy * l);
-        ground();
-        flood();
-        ctx.restore();
-        return;
-      }
       // One straight edge right through the picture, and behind it the mark as it was given.
       const R = far() * 1.02, side = (p: number) => {
         ctx.beginPath();
@@ -362,11 +396,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         ctx.rect(-CONSTRUCT_WIDE, -CONSTRUCT_WIDE, CONSTRUCT_WIDE - R + 2 * R * p, CONSTRUCT_WIDE * 2);
         ctx.restore();
       };
-      // It waits at the edge of the picture, then goes across in one stroke.
-      const v = 1 - u;
-      solid(o.white); side(v < 0.8 ? v * 0.24 : 0.19 + (v - 0.8) * 4.05); ctx.fill();
+      // It waits at the edge, then goes across in one stroke, as a broad band: some of the word can be read at any moment.
+      const v = 1 - u, lead = (v < 0.62 ? v * 0.24 : 0.149 + (v - 0.62) * 2.24) + opened * CONSTRUCT_BAND;
+      solid(o.cutter); side(lead); ctx.fill();
       ctx.save();
-      side(opened); ctx.clip();
+      side(lead - CONSTRUCT_BAND); ctx.clip();
       exact();
       ctx.restore();
     },

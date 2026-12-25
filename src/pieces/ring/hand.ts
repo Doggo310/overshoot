@@ -19,10 +19,9 @@ export interface RingHands {
   want: number;
   idle: number;
   next: number;
-  /** The ring touched last is the red one; once home it turns black, from here on, this far. */
+  /** The ring touched last is the red one; once home its red shrinks to a line, this far. */
   red: number;
   drain: number;
-  from: number;
   wait: number;
 }
 export const RING_DT = 1 / 240;
@@ -35,8 +34,8 @@ interface RingRoom {
   /** Which ring lies under this point, and at what angle. -1 = none. */
   at: (x: number, y: number, when: number) => [ring: number, angle: number];
   script: (t: number, out: Float64Array) => void;
-  red: (t: number) => { ring: number; drain: number; from: number };
-  /** May a hand reach in now? Not while the drawers run. */
+  red: (t: number) => { ring: number; drain: number };
+  /** May a hand reach in now? Not while the circles are closed. */
   open: (t: number) => boolean;
   mass: () => number;
   kick: () => number;
@@ -57,7 +56,7 @@ export function ringHands(room: RingRoom): SimSpec<RingHands> {
   };
   return {
     dt, every: 60,
-    init: () => ({ owned: false, when: 0, a: new Float64Array(RING_MAX), v: new Float64Array(RING_MAX), state: new Uint8Array(RING_MAX), aim: new Float64Array(RING_MAX), held: -1, down: false, px: 0, want: 0, idle: 0, next: 0, red: 0, drain: 0, from: 0, wait: 0 }),
+    init: () => ({ owned: false, when: 0, a: new Float64Array(RING_MAX), v: new Float64Array(RING_MAX), state: new Uint8Array(RING_MAX), aim: new Float64Array(RING_MAX), held: -1, down: false, px: 0, want: 0, idle: 0, next: 0, red: 0, drain: 0, wait: 0 }),
     clone: (s) => ({ ...s, a: s.a.slice(), v: s.v.slice(), state: s.state.slice(), aim: s.aim.slice() }),
     advance(s, t, input: InputTrack) {
       const touch = input.at(t), press = touch.down && !s.down && (s.owned || room.open(t));
@@ -72,14 +71,13 @@ export function ringHands(room: RingRoom): SimSpec<RingHands> {
             s.v[i] = (s.a[i] - before[i]) / dt;
             s.state[i] = Math.abs(s.a[i]) < 0.05 && Math.abs(s.v[i]) < 1.5 ? 1 : 0;
           }
-          Object.assign(s, { owned: true, red: room.red(t).ring, drain: room.red(t).drain, from: room.red(t).from });
+          Object.assign(s, { owned: true, red: room.red(t).ring, drain: room.red(t).drain });
         }
         s.held = ring;
         s.px = angle;
         s.want = s.a[ring];
         s.red = ring;
         s.drain = 0;
-        s.from = angle;
         s.state[ring] = s.state[ring] === 1 ? 1 : 0;
       }
       if (touch.down === false || press || s.held >= 0) s.down = touch.down;

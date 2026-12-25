@@ -16,8 +16,6 @@ export interface PlotLine {
   turns: number;
   /** Ink box of the words. */
   box: [number, number, number, number];
-  /** The largest loop. */
-  most: number;
 }
 
 /** Break a text that has no line breaks of its own so that it fills the box best. */
@@ -150,7 +148,7 @@ function plotTour(net: PlotNet, a: number, b: number): Leg[] {
 
 const PLOT_MOST = 38000; // points
 const PLOT_CLOSE = 60; // turns that may be on screen in the close shot
-const PLOT_HOP = 3; // the way between two letters counts as this many turns
+const PLOT_HOP = 0.014; // the way between two letters counts as this share of all turns, or the pen would vanish there
 
 /** From letters to one line. `pitch` and `ink` in px. */
 export function plotRoute(block: PlotBlock, pitch: number, ink: number): PlotLine {
@@ -185,7 +183,6 @@ export function plotRoute(block: PlotBlock, pitch: number, ink: number): PlotLin
 
   // How many points does a turn need, and how many can we afford?
   const inset = ink / 2;
-  let most = 0;
   const cost = (fine: number) => {
     let points = 0;
     for (const tour of tours) for (const leg of tour) for (let k = 3; k < leg.rib.path.length; k += 3) {
@@ -201,6 +198,9 @@ export function plotRoute(block: PlotBlock, pitch: number, ink: number): PlotLin
   const over = cost(fine) / PLOT_MOST;
   if (over > 1) pitch *= over;
 
+  let loops = 0;
+  for (const tour of tours) for (const leg of tour) loops += leg.rib.length / (pitch * (leg.once ? 1 : 2));
+  const hop = Math.max(3, loops * PLOT_HOP);
   const X: number[] = [], Y: number[] = [], CX: number[] = [], CY: number[] = [], K: number[] = [], A: number[] = [];
   let turn = 0.62, count = 0;
   const put = (cx: number, cy: number, r: number) => {
@@ -212,7 +212,6 @@ export function plotRoute(block: PlotBlock, pitch: number, ink: number): PlotLin
     for (const leg of tour) {
       const p = leg.rib.path, n = p.length / 3, step = pitch * (leg.once ? 1 : 2);
       const id = (k: number) => (leg.back ? n - 1 - k : k) * 3;
-      for (let k = 0; k < n; k++) most = Math.max(most, p[k * 3 + 2]);
       if (!last && !X.length) put(p[id(0)], p[id(0) + 1], Math.max(0, p[id(0) + 2] - inset));
       let f = 0;
       for (let k = 0; k < n - 1;) {
@@ -248,20 +247,20 @@ export function plotRoute(block: PlotBlock, pitch: number, ink: number): PlotLin
     const x0 = X[from], y0 = Y[from], x1 = q[s] + c1 * r1, y1 = q[s + 1] + s1 * r1, pull = Math.hypot(x1 - x0, y1 - y0) * 0.8;
     for (let j = 1; j <= 28; j++) {
       const f = j / 28, h = f * f * (3 - 2 * f), g0 = f * (1 - f) * (1 - f) * pull, g1 = f * f * (f - 1) * pull;
-      turn = mix(a0, a1, f); count = k0 + PLOT_HOP * f;
+      turn = mix(a0, a1, f); count = k0 + hop * f;
       put(mix(last[0], q[s], h), mix(last[1], q[s + 1], h), 0);
       X[X.length - 1] = mix(x0, x1, h) - s0 * g0 - s1 * g1;
       Y[Y.length - 1] = mix(y0, y1, h) + c0 * g0 + c1 * g1;
     }
   });
   const f32 = (v: number[]) => Float32Array.from(v);
-  return { count: X.length, x: f32(X), y: f32(Y), cx: f32(CX), cy: f32(CY), k: f32(K), a: f32(A), turns: count, box: block.box, most: Math.max(0, most - inset) };
+  return { count: X.length, x: f32(X), y: f32(Y), cx: f32(CX), cy: f32(CY), k: f32(K), a: f32(A), turns: count, box: block.box };
 }
 
 /** No words, no line: the pen waits at one place. */
 export function plotNothing([x, y]: [number, number]): PlotLine {
   const two = (v: number) => Float32Array.of(v, v);
-  return { count: 2, x: two(x), y: two(y), cx: two(x), cy: two(y), k: two(0), a: two(0), turns: 0, box: [x, y, x, y], most: 0 };
+  return { count: 2, x: two(x), y: two(y), cx: two(x), cy: two(y), k: two(0), a: two(0), turns: 0, box: [x, y, x, y] };
 }
 
 /** Read the rows of a text. */

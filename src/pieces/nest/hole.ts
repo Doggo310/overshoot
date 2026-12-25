@@ -7,6 +7,8 @@ export interface NestOpening {
   /** The letter it lies in, and the outline of a dot within that letter. */
   letter: number;
   dot: number;
+  /** Which outlines of that letter bound the region; none for a door. */
+  parts: number[];
   /** Everything here has the colour of the next poster's ground. */
   region: NestLines;
   /** Centre, scale and turn of the next poster. */
@@ -70,23 +72,28 @@ function nestPlace(region: NestLines, turn: number, halfW: number, halfH: number
     const room = nestRoom(region, x, y, turn, halfW, halfH);
     if (room > 0) seeds.push({ x, y, room });
   }
-  seeds.sort((a, b) => b.room - a.room);
+  // In a long slot every place is as large as the next: then rather the middle.
+  const mid = (p: { x: number; y: number; room: number }) => p.room * (1 - 0.06 * (Math.abs(p.x - (x0 + x1) / 2) / (x1 - x0) + Math.abs(p.y - (y0 + y1) / 2) / (y1 - y0)));
+  seeds.sort((a, b) => mid(b) - mid(a));
   let best = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, room: 0 };
   for (const seed of seeds.slice(0, 4)) {
     let at = seed, sx = (x1 - x0) / N, sy = (y1 - y0) / N;
     for (let k = 0; k < 26; k++) {
-      let next = at;
+      let next = at, good = mid(at) * 1.0001;
       for (let q = 0; q < 8; q++) {
         const a = (q * Math.PI) / 4, x = at.x + Math.cos(a) * sx, y = at.y + Math.sin(a) * sy;
-        const room = nestRoom(region, x, y, turn, halfW, halfH);
-        if (room > next.room * 1.0001) next = { x, y, room };
+        const p = { x, y, room: nestRoom(region, x, y, turn, halfW, halfH) }, m = mid(p);
+        if (m > good) { next = p; good = m; }
       }
       if (next === at) { sx *= 0.55; sy *= 0.55; } else at = next;
     }
-    if (at.room > best.room) best = at;
+    if (!best.room || mid(at) > mid(best)) best = at;
   }
   return best;
 }
+
+/** Round the counter there is ink on all sides: there the poster may come closer to the edge. */
+const nestSmall = (kind: NestKind, small: number) => (kind === 'hole' ? small ** 0.6 : small);
 
 const nestOnPoster = (g: NestLetter, lines: NestLines): NestLines => lines.map((l) => l.map((v, i) => v * g.size + (i % 2 ? g.y : g.x)));
 
@@ -103,6 +110,20 @@ function nestDots(g: NestLetter): number[] {
   });
 }
 
+/** The region of an opening, read again from another cut of the same letter. */
+export function nestRegion(g: NestLetter, parts: readonly number[]): NestLines {
+  if (parts.length) return nestOnPoster(g, parts.map((k) => g.type.lines[k]));
+  const [l, t, r, b] = g.type.box, x0 = g.x + l * g.size, x1 = g.x + r * g.size, y0 = g.y + t * g.size, y1 = g.y + b * g.size;
+  return [[x0, y0, x1, y0, x1, y1, x0, y1]];
+}
+
+/** The same opening in another cut of the word: same letter, same outlines, a place of its own. */
+export function nestAgain(o: NestOpening, letters: NestLetter[], width: number, height: number, small: number): NestOpening {
+  if (o.letter < 0) return o;
+  const region = nestRegion(letters[o.letter], o.parts), at = nestPlace(region, o.turn, width / 2, height / 2);
+  return at.room > 0 ? { ...o, region, x: at.x, y: at.y, scale: at.room * nestSmall(o.kind, small) } : { ...o, region };
+}
+
 /** Look through the kinds in order and take the first that this word has to offer. */
 export function nestOpen(letters: NestLetter[], kinds: readonly NestKind[], width: number, height: number, small: number, turn: number): NestOpening {
   const hw = width / 2, hh = height / 2;
@@ -110,8 +131,8 @@ export function nestOpen(letters: NestLetter[], kinds: readonly NestKind[], widt
   const step = Math.max(1, Math.ceil(letters.length / 12));
   for (const kind of kinds) {
     let best: (NestOpening & { room: number }) | null = null;
-    const offer = (letter: number, dot: number, region: NestLines, at: { x: number; y: number; room: number }, a: number) => {
-      if (at.room > (best?.room ?? 0.004)) best = { kind, letter, dot, region, x: at.x, y: at.y, scale: at.room * small, turn: a, room: at.room };
+    const offer = (letter: number, dot: number, parts: number[], at: { x: number; y: number; room: number }, a: number) => {
+      if (at.room > (best?.room ?? 0.004)) best = { kind, letter, dot, parts, region: nestRegion(letters[letter], parts), x: at.x, y: at.y, scale: at.room * nestSmall(kind, small), turn: a, room: at.room };
     };
     letters.forEach((g, i) => {
       if (i % step) return;
@@ -120,23 +141,23 @@ export function nestOpen(letters: NestLetter[], kinds: readonly NestKind[], widt
         lines.forEach((l, k) => {
           if (!hole[k]) return;
           // The counter, less whatever stands in it.
-          const region = nestOnPoster(g, [l, ...lines.filter((m, q) => !hole[q] && nestInside([l], m[0], m[1]))]);
-          offer(i, -1, region, nestPlace(region, turn, hw, hh), turn);
+          const parts = [k, ...lines.map((_, q) => q).filter((q) => !hole[q] && nestInside([l], lines[q][0], lines[q][1]))];
+          offer(i, -1, parts, nestPlace(nestRegion(g, parts), turn, hw, hh), turn);
         });
       } else if (kind === 'dot' && !picture) {
-        for (const k of nestDots(g)) { const region = nestOnPoster(g, [lines[k]]); offer(i, k, region, nestPlace(region, turn, hw, hh), turn); }
+        for (const k of nestDots(g)) offer(i, k, [k], nestPlace(nestRegion(g, [k]), turn, hw, hh), turn);
       } else if (kind === 'stroke' && !picture) {
-        const region = nestOnPoster(g, lines);
-        offer(i, -1, region, nestPlace(region, 0, hw, hh), 0);
+        const parts = lines.map((_, k) => k);
+        offer(i, -1, parts, nestPlace(nestRegion(g, parts), 0, hw, hh), 0);
       } else if (kind === 'door') {
         const x0 = g.x + box[0] * g.size, x1 = g.x + box[2] * g.size, y0 = g.y + box[1] * g.size, y1 = g.y + box[3] * g.size;
         const room = Math.min((x1 - x0) / width, (y1 - y0) / height);
-        // Of equals, not the first letter: a door has wall on both sides.
-        offer(i, -1, [[x0, y0, x1, y0, x1, y1, x0, y1]], { x: (x0 + x1) / 2, y: (y0 + y1) / 2, room: room * (i ? 1 : 0.8) }, 0);
+        // Of equals, neither the first letter nor the last: a door has wall on both sides.
+        offer(i, -1, [], { x: (x0 + x1) / 2, y: (y0 + y1) / 2, room: room * (i && i < letters.length - 1 ? 1 : 0.7) }, 0);
       }
     });
     if (best) return best;
   }
   const a = hw * 0.2, b = hh * 0.2;
-  return { kind: 'bare', letter: -1, dot: -1, region: [[-a, -b, a, -b, a, b, -a, b]], x: 0, y: 0, scale: 0.2 * small, turn: 0 };
+  return { kind: 'bare', letter: -1, dot: -1, parts: [], region: [[-a, -b, a, -b, a, b, -a, b]], x: 0, y: 0, scale: 0.2 * small, turn: 0 };
 }

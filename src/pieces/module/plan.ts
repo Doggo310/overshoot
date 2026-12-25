@@ -1,6 +1,6 @@
 import { clamp, graphemes, hash, isCjk, stream, type Score } from '../../core';
 import { moduleDress, moduleRefine, moduleSign, moduleSpells, moduleTrace, type ModuleSet, type ModuleSign } from './alphabet';
-import { MODULE_BAR, MODULE_HALF, MODULE_QUARTER, MODULE_VOID, MODULE_WEDGE, moduleCell, moduleKind, moduleTurned } from './shape';
+import { MODULE_BAR, MODULE_BELT, MODULE_HALF, MODULE_QUARTER, MODULE_VOID, MODULE_WEDGE, moduleCell, moduleKind, moduleTurned } from './shape';
 
 export type ModuleOrder = 'diagonal' | 'across' | 'centre' | 'rows';
 export interface ModuleWish {
@@ -10,6 +10,9 @@ export interface ModuleWish {
 /** How many steps the staggered tracks are drawn with. The grid may have any number of cells. */
 export const MODULE_STEPS = 12;
 export const MODULE_LANES = 6;
+const MODULE_TRY_STEPS = 4;
+/** Cells of pattern a strip keeps beyond the stage before its solid bar begins. */
+export const MODULE_LEAD = 3;
 
 /** The grid on this stage and everything that will ever be in it. */
 export interface ModulePlan {
@@ -19,6 +22,8 @@ export interface ModulePlan {
   word: Uint8Array;
   /** The one cell that comes last, or -1. */
   last: number;
+  /** Cells that try another turn while the word stands: when, and which way first. */
+  tries: { cell: number; unit: number; way: number; keeps: boolean }[];
   /** For every row: when it moves first (0 or 1, -1 = stays), how far, then how far it runs for the word, and its turn. */
   shunts: { unit: number; by: number }[];
   slides: { unit: number; by: number }[];
@@ -106,6 +111,30 @@ function moduleElements(o: ModuleWish, cols: number): (i: number) => number {
   return (i) => run[((i % run.length) + run.length) % run.length];
 }
 
+/** Where in the word (0..1 across, 0..1 down) and when, in steps of the track: two close together, a rest, one alone. */
+const MODULE_TRIES = [{ x: 0.4, y: 0.95, unit: 0 }, { x: 0.93, y: 0.05, unit: 1.4 }, { x: 0.05, y: 0.3, unit: 3.4 }];
+/** Corners that show when they are turned the wrong way, far from each other. Fine grids send several at once. */
+function moduleTries(word: Uint8Array, cols: number, box: { left: number; top: number; w: number; h: number }, last: number) {
+  const free = Array.from(word.keys()).filter((k) => word[k] && !(word[k] & 1) && moduleKind(word[k]) !== MODULE_BELT && k !== last);
+  const crew = Math.max(1, Math.min(9, Math.round(word.reduce((n, v) => n + (v ? 1 : 0), 0) / 50))), taken: number[] = last < 0 ? [] : [last];
+  const place = (k: number) => [(k % cols - box.left + 0.5) / box.w, (Math.floor(k / cols) - box.top + 0.5) / box.h];
+  const out: ModulePlan['tries'] = [];
+  for (let n = 0; n < crew; n++) for (const aim of MODULE_TRIES) {
+    const x = (aim.x + n * 0.382) % 1, y = (aim.y + n * 0.618) % 1;
+    let best = -1, least = 1e9;
+    for (const k of free) {
+      const [u, v] = place(k);
+      if (taken.some((q) => Math.abs(q % cols - k % cols) < 2 && Math.abs(Math.floor(q / cols) - Math.floor(k / cols)) < 2)) continue;
+      const off = Math.abs(u - x) + Math.abs(v - y) * 0.5 + (moduleKind(word[k]) === MODULE_BAR ? 0.12 : 0);
+      if (off < least) { least = off; best = k; }
+    }
+    if (best < 0) break;
+    taken.push(best);
+    out.push({ cell: best, unit: aim.unit + (n / crew) * 0.4, way: (out.length + n) % 2 ? -1 : 1, keeps: aim === MODULE_TRIES[MODULE_TRIES.length - 1] });
+  }
+  return out;
+}
+
 export function planModule(o: ModuleWish, W: number, H: number): ModulePlan {
   const { letters: lines, cell, tall, gap, blank, space } = moduleSet(o, W, H);
   const widths = lines.map((l) => l.reduce((w, s, k) => w + (s ? s[0].length : blank) + (k ? space : 0), 0));
@@ -132,15 +161,17 @@ export function planModule(o: ModuleWish, W: number, H: number): ModulePlan {
     if (off < least) { least = off; last = k; }
   });
 
+  const tries = moduleTries(word, cols, { left, top, w, h }, last);
+
   const pick = (r: number, salt: number) => hash(r, o.seed, salt);
   const solo = Math.floor(rows / 2) | 1;
   const lane = (k: number, n: number) => (n > 1 ? (k / (n - 1)) * (MODULE_LANES - 1) : 0);
   const order = Array.from({ length: rows }, (_, r) => r).sort((a, b) => Math.abs(a - rows * 0.42) - Math.abs(b - rows * 0.42));
   return {
-    cell, x: (W - cols * cell) / 2, y: (H - rows * cell) / 2, cols, rows, word, last,
+    cell, x: (W - cols * cell) / 2, y: (H - rows * cell) / 2, cols, rows, word, last, tries,
     shunts: Array.from({ length: rows }, (_, r) => (r % 2 ? { unit: r === solo ? 0 : 1, by: 1 } : { unit: -1, by: 0 })),
-    slides: Array.from({ length: rows }, (_, r) => ({ unit: lane(order.indexOf(r), rows), by: (r % 2 ? 1 : -1) * (cols + 2 + Math.floor(pick(r, 1) * cols * 0.3)) })),
-    drops: Array.from({ length: cols }, (_, c) => ({ unit: lane(c, cols) * 0.72 + pick(c, 2) * 1.4, by: (pick(c, 3) < 0.5 ? 1 : -1) * (rows + 1 + Math.floor(pick(c, 4) * 3)) })),
+    slides: Array.from({ length: rows }, (_, r) => ({ unit: lane(order.indexOf(r), rows), by: (r % 2 ? 1 : -1) * (cols + MODULE_LEAD + Math.ceil(cols * (0.75 - 0.3 * order.indexOf(r) / rows + 0.08 * pick(r, 1)))) })),
+    drops: Array.from({ length: cols }, (_, c) => ({ unit: lane(c, cols) * 0.72 + pick(c, 2) * 1.4, by: (c % 2 ? 1 : -1) * (rows + 1 + Math.floor(pick(c, 4) * 3)) })),
     element: moduleElements(o, cols),
   };
 }
@@ -169,8 +200,9 @@ export function moduleStep(p: ModulePlan, order: ModuleOrder, wave: 0 | 1, c: nu
     : order === 'across' ? x
       : order === 'rows' ? y
         : Math.hypot((x - 0.5) * a, (y - 0.5) * (1 - a)) * 2 / Math.hypot(a, 1 - a);
-  if (wave) d = 1 - d;
-  return clamp(d) * (MODULE_STEPS - 1);
+  // The front gathers, rushes across the middle and leaves the far corner for last.
+  d = clamp(wave ? 1 - d : d);
+  return (d * 0.35 + (0.5 - Math.sin(Math.asin(1 - 2 * d) / 3)) * 0.65) * (MODULE_STEPS - 1);
 }
 
 export function scoreModule(o: Pick<ModuleWish, 'bpm' | 'bounce' | 'cool'>): Score {
@@ -193,23 +225,30 @@ export function scoreModule(o: Pick<ModuleWish, 'bpm' | 'bounce' | 'cool'>): Sco
         keys: [{ t: T(5.6), v: 0, e: [0.5, 0, 0.55, 1] }, { t: T(6.05), v: 1 }],
       },
       slide: {
-        label: '成字', count: MODULE_LANES, each: T(0.1),
-        keys: [{ t: T(8.4), v: 0, e: [0.4, 0, 0.3, 1] }, { t: T(8.8), v: -0.9 * k, e: [0.72, 0, 0.56, 0.9] }, { t: T(9.75), v: 1, e: [0.1, 0.8, 0.5, 1] }, { t: T(9.87), v: 1 + 0.7 * k, e: [0.45, 0, 0.3, 1] }, { t: T(10.15), v: 1 }],
+        label: '成字', count: MODULE_LANES, each: T(0.075),
+        // Wound back by half a cell, neighbouring rows fit together again: a new pattern for the length of a breath.
+        keys: [{ t: T(8.4), v: 0, e: [0.4, 0, 0.2, 1] }, { t: T(8.7), v: -k, e: 'linear' }, { t: T(9), v: -k, e: [0.55, 0, 0.56, 0.9] }, { t: T(9.75), v: 1, e: [0.1, 0.8, 0.5, 1] }, { t: T(9.87), v: 1 + 0.7 * k, e: [0.45, 0, 0.3, 1] }, { t: T(10.15), v: 1 }],
       },
       last: {
         label: '最後一格', unit: '×90°', count: 1,
         keys: [
           { t: T(lock + 0.75), v: -1, e: [0.5, 0, 0.2, 1] }, { t: T(lock + 1.05), v: 0.25 * k, e: [0.4, 0, 0.3, 1] }, { t: T(lock + 1.3), v: 0 },
-          { t: T(13), v: 0, e: [0.4, 0, 0.3, 1] }, { t: T(13.2), v: -0.35 * k, e: [0.55, 0, 0.16, 1] }, { t: T(14), v: 4 },
+        ],
+      },
+      try: {
+        label: '試轉', unit: '×90°', count: MODULE_TRY_STEPS, each: T(0.5),
+        keys: [
+          { t: T(12), v: 0, e: [0.5, 0, 0.2, 1] }, { t: T(12.28), v: 1 + 0.2 * k, e: [0.4, 0, 0.3, 1] }, { t: T(12.42), v: 1, e: 'linear' },
+          { t: T(12.7), v: 1, e: [0.5, 0, 0.2, 1] }, { t: T(12.96), v: -0.16 * k, e: [0.4, 0, 0.3, 1] }, { t: T(13.1), v: 0 },
         ],
       },
       drop: {
         label: '讀欄', count: MODULE_LANES, each: T(0.13),
-        keys: [{ t: T(out), v: 0, e: [0.5, 0, 0.1, 1] }, { t: T(out + 0.24), v: 0.5, e: 'linear' }, { t: T(out + 0.8), v: 0.5, e: [0.68, 0, 0.56, 0.9] }, { t: T(out + 1.6), v: 1, e: [0.1, 0.8, 0.5, 1] }, { t: T(out + 1.7), v: 1 + 0.6 * k, e: [0.45, 0, 0.3, 1] }, { t: T(out + 1.95), v: 1 }],
+        keys: [{ t: T(out), v: 0, e: [0.4, 0, 0.2, 1] }, { t: T(out + 0.34), v: -k, e: 'linear' }, { t: T(out + 0.52), v: -k, e: [0.55, 0, 0.56, 0.9] }, { t: T(out + 1.6), v: 1, e: [0.1, 0.8, 0.5, 1] }, { t: T(out + 1.7), v: 1 + 0.6 * k, e: [0.45, 0, 0.3, 1] }, { t: T(out + 1.95), v: 1 }],
       },
     },
     hold: T(lock + 1.7),
     end: Math.max(gone, T(out + 1.95 + 0.13 * (MODULE_LANES - 1)) + o.cool + 0.02),
-    marks: [{ t: T(1.62), label: '推' }, { t: T(9.75 + 0.5), label: '到齊' }, { t: T(lock + 1.05), label: '轉正' }, { t: T(out + 0.24), label: '錯位' }],
+    marks: [{ t: T(1.62), label: '推' }, { t: T(9.75 + 0.5), label: '到齊' }, { t: T(lock + 1.05), label: '轉正' }, { t: T(out + 0.34), label: '錯位' }],
   };
 }

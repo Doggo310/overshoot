@@ -10,6 +10,8 @@ export interface NestState {
   /** The same count for the turn of the picture and for the doors. */
   turn: number;
   door: number;
+  /** And for the letters that give way until they reach the margins. */
+  fit: number;
   /** Radians on top. */
   roll: number;
   /** Shift on the screen, px. */
@@ -69,9 +71,10 @@ export interface NestHand extends NestState {
   /** Speed of the shift, px/s. */
   vx: number;
   vy: number;
-  /** How far turn and door still are from where this depth would have them. */
+  /** How far turn, door and letters still are from where this depth would have them. */
   lagTurn: number;
   lagDoor: number;
+  lagFit: number;
   owned: boolean;
   down: boolean;
   fx: number;
@@ -81,6 +84,8 @@ export const NEST_DT = 1 / 240;
 const nestTurnAt = (d: number) => { const k = Math.floor(d); return k + smooth(0.12, 0.9, d - k); };
 const nestDoorAt = (d: number) => { const k = Math.floor(d); return k + smooth(0.02, 0.4, d - k); };
 
+const nestFitAt = (d: number) => { const k = Math.floor(d); return k + smooth(0.55, 0.97, d - k); };
+
 export function nestHands(room: {
   size: () => readonly [number, number];
   steps: () => readonly NestOpening[];
@@ -89,7 +94,7 @@ export function nestHands(room: {
   const dt = NEST_DT;
   return {
     dt, every: 60,
-    init: () => ({ depth: 0, turn: 0, door: 0, roll: 0, ox: 0, oy: 0, v: 0, vx: 0, vy: 0, lagTurn: 0, lagDoor: 0, owned: false, down: false, fx: 0, fy: 0 }),
+    init: () => ({ depth: 0, turn: 0, door: 0, fit: 0, roll: 0, ox: 0, oy: 0, v: 0, vx: 0, vy: 0, lagTurn: 0, lagDoor: 0, lagFit: 0, owned: false, down: false, fx: 0, fy: 0 }),
     clone: (s) => ({ ...s }),
     advance(s, t, input: InputTrack) {
       const touch = input.at(t), [W, H] = room.size(), steps = room.steps();
@@ -100,6 +105,7 @@ export function nestHands(room: {
           Object.assign(s, now);
           s.lagTurn = now.turn - nestTurnAt(now.depth);
           s.lagDoor = now.door - nestDoorAt(now.depth);
+          s.lagFit = now.fit - nestFitAt(now.depth);
           s.owned = true;
         }
         s.fx = x; s.fy = y;
@@ -109,9 +115,9 @@ export function nestHands(room: {
       s.down = touch.down;
       if (!s.owned) return;
       const d0 = s.depth, x0 = s.ox, y0 = s.oy;
-      const lie = (d: number) => { s.depth = d; s.turn = nestTurnAt(d) + s.lagTurn; s.door = nestDoorAt(d) + s.lagDoor; };
+      const lie = (d: number) => { s.depth = d; s.turn = nestTurnAt(d) + s.lagTurn; s.door = nestDoorAt(d) + s.lagDoor; s.fit = nestFitAt(d) + s.lagFit; };
       const calm = Math.exp(-dt * 7);
-      s.lagTurn *= calm; s.lagDoor *= calm; s.roll *= calm;
+      s.lagTurn *= calm; s.lagDoor *= calm; s.lagFit *= calm; s.roll *= calm;
       if (s.down) {
         const k = Math.floor(s.depth);
         const a = nestView(steps, k, s), m = a.ar * a.ar + a.ai * a.ai;

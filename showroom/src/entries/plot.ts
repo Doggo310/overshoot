@@ -14,14 +14,14 @@ export const entry: Entry = {
       name: 'FIG. 8',
       options: {
         text: '8', font: '900 "OS Grotesk", "OS Sans TC", sans-serif', paper: '#f0240a', ink: '#0a0a0a', hot: '#f4f4f2',
-        pitch: 2.6, line: 1.5, near: 2.6, wait: 3.2, heavy: 1.35, pool: 0.9,
+        pitch: 1.3, line: 1.05, near: 2.6, wait: 3.2, heavy: 1.35, pool: 0.9,
       },
     },
     {
       name: 'KEEP GOING',
       options: {
         text: 'KEEP\nGOING', font: '800 "OS Wide", "OS Sans TC", sans-serif', paper: '#0a0a0a', ink: '#f4f4f2', hot: '#f0240a',
-        side: 'top', near: 1, wait: 1, pitch: 0.8, heavy: 0.85, pool: 0,
+        side: 'top', near: 1, wait: 1, pitch: 0.65, line: 1.4, heavy: 0.85, pool: 0,
       },
     },
   ],
@@ -31,7 +31,7 @@ export const entry: Entry = {
     '粗體、一到三行最好看；細字的圈很小，看起來會接近實線。字、數字、符號都能寫，彩色 emoji 只取外形。',
     '兩個圓盤、兩根曲柄、兩支長臂長度固定，筆的位置由它們決定。圓盤轉幾圈，線就走多遠。',
     '「特寫倍率」設 1 就沒有切鏡頭，適合背景或小尺寸。',
-    '線最多四萬個點，全景時只補畫新的一段，播放很省。',
+    '整條線只算一次，之後跳到哪個時間都只補一小段，拖時間軸也很省。',
   ],
   hand: '轉圓盤，線跟著畫出來或收回去；用力一撥會自己滑。特寫時直接拿筆畫圈',
   kind: 'video',

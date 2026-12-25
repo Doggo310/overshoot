@@ -1,11 +1,11 @@
 import {
   at, clamp, color, curves, define, ease, font, fontAt, mix, num, pick, sampleKeys, text,
-  Sim, smooth, type CommonOptions, type Host, type Renderer, type Score, type Values,
+  Sim, type CommonOptions, type Host, type Renderer, type Score, type Values,
 } from '../../core';
 import { tallyPlaces, tallyRead, tallySet, tallyShare, tallyUnit, type TallyData, type TallyFormat } from './data';
 import {
-  TALLY_BACK, TALLY_BARS, TALLY_COINS, TALLY_DISCS, TALLY_FALL, TALLY_FIELD, TALLY_FILL, TALLY_STEPS, TALLY_WORD,
-  tallyFit, tallyPlan, type TallyPlan,
+  TALLY_BACK, TALLY_BARS, TALLY_COINS, TALLY_DISCS, TALLY_FALL, TALLY_FIELD, TALLY_FILL, TALLY_ROWS, TALLY_STEPS, TALLY_WORD,
+  tallyFit, tallyPlan, type TallyGroup, type TallyPlan,
 } from './plan';
 import { TallyPaint, type TallyLine } from './paint';
 import { tallyForget } from './word';
@@ -13,15 +13,15 @@ import { TALLY_DT, tallyFalling, tallyHand, type TallyTouch } from './hand';
 
 /**
  * Tally: a small table, told by the same few hundred dots. They stand as bars, run together into circles, are set as a
- * paragraph, come up to the lens one row at a time and lie down as the total. No dot is ever added or taken away, and
- * every figure on the stage is the number of dots that have arrived.
+ * page, come up to the lens one row at a time and lie down as the total. No dot is ever added or taken away, and
+ * every figure on the stage is the number of dots that stand there. Names leave before the dots do, and land after them.
  *
  * hand.ts is what a visitor's fingers do to them.
  * paint.ts draws them. data.ts reads the table, plan.ts gives every dot its place in every pose, word.ts fills a word with an exact number of them.
  */
 const params = {
-  data: text('Sleep 56 h\nWork 40 h\nScreens 21 h\nMeals 14 h\nHome 14 h\nTravel 7 h\nYours 16 h', '資料', { max: 400, multiline: true, hint: '一行一項：名稱加數字，可帶單位；最多八行' }),
-  row: num(7, '主角', { min: 1, max: 8, step: 1, unit: '行', hint: '第幾行用強調色，中段會放大這一行' }),
+  data: text('Sleep 56 h\nWork 40 h\nScreens 21 h\nMeals 14 h\nHome 14 h\nTravel 7 h\nYours 16 h', '資料', { max: 400, multiline: true, hint: '一行一項：名稱加數字，可帶單位；最多九行' }),
+  row: num(7, '主角', { min: 1, max: 9, step: 1, unit: '行', hint: '第幾行用強調色，中段會放大這一行' }),
   title: text('One week', '標題', { max: 60 }),
   word: text('', '最後排成', { max: 16, hint: '留空 = 總和' }),
   font: font('900 "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei", sans-serif', '字體', { hint: '大字用這個粗細，小字自動用中等粗細' }),
@@ -38,12 +38,12 @@ type Options = Values<typeof params> & CommonOptions;
 
 function score(o: Values<typeof params>): Score {
   const w = o.weight, s = o.rest;
-  const pour = 0.22 + s * 0.6, pourFor = 0.56 + 0.14 * w, pourOver = 0.53;
-  const lay = pour + pourFor + pourOver + s * 0.7, layFor = 0.56 + 0.1 * w, layOver = 0.53;
-  const leave = lay + layFor + layOver + s * 0.7, leaveFor = 0.56, leaveOver = 0.12;
-  const lie = leave + leaveFor + leaveOver + s, lieFor = 0.58 + 0.12 * w, lieOver = 0.52;
-  const whole = lie + lieFor + lieOver, hold = whole + 1.61;
-  const fall = hold + 0.02, end = fall + TALLY_FALL + TALLY_FILL + 0.14;
+  const pour = 0.36 + s * 0.6, pourFor = 0.54 + 0.14 * w, pourOver = 0.46;
+  const lay = pour + pourFor + pourOver + 0.18 + s * 0.6, layFor = 0.54 + 0.1 * w, layOver = 0.46;
+  const leave = lay + layFor + layOver + 0.34 + s * 0.8, leaveFor = 0.56, leaveOver = 0.12;
+  const pull = leave + leaveFor + leaveOver + 0.1 + s * 1.7, pullFor = 0.92 + 0.1 * w, lie = pull + 0.2, lieFor = 0.66 + 0.1 * w, lieOver = 0.22;
+  const whole = lie + lieFor + lieOver, hold = whole + 1.5;
+  const fall = hold + 0.02, end = fall + TALLY_FALL + TALLY_FILL + 0.3;
   const each = (over: number) => over / TALLY_STEPS, count = TALLY_STEPS + 1;
   return {
     tracks: {
@@ -51,20 +51,21 @@ function score(o: Values<typeof params>): Score {
       turn: { label: '圓盤轉動', unit: '圈', count: 1, keys: [{ t: pour, v: -0.62, e: [0.2, 0.5, 0.3, 1] }, { t: pour + pourFor + pourOver, v: 0, e: [0.4, 0.1, 0.8, 0.4] }, { t: lay, v: 0.03, e: [0.5, 0.1, 0.7, 0.8] }, { t: lay + layFor + layOver, v: 0.8 }] },
       lay: { label: '排成段落', count, each: each(layOver), keys: [{ t: lay, v: 0, e: [0.5, 0, 0.16, 1 + 0.08 * w] }, { t: lay + layFor, v: 1 }] },
       leave: { label: '離群', count, each: leaveOver / 20, keys: [{ t: leave, v: 0, e: [0.66, -0.1 - 0.35 * w, 0.14, 1] }, { t: leave + leaveFor, v: 1 }] },
-      lie: { label: '排成大字', count, each: each(lieOver), keys: [{ t: lie, v: 0, e: [0.6, 0, 0.2, 1 + 0.1 * w] }, { t: lie + lieFor, v: 1 }] },
+      pull: { label: '退後', count: 1, keys: [{ t: pull, v: 0, e: [0.4, -0.06 - 0.1 * w, 0.4, 1 + 0.06 * w] }, { t: pull + pullFor, v: 1 }] },
+      lie: { label: '排成大字', count, each: each(lieOver), keys: [{ t: lie, v: 0, e: [0.45, 0, 0.25, 1 + 0.08 * w] }, { t: lie + lieFor, v: 1 }] },
       swell: { label: '掃過大字', count: 1, keys: [{ t: whole - 0.1, v: 0, e: [0.45, 0, 0.4, 1] }, { t: hold - 0.05, v: 1 }] },
       fall: { label: '落回長條', count, each: each(TALLY_FILL), keys: [{ t: fall, v: 0, e: 'linear' }, { t: fall + TALLY_FALL, v: 1 }] },
     },
-    marks: [{ t: pour, label: '收成圓' }, { t: lay, label: '排開' }, { t: leave, label: '離群' }, { t: lie, label: '成字' }, { t: fall, label: '落下' }],
+    marks: [{ t: pour, label: '收成圓' }, { t: lay, label: '排開' }, { t: leave, label: '離群' }, { t: pull, label: '成字' }, { t: fall, label: '落下' }],
     hold,
     end,
   };
 }
 
-/** The track that brings the dots to each pose, and how far along it a dot counts as arrived. */
+/** The track that brings the dots to each pose. */
 const TALLY_WAYS = ['', 'pour', 'lay', 'leave', 'lie', 'fall'] as const;
-const TALLY_THERE = [0, 0.72, 0.66, 0.6, 0.7, 1];
-const TALLY_LEFT = 0.24;
+/** Half the time that the shutter is open, in seconds. */
+const TALLY_SHUTTER = 0.5 / 90;
 
 interface TallyWay { from: number; to: number; each: number; keys: Score['tracks'][string]['keys'] }
 
@@ -77,10 +78,12 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let unit = 1, places = 0, unitPlaces = 0, sum = 0, plain = '';
   let ways: TallyWay[] = [];
   let timed: Score | null = null;
-  /** When the first dot of a row reaches a pose, and when the last one leaves it. */
-  let come: number[][] = [], gone: number[][] = [];
-  /** When the last dot has reached a pose. */
-  let last: number[] = [];
+  /** When a name can land in each pose without a dot in its way. */
+  let come: number[][] = [];
+  /** When the first dot sets out for a pose, and when the last one has reached it. */
+  let first: number[] = [], last: number[] = [];
+  /** The header leaves for the close-up, whose own line takes its place, and comes back over the word at this time. */
+  let back = 0, header = 1;
   const spot = { x: 0, y: 0, r: 0 };
   let ax = new Float32Array(0), ay = ax, bx = ax, by = ax, rr = ax;
   /** What is written over this frame, in which colour, and the windows it needs in the crowd. */
@@ -95,22 +98,56 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const track = id ? host.score.tracks[id] : { keys: [{ t: -1, v: 1 }], each: 0 };
       return { from: track.keys[0].t, to: track.keys[track.keys.length - 1].t, each: track.each ?? 0, keys: track.keys };
     });
+    const pull = host.score.tracks.pull.keys;
+    first = ways.map((w, k) => (k === TALLY_WORD ? Math.min(w.from, pull[0].t) : w.from));
     last = ways.map((w, k) => (k ? w.to + w.each * plan.lag[k].reduce((a, b) => Math.max(a, b), 0) : 0));
-    come = ways.map((w, k) => plan.groups.map((g) => {
-      // A row without a single dot has a name in the bars and nowhere else.
-      if (!g.count) return k ? (k === TALLY_BACK ? w.to : Infinity) : -9;
-      let t = k ? Infinity : -9;
-      for (let i = g.from; k && i < g.from + g.count; i++) t = Math.min(t, w.from + plan.lag[k][i] * w.each + (w.to - w.from) * TALLY_THERE[k]);
+    last[TALLY_WORD] = Math.max(last[TALLY_WORD], pull[pull.length - 1].t);
+    come = ways.map((_, k) => clearing(k));
+  };
+
+  /** Where the name of row g stands in pose k: left, top, right, bottom. */
+  const plot = (k: number, g: TallyGroup): [number, number, number, number] => {
+    const { small, mid, type, margin, bars, word, table, wide, rail, coins } = plan, right = host.width - margin;
+    if (k === TALLY_DISCS) return wide
+      ? [g.disc.x - g.disc.r, g.disc.foot + type.discFigure * 0.2, g.disc.x - g.disc.r + Math.max(g.disc.r * 2, small * 3), g.disc.foot + type.discFigure * 1.1 + type.discName * 1.6]
+      : [rail, g.disc.y - type.discFigure * 0.4, right, g.disc.y + type.discFigure * 0.4];
+    if (k === TALLY_FIELD) return [g.head.x, g.head.y + plan.deepest * g.head.size - g.head.h, g.head.x + g.head.w, g.head.y + plan.deepest * g.head.size];
+    if (k === TALLY_COINS) return [coins.x, plan.head - mid * 0.8, right, plan.head + mid * 0.2];
+    if (k === TALLY_WORD) {
+      const y = table ? table.y + plan.groups.indexOf(g) * table.line : word.y + word.h + mid * 1.5;
+      return [table ? margin : word.x, y - mid * 0.8, right, y + mid * 0.2];
+    }
+    const top = bars.base - Math.ceil(g.count / bars.columns) * bars.pitch;
+    return [g.bar.x, top - type.barFigure, g.bar.x + g.bar.w, top - type.barFigure * 0.3];
+  };
+
+  /** For every row the moment when it stands complete in pose k and no dot crosses its name any more: found by going back from the end. */
+  const clearing = (k: number): number[] => {
+    const { groups, n } = plan;
+    if (!k) return groups.map(() => -9);
+    const w = ways[k], out = groups.map((g) => {
+      if (!g.count) return last[k];
+      let t = k === TALLY_WORD ? last[k] - 0.1 : 0;
+      for (let i = g.from; i < g.from + g.count; i++) t = Math.max(t, w.from + plan.lag[k][i] * w.each + (w.to - w.from) * (k === TALLY_BACK ? plan.drop[i] : 0.86));
       return t;
-    }));
-    gone = ways.map((_, k) => plan.groups.map((g) => {
-      const w = ways[k + 1];
-      // A name in the bars waits for its last dot; the others make room before the dots come through.
-      if (k === TALLY_FIELD || k === TALLY_DISCS || (!k && !g.count)) return w.from + (w.to - w.from) * TALLY_LEFT;
-      let t = w ? -Infinity : Infinity;
-      for (let i = g.from; w && i < g.from + g.count; i++) t = Math.max(t, w.from + plan.lag[k + 1][i] * w.each + (w.to - w.from) * TALLY_LEFT);
-      return t;
-    }));
+    });
+    const open: { i: number; at: number[] }[] = groups.map((g, i) => ({ i, at: plot(k, g) })).filter(({ i }) => groups[i].count);
+    if (k === TALLY_WORD) { back = first[k] + 0.2; open.push({ i: -1, at: [0, 0, host.width, plan.head + plan.small * 0.3] }); }
+    for (let t = last[k] - 0.03; t > first[k] && open.length; t -= 0.03) {
+      wind(t, t);
+      for (let i = 0; i < n && open.length; i++) {
+        if (t >= ways[k].to + plan.lag[k][i] * ways[k].each && k !== TALLY_WORD) continue;
+        place(i, t);
+        for (let q = open.length - 1; q >= 0; q--) {
+          const [x0, y0, x1, y1] = open[q].at;
+          if (spot.x + spot.r < x0 || spot.x - spot.r > x1 || spot.y + spot.r < y0 || spot.y - spot.r > y1) continue;
+          if (open[q].i < 0) back = t + 0.03;
+          else out[open[q].i] = Math.max(out[open[q].i], t + 0.03);
+          open.splice(q, 1);
+        }
+      }
+    }
+    return out;
   };
 
   /** Axes of a route: the one that leads, and the one that follows. They make the bend; the track makes the timing. */
@@ -122,11 +159,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     spot.r = plan.r[k];
     spot.x = plan.x[k][i];
     spot.y = plan.y[k][i];
-    if (k === TALLY_COINS && queued > 0 && plan.of[i] !== plan.hot) {
-      // The crowd is out of the picture. While nobody looks it lines up over its columns.
-      spot.x = mix(spot.x, plan.queue.x[i], queued);
-      spot.y = mix(spot.y, plan.queue.y[i], queued);
-    }
+    if (k === TALLY_COINS && hung) { spot.x = plan.wall.x[i]; spot.y = plan.wall.y[i]; }
     if (k !== TALLY_DISCS) return;
     // The discs run in one another like gears: neighbours turn against each other, small ones faster.
     const g = plan.groups[plan.of[i]].disc;
@@ -136,10 +169,15 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     spot.y = g.y + s * px + c * spot.y;
   };
   let discMost = 1;
-  let queued = 0;
-  const wind = (t: number) => {
+  /** The crowd has gone round to its place in the wall. It does so between two frames, while it is out of the picture. */
+  let hung = false;
+  /** Stepping back from the wall: its middle, and how large it is. Equal steps in time are equal ratios in size. */
+  let wx = 0, wy = 0, scale = 1;
+  const wind = (t: number, frame: number) => {
     turned = at(host.score, 'turn', t);
-    queued = smooth(last[TALLY_COINS], ways[TALLY_WORD].from, t);
+    hung = frame >= Math.min(first[TALLY_WORD], Math.max(last[TALLY_COINS], first[TALLY_WORD] - 0.05));
+    const back = at(host.score, 'pull', t), w = plan.wall;
+    wx = mix(w.ax, w.bx, back); wy = mix(w.ay, w.by, back); scale = (w.q / w.p) ** back;
   };
 
   /** Where dot i is at time t. */
@@ -147,10 +185,18 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     let k = TALLY_BACK, local = 0;
     for (; k > 0; k--) {
       local = t - plan.lag[k][i] * ways[k].each;
-      if (local > ways[k].from) break;
+      if (k === TALLY_WORD ? t > first[k] : local > ways[k].from) break;
     }
     if (!k) return stand(0, i);
     const w = ways[k];
+    if (k === TALLY_WORD && t < last[k]) {
+      // The lens pulls back from the wall while its lines give way to the outline of the word.
+      const e = local <= w.from ? 0 : local >= w.to ? 1 : sampleKeys(w.keys, local), { wall } = plan, grown = wall.p / wall.q;
+      spot.x = wx + mix(wall.x[i] - wall.ax, (plan.x[k][i] - wall.bx) * grown, e) * scale;
+      spot.y = wy + mix(wall.y[i] - wall.ay, (plan.y[k][i] - wall.by) * grown, e) * scale;
+      spot.r = plan.r[TALLY_COINS] * scale * mix(1, (plan.r[k] / plan.r[TALLY_COINS]) * grown, clamp(e));
+      return;
+    }
     if (local >= w.to) return stand(k, i);
     const e = sampleKeys(w.keys, local);
     stand(k - 1, i);
@@ -163,10 +209,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       spot.r = mix(r, spot.r, u);
       return;
     }
-    const ex = k === TALLY_COINS || k === TALLY_WORD ? e : follow(e);
-    const ey = k === TALLY_COINS || k === TALLY_WORD ? e : lead(e);
-    spot.x = mix(x, spot.x, ex);
-    spot.y = mix(y, spot.y, ey);
+    spot.x = mix(x, spot.x, k === TALLY_COINS ? e : follow(e));
+    spot.y = mix(y, spot.y, k === TALLY_COINS ? e : lead(e));
     spot.r = Math.max(0.1, mix(r, spot.r, clamp(e, -0.2, 1)));
   };
 
@@ -178,19 +222,28 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     ctx.font = fontAt(plain, fitted);
     line(cut, x, y, size, shown);
   };
-  const show = (k: number, g: number, t: number) => ease(curves.settle, (t - come[k][g]) / 0.3) * (1 - ease(curves.gather, (t - gone[k][g] + 0.14) / 0.16));
+  const show = (k: number, g: number, t: number, stays = false) => {
+    if (k > TALLY_BARS && k < TALLY_BACK && !plan.groups[g].count) return 0;
+    return ease(curves.settle, (t - come[k][g]) / 0.3) * (stays || k === TALLY_BACK ? 1 : 1 - ease(curves.gather, (t - first[k + 1] + 0.16) / 0.16));
+  };
+
+  /** The pose that the story is in, or on its way to. */
+  const bound = (t: number) => {
+    let pose = TALLY_BACK;
+    while (pose > 0 && t <= first[pose]) pose--;
+    return pose;
+  };
 
   let sim: Sim<TallyTouch> | null = null;
   const hands = () => new Sim<TallyTouch>(tallyHand({
     plan: () => plan,
     size: () => [host.width, host.height],
     halt: (t) => {
-      let pose = TALLY_WORD;
-      while (pose > 0 && t <= ways[pose].from) pose--;
+      const pose = Math.min(TALLY_WORD, bound(t));
       return { pose, stop: Math.max(t, last[pose]) };
     },
     story: (t, x, y, r) => {
-      wind(t);
+      wind(t, t);
       for (let i = 0; i < plan.n; i++) { place(i, t); x[i] = spot.x; y[i] = spot.y; r[i] = spot.r; }
     },
     weight: () => host.opts.weight,
@@ -198,38 +251,44 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   }), host.input);
 
   /** How far each name has come up in each pose, and how many dots stand there. */
-  const seen = Array.from({ length: 6 }, () => new Float32Array(8));
-  const here = Array.from({ length: 6 }, () => new Int32Array(8));
+  const seen = Array.from({ length: 6 }, () => new Float32Array(TALLY_ROWS));
+  const here = Array.from({ length: 6 }, () => new Int32Array(TALLY_ROWS));
   /** Highest stack of every bar, in rows. */
-  const tops = new Float32Array(8);
+  const tops = new Float32Array(TALLY_ROWS);
 
-  const tell = (t: number) => {
+  const tell = (t: number, held = -1) => {
     const { n, groups, of } = plan;
     here.forEach((h) => h.fill(0));
     for (let i = 0; i < n; i++) {
-      for (let k = TALLY_BACK; k >= 0; k--) {
-        const w = ways[k], local = t - plan.lag[k][i] * w.each, long = w.to - w.from;
-        const there = k === TALLY_BACK ? plan.drop[i] : TALLY_THERE[k];
-        if (k && local <= w.from + long * TALLY_LEFT) continue;
-        if (!k || local >= w.from + long * there) here[k][of[i]]++;
-        break;
-      }
+      let k = held < 0 ? TALLY_BACK : held;
+      while (held < 0 && k > 0 && t <= (k === TALLY_WORD ? first[k] : ways[k].from + plan.lag[k][i] * ways[k].each)) k--;
+      const landed = k ? ways[k].from + plan.lag[k][i] * ways[k].each + (ways[k].to - ways[k].from) * (k === TALLY_BACK ? plan.drop[i] : 0.86) : -9;
+      if (t >= landed) here[k][of[i]]++;
     }
     groups.forEach((g, i) => {
-      for (let k = 0; k < 6; k++) seen[k][i] = show(k, i, t);
-      tops[i] = Math.ceil((seen[TALLY_BACK][i] > 0 ? here[TALLY_BACK][i] : g.count) / plan.bars.columns);
+      for (let k = 0; k < 6; k++) seen[k][i] = held < 0 ? show(k, i, t) : k === held ? show(k, i, t, true) : 0;
+      tops[i] = Math.ceil(g.count / plan.bars.columns);
     });
+    const off = 1 - ease(curves.gather, (t - first[TALLY_COINS] + 0.16) / 0.16), on = ease(curves.settle, (t - back) / 0.3);
+    header = !n || (held >= 0 && held < TALLY_COINS) ? 1 : held === TALLY_COINS ? off : Math.max(off, on);
   };
 
   /** The same, once a hand has been in it. */
   const tellTouch = (s: TallyTouch, t: number) => {
     const { n, groups, bars } = plan;
-    tell(Math.min(t, s.stop));
     const falling = s.fell >= 0;
+    const pose = bound(s.stop);
+    if (pose === TALLY_BACK) tell(s.stop);
+    else tell(t, falling ? pose : s.pose);
     if (falling) {
       const since = t - s.fell, was = seen.map((v) => v.some((p) => p > 0));
       for (let k = 1; k < 5; k++) for (let i = 0; i < groups.length; i++) seen[k][i] *= 1 - ease(curves.gather, since / 0.18);
-      groups.forEach((_, i) => { if (!was[0]) seen[0][i] = ease(curves.settle, (since - TALLY_FALL) / 0.3); });
+      if (!was[0]) groups.forEach((g, i) => {
+        let down = g.count ? 0 : TALLY_FALL;
+        for (let q = g.from; q < g.from + g.count; q++) down = Math.max(down, s.wait[q] + s.long[q]);
+        seen[0][i] = ease(curves.settle, (since - down) / 0.3);
+      });
+      header = Math.max(header, ease(curves.settle, (since - TALLY_FALL - TALLY_FILL) / 0.3));
     }
     if (s.pose !== TALLY_BARS) return;
     here[0].fill(0); tops.fill(0);
@@ -285,10 +344,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const { n, groups, of } = plan;
       const G = groups.length;
       const px = canvas.width / W;
+      let bullet: number[] | null = null;
       lines = []; windows = [];
 
       /* ---- where the dots are, and how far they go while the shutter is open ---- */
-      const open = 0.5 / 48;
+      const open = TALLY_SHUTTER;
       const key = JSON.stringify([W, H, o.data, o.dots, o.row, o.weight, o.loop, s.hold, s.end, plan.x[0][0]]);
       if (key !== touched) { touched = key; sim = null; }
       const hand = host.input.touches.length ? (sim ??= hands()).at(clock) : null, mine = hand?.on ? hand : null;
@@ -305,26 +365,37 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         }
         tellTouch(mine, clock);
       } else {
-        wind(t - open);
+        wind(t - open, t);
         for (let i = 0; i < n; i++) { place(i, t - open); ax[i] = spot.x; ay[i] = spot.y; }
-        wind(t + open);
+        wind(t + open, t);
         for (let i = 0; i < n; i++) { place(i, t + open); bx[i] = spot.x; by[i] = spot.y; rr[i] = spot.r; }
         tell(t);
       }
-      const wave = mine ? 0 : at(s, 'swell', t);
-      if (wave > 0 && wave < 1) {
-        const { x, w } = plan.word, width = w * 0.11, mid = x - width * 2.4 + (w + width * 4.8) * wave, much = Math.min(0.96 / o.size - 1, 0.13);
-        for (let i = 0; i < n; i++) rr[i] *= 1 + much * Math.exp(-(((ax[i] - mid) / width) ** 2));
+      // One wave runs through the word. It lifts what it passes; a hand that comes down stops it.
+      const wave = at(s, 'swell', mine ? mine.stop : t), calm = !mine ? 1 : mine.pose === TALLY_WORD ? clamp(1 - (clock - mine.stop) / 0.2) : 0;
+      if (wave > 0 && wave < 1 && calm > 0) {
+        const { x, w } = plan.word, width = w * 0.12, middle = x - width * 2.4 + (w + width * 4.8) * wave, much = Math.min(0.96 / o.size - 1, 0.13) * calm, lift = plan.wall.q * 1.1 * calm;
+        for (let i = 0; i < n; i++) {
+          const up = Math.exp(-(((ax[i] - middle) / width) ** 2));
+          rr[i] *= 1 + much * up;
+          ay[i] -= lift * up; by[i] -= lift * up;
+        }
       }
 
       for (let i = 0; i < n; i++) {
+        // However fast it goes, a smear stays short enough to be told as one dot.
+        const long = Math.hypot(bx[i] - ax[i], by[i] - ay[i]), over = long > rr[i] * 1.4 ? 0.5 - (rr[i] * 0.7) / long : 0;
+        if (over > 0) {
+          const dx = (bx[i] - ax[i]) * over, dy = (by[i] - ay[i]) * over;
+          ax[i] += dx; ay[i] += dy; bx[i] -= dx; by[i] -= dy;
+        }
         paint.run[i * 4] = ax[i] * px; paint.run[i * 4 + 1] = ay[i] * px; paint.run[i * 4 + 2] = bx[i] * px; paint.run[i * 4 + 3] = by[i] * px;
         paint.kind[i * 2] = rr[i] * px; paint.kind[i * 2 + 1] = of[i] === plan.hot ? 1 : 0;
       }
 
       /* ---- figures: so many dots have arrived ---- */
       const amount = (k: number, g: number) => (here[k][g] === groups[g].count ? groups[g].value : here[k][g] * unit);
-      const { small, type, margin } = plan;
+      const { small, mid, type, margin } = plan;
       groups.forEach((g, i) => {
         tint = g.hot ? o.hot : o.ink;
         /* bars */
@@ -343,9 +414,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           const said = figure(amount(1, i));
           ctx.font = fontAt(plain, type.discFigure);
           if (plan.wide) {
-            const x = g.disc.x - g.disc.r + (g.disc.r < small ? 0 : small * 0.1);
-            line(said, x, plan.rail, type.discFigure, p);
-            name(g.label, x, plan.rail + small * 1.5, type.discName, Math.max(g.disc.r * 2, small * 2.4) + small * 0.4, p);
+            const x = g.disc.x - g.disc.r;
+            line(said, x, g.disc.foot + type.discFigure * 1.1, type.discFigure, p);
+            name(g.label, x, g.disc.foot + type.discFigure * 1.1 + type.discName * 1.35, type.discName, W * 0.3, p);
           } else {
             const y = g.disc.y + type.discFigure * 0.36;
             line(said, W - margin, y, type.discFigure, p, 'right');
@@ -355,21 +426,21 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         /* field */
         p = seen[TALLY_FIELD][i];
         if (p > 0) {
-          const { size, dot } = plan.field, said = `${g.label} ${withUnit(figure(amount(2, i)))}`.trim();
+          const { x, y, size, w, h } = g.head;
           ctx.font = fontAt(plain, size);
-          // Dots on their way along the row pass behind the name.
-          windows.push([g.head.x - 1, g.head.y + 1 - (dot + 2) * p, ctx.measureText(said).width + 2, (dot + 2) * p]);
-          tint = g.hot ? o.hot : o.ink;
-          line(said, g.head.x, g.head.y, size, p);
+          // What a hand pushes about passes behind the name.
+          windows.push([x - 1, y + plan.deepest * size - h * p, w + 2, h * p]);
+          line(`${g.label} ${withUnit(figure(amount(2, i)))}`.trim(), x, y, size, p);
         }
         /* coins */
         p = g.hot ? seen[TALLY_COINS][i] : 0;
         if (p > 0) {
-          const y = plan.coins.y - small * 0.9;
-          ctx.font = fontAt(plain, small);
-          line(g.label, margin + small * 0.1, y, small, p);
-          line(withUnit(figure(amount(3, i))), plan.coins.x + plan.coins.w / 2, y, small, p, 'center');
-          line(`${Number(((here[3][i] / n) * 100).toFixed(1))}%`, plan.coins.x + plan.coins.w - small * 0.1, y, small, p, 'right');
+          const y = plan.head, gap = plan.r[3] * (1 / o.size - 1);
+          ctx.font = fontAt(plain, mid);
+          const share = `${Number(((here[3][i] / n) * 100).toFixed(1))}%`, wide = ctx.measureText(share).width;
+          name(`${g.label} ${withUnit(figure(amount(3, i)))}`.trim(), plan.coins.x + gap, y, mid, plan.coins.w - gap * 2 - wide - mid, p);
+          ctx.font = fontAt(plain, mid);
+          line(share, plan.coins.x + plan.coins.w - gap, y, mid, p, 'right');
         }
         /* the word */
         p = seen[TALLY_WORD][i];
@@ -379,21 +450,18 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           line(g.label, margin, y, small, p);
           line(withUnit(figure(amount(4, i))), W - margin, y, small, p, 'right');
         } else if (p > 0 && g.hot) {
-          const y = plan.word.y + plan.word.h + small * 2.3;
-          ctx.font = fontAt(plain, small);
-          const said = `${g.label} ${withUnit(figure(amount(4, i)))}`, wide = ctx.measureText(said).width;
-          line(said, Math.min(plan.word.hotX, W - margin - wide), y, small, p);
+          ctx.font = fontAt(plain, mid);
+          const said = `${g.label} ${withUnit(figure(amount(4, i)))}`.trim(), wide = ctx.measureText(said).width;
+          name(said, Math.max(margin, Math.min(plan.word.hotX, W - margin - wide)), plan.word.y + plan.word.h + mid * 1.5, mid, W - margin * 2, p);
         }
       });
-      if (n) {
-        const landed = here[4].reduce((a, b) => a + b, 0), p = seen[TALLY_WORD][plan.hot];
+      // A word instead of the total: then the total stands under it, unless the name of the red share is in its place.
+      const p = n && o.word.trim() && !plan.table ? seen[TALLY_WORD][plan.hot] : 0;
+      if (p > 0) {
         tint = o.ink;
-        if (p > 0 && landed && !plan.table) {
-          ctx.font = fontAt(plain, small);
-          // At the left, unless the name of the red share stands there.
-          const said = withUnit(figure(landed === n ? sum : landed * unit)), left = plan.word.hotX - plan.word.x > ctx.measureText(said).width + small;
-          line(said, left ? plan.word.x : plan.word.x + plan.word.w, plan.word.y + plan.word.h + small * 2.3, small, p, left ? 'left' : 'right');
-        }
+        ctx.font = fontAt(plain, mid);
+        const said = withUnit(figure(sum)), left = plan.word.hotX - plan.word.x > ctx.measureText(said).width + mid;
+        line(said, left ? plan.word.x : plan.word.x + plan.word.w, plan.word.y + plan.word.h + mid * 1.5, mid, p, left ? 'left' : 'right');
       }
 
       if (mine?.gripped) {
@@ -407,15 +475,17 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       }
 
       /* ---- header ---- */
-      tint = o.ink;
-      const legend = n ? withUnit(figure(unit, unitPlaces)) : '';
-      ctx.font = fontAt(plain, small);
-      const wide = legend ? ctx.measureText(legend).width : 0;
-      line(legend, W - margin, plan.head, small, 1, 'right');
-      const bullet = legend ? [W - margin - wide - small * 0.8, plan.head - small * 0.36, small * 0.36] : null;
-      const [title, size] = tallyFit(ctx, o.title, plain, small, W - margin * 3 - wide);
-      ctx.font = fontAt(plain, size);
-      line(title, margin, plan.head, small, 1);
+      if (header > 0) {
+        tint = o.ink;
+        const legend = n ? `= ${withUnit(figure(unit, unitPlaces))}` : '';
+        ctx.font = fontAt(plain, small);
+        const wide = legend ? ctx.measureText(legend).width : 0;
+        line(legend, W - margin, plan.head, small, header, 'right');
+        if (legend) bullet = [W - margin - wide - small * 0.8, plan.head - small * 0.36, small * 0.36 * clamp(header * 1.5 - 0.5)];
+        const [title, size] = tallyFit(ctx, o.title, plain, small, W - margin * 3 - wide);
+        ctx.font = fontAt(plain, size);
+        line(title, margin, plan.head, small, header);
+      }
       paint.draw(n, windows, lines, bullet, px, o);
     },
     dispose: () => paint.dispose(),

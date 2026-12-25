@@ -12,6 +12,7 @@ import {
  *   # solid   . empty        r 7 L J  round corner (top left, top right, bottom left, bottom right)
  *   ^ _ [ ]   half cell      a b c d  diagonal, solid towards bottom right, bottom left, top left, top right
  *   - |       centred bar    n u ( )  solid with a half disc cut out: arch, bowl, bite from the right, from the left
+ *                            v m      half disc alone: hanging, standing
  */
 const moduleCodes: Record<string, number> = {
   '.': moduleCell(MODULE_VOID), '#': moduleCell(MODULE_VOID, 0, 1),
@@ -20,6 +21,7 @@ const moduleCodes: Record<string, number> = {
   '[': moduleCell(MODULE_BAR, 0), '^': moduleCell(MODULE_BAR, 1), ']': moduleCell(MODULE_BAR, 2), _: moduleCell(MODULE_BAR, 3),
   '|': moduleCell(MODULE_BELT, 0), '-': moduleCell(MODULE_BELT, 1),
   ')': moduleCell(MODULE_HALF, 0, 1), u: moduleCell(MODULE_HALF, 1, 1), '(': moduleCell(MODULE_HALF, 2, 1), n: moduleCell(MODULE_HALF, 3, 1),
+  v: moduleCell(MODULE_HALF, 1), m: moduleCell(MODULE_HALF, 3),
 };
 
 /** Five rows, then where and what to insert when the letter gets taller: "row index:cells", first the upper, then the lower. */
@@ -36,8 +38,8 @@ const moduleLetters: Record<string, string> = {
   J: '..# ..# ..# ..# LuJ',
   K: '#.# #ac ##. #db #.# 1:#.# 4:#.#',
   L: '#.. #.. #.. #.. #__',
-  M: '#b.a# #d#c# #...# #...# #...# 2:#...# 4:#...#',
-  N: '#n7 #.# #.# #.# #.#',
+  M: '#b.a# #duc# #.v.# #...# #...# 3:#...# 4:#...#',
+  N: '#..# #b.# #db# #.d# #..# 1:#..# 4:#..#',
   O: 'rn7 #.# #.# #.# LuJ',
   P: '#n7 #.# #uJ #.. #..',
   Q: 'rn7. #.#. #.#. #.#. Lu#_',
@@ -46,7 +48,7 @@ const moduleLetters: Record<string, string> = {
   T: '^#^ .#. .#. .#. .#.',
   U: '#.# #.# #.# #.# LuJ',
   V: '#.# #.# #.# #.# d#c',
-  W: '#...# #...# #...# #a#b# #c.d# 1:#...# 3:#...#',
+  W: '#...# #...# #.m.# #anb# #c.d# 1:#...# 2:#...#',
   X: '#.# d#c .#. a#b #.# 1:#.# 4:#.#',
   Y: '#.# #.# d#c .#. .#.',
   Z: '^^# .ac ac. #.. #__ 1:..#',
@@ -67,7 +69,7 @@ const moduleLetters: Record<string, string> = {
   '+': '... .#. ### .#. ... 0:... 5:...', '=': '.. -- .. -- .. 0:.. 5:..',
   '/': '..# .ac .#. ac. #.. 1:..# 4:#..',
   '%': 'r7..# LJ.ac ..ac. .acr7 ac.LJ 0:..... 5:.....',
-  '(': 'r^ #. #. #. L_', ')': '^7 .# .# .# _J', '&': 'rn7. #.#. )-(^ #.#. LuJ.',
+  '(': 'r^ #. #. #. L_', ')': '^7 .# .# .# _J', '&': 'rn7.. LuJ.. r#b.# #.d#c Lu#db 1:#.#.. 3:#.#.#',
   '×': '... b.a d#c a#b ... 0:... 5:...', '•': '.. r7 LJ .. ..', '·': '. . # . .',
 };
 const moduleTwins: Record<string, string> = { '’': "'", '‘': "'", '“': '"', '”': '"', '−': '-', '！': '!', '？': '?', '，': ',', '：': ':' };

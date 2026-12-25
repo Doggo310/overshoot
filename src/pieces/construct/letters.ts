@@ -10,7 +10,7 @@ type ConstructSpot = [number, number];
 export function constructLetters(text: string, font: string, aspect: number): ConstructShape | null {
   if (!text.trim()) return null;
   const long = 1100, w = aspect >= 1 ? long : long * aspect, h = aspect >= 1 ? long / aspect : long;
-  const block = fitText(text.trim(), { font, tracking: -0.025, leading: 0.9, align: 'center' }, { width: w, height: h, max: 900 });
+  const block = fitText(text.trim(), { font, tracking: 0.012, leading: 0.9, align: 'center' }, { width: w, height: h, max: 900 });
   const pad = Math.ceil(block.size * 0.25);
   const c = document.createElement('canvas');
   c.width = Math.ceil(block.width) + pad * 2;

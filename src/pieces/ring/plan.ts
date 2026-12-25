@@ -1,7 +1,6 @@
 import { clamp, distanceField, fontAt, graphemes, hash, isCjk, layoutText, mix, type TextBlock } from '../../core';
 
 export const RING_MAX = 12;
-export const RING_STRIPS = 14;
 /** Columns of the polar table: how finely a full turn is stored. */
 export const RING_TURN = 2048;
 const RING_ROWS = 768;
@@ -116,7 +115,11 @@ export function ringGlyph(said: string, font: string, half: readonly [number, nu
   }
   // Where the stage has room to spare, the letter moves over and the rings get the middle.
   const ink: [number, number] = [(w * k) / 2, (h * k) / 2];
-  const over = [0, 1].map((a) => { const room = Math.max(0, half[a] - margin - ink[a]); return clamp(-centre[a] * ink[a] * 0.6, -room, room); });
+  // On a tall stage it stands at the foot, so that the rings are cut by two sides and the empty part is one.
+  const over = [0, 1].map((a) => {
+    const room = Math.max(0, half[a] - margin - ink[a]);
+    return a && half[1] > half[0] * 1.3 ? room : clamp(-centre[a] * ink[a] * 0.6, -room, room);
+  });
   const box: RingGlyph['box'] = [over[0], over[1], (width / 2) * unit, (height / 2) * unit];
   return {
     field, width, height, box, ink: [over[0], over[1], ink[0], ink[1]],
@@ -141,14 +144,35 @@ export interface RingCut {
   voice: number[];
   /** When within its voice, in units of the track's own stagger. */
   turn: number[];
+  /** When it joins the target, 0 to 1, the red one last. */
+  join: number[];
   red: number;
+  /** The neighbour that is knocked off its place when the red one lands. */
+  late: number;
+  /** Scraps of the red ring that stay black: where that stretch begins and how long it is, in turns. */
+  scrap: [number, number];
   /** Running sum of ink along every circle, for motion blur of any length in two look-ups. */
   sums: Float32Array;
   rows: number;
 }
+interface RingRule { rings: number; uneven: number; cx: number; cy: number; seed: number; half: readonly [number, number] }
+/** How much ink a ring holds, and how much of the ring that is. */
+interface RingInk { ink: number[]; room: number[] }
 
-export function ringCut(g: RingGlyph, o: { rings: number; uneven: number; cx: number; cy: number; seed: number; half: readonly [number, number] }): RingCut {
+/** The same count and the same red ring for every word, so that one can turn into the other. */
+export function ringCuts(glyphs: readonly (RingGlyph | null)[], o: RingRule): (RingCut | null)[] {
   const n = clamp(Math.round(o.rings), 3, RING_MAX);
+  const raw = glyphs.map((g, k) => g && ringTable(g, { ...o, rings: n, seed: o.seed + 9 + k * 7 }));
+  // The red one has something to show, but is no closed ring; never the disc in the middle, never the rim.
+  const show = (i: number) => raw.reduce((a, c) => a + (c ? c.ink[i] * (1 - c.ink[i] / c.room[i]) ** 1.3 : 0), 0);
+  let red = Math.min(1, n - 1);
+  for (let i = 1; i < n - 1; i++) if (show(i) > show(red)) red = i;
+  return raw.map((c, k) => c && ringRoles(c, red, o.half, o.seed + 9 + k * 7));
+}
+
+type RingTable = Pick<RingCut, 'centre' | 'edge' | 'count' | 'sums' | 'rows'> & RingInk;
+function ringTable(g: RingGlyph, o: RingRule): RingTable {
+  const n = o.rings;
   const centre: [number, number] = [g.ink[0] + o.cx * g.ink[2], g.ink[1] + o.cy * g.ink[3]];
   // As far as there is ink.
   let far = 0;
@@ -164,7 +188,7 @@ export function ringCut(g: RingGlyph, o: { rings: number; uneven: number; cx: nu
   for (let i = 0, s = 0; i < n; i++) edge[i + 1] = ((s += wide[i]) / all) * far;
 
   const rows = RING_ROWS, sums = new Float32Array(rows * (RING_TURN + 1));
-  const inkOf = new Array<number>(n).fill(0), roomOf = new Array<number>(n).fill(1e-6);
+  const ink = new Array<number>(n).fill(0), room = new Array<number>(n).fill(1e-6);
   for (let j = 0; j < rows; j++) {
     const r = ((j + 0.5) / rows) * far, soft = Math.max((r * Math.PI * 2) / RING_TURN, far / rows);
     let ring = 0;
@@ -175,37 +199,70 @@ export function ringCut(g: RingGlyph, o: { rings: number; uneven: number; cx: nu
       s += g.cover(centre[0] + Math.cos(a) * r, centre[1] + Math.sin(a) * r, soft);
       sums[j * (RING_TURN + 1) + i + 1] = s;
     }
-    inkOf[ring] += s * r;
-    roomOf[ring] += RING_TURN * r;
+    ink[ring] += s * r;
+    room[ring] += RING_TURN * r;
   }
-  // The red one has something to show, but is no closed ring; never the disc in the middle, never the rim.
-  const show = (i: number) => { const full = inkOf[i] / roomOf[i]; return inkOf[i] * (1 - full) ** 1.3; };
-  let red = Math.min(1, n - 1);
-  for (let i = 1; i < n - 1; i++) if (show(i) > show(red)) red = i;
+  return { centre, edge, count: n, sums, rows, ink, room };
+}
 
-  const voice: number[] = [], turn: number[] = [];
+function ringRoles(c: RingTable, red: number, half: readonly [number, number], seed: number): RingCut {
+  const { centre, edge, count: n, sums, rows } = c;
+  const voice: number[] = [], turn: number[] = [], join: number[] = [];
   const others = Array.from({ length: n }, (_, i) => i).filter((i) => i !== red);
-  const away = ringAway({ centre, edge, count: n, sums, rows, red }, o.half, o.seed);
+  const scrap = ringScrap(c, red);
+  const away = ringAway({ ...c, red, scrap }, half, seed);
   for (let i = 0; i < n; i++) {
     const k = others.indexOf(i), third = Math.min(2, Math.floor((k / others.length) * 3));
     voice.push(i === red ? 3 : 2 - third);
     turn.push(0);
+    join.push(i === red ? 1 : (0.72 * k) / Math.max(1, others.length - 1));
   }
   for (let v = 0; v < 3; v++) {
     const mine = others.filter((i) => voice[i] === v);
     // The rim goes first among the heavy; elsewhere the order is mixed. The rests between them are unequal.
-    mine.sort((a, b) => (v === 0 ? b - a : hash(a, o.seed, 7) - hash(b, o.seed, 7)));
+    mine.sort((a, b) => (v === 0 ? b - a : hash(a, seed, 7) - hash(b, seed, 7)));
     mine.forEach((i, k) => { turn[i] = [0, 1, 1.55, 2.6][k] ?? k; });
   }
-  return { centre, edge, count: n, away, voice, turn, red, sums, rows };
+  let late = red ? red - 1 : 0;
+  for (const i of [red - 2, red + 1, red + 2]) if (i > 0 && i < n && c.ink[i] > c.ink[late]) late = i;
+  return { centre, edge, count: n, away, voice, turn, join, red, late, scrap, sums, rows };
+}
+
+const RING_BINS = 256;
+/** Small pieces of the red ring, far from its main one, would look like a mistake in red. */
+function ringScrap(c: RingTable, red: number): [number, number] {
+  const ink = new Array<number>(RING_BINS).fill(0), k = RING_TURN / RING_BINS, far = c.edge[c.count];
+  for (let j = 0; j < c.rows; j++) {
+    const r = ((j + 0.5) / c.rows) * far;
+    if (r <= c.edge[red] || r >= c.edge[red + 1]) continue;
+    for (let b = 0, at = j * (RING_TURN + 1); b < RING_BINS; b++) ink[b] += (c.sums[at + (b + 1) * k] - c.sums[at + b * k]) * r;
+  }
+  const gap = ink.findIndex((v) => v <= 0);
+  if (gap < 0) return [0, 0];
+  // Pieces, going round from a gap.
+  const pieces: { a: number; b: number; ink: number }[] = [];
+  for (let q = 1; q <= RING_BINS; q++) {
+    const v = ink[(gap + q) % RING_BINS], open = pieces[pieces.length - 1];
+    if (v <= 0) continue;
+    if (open && open.b === q) { open.b = q + 1; open.ink += v; } else pieces.push({ a: q, b: q + 1, ink: v });
+  }
+  const most = Math.max(...pieces.map((p) => p.ink)), big = pieces.filter((p) => p.ink > 0.3 * most);
+  let best: [number, number] = [0, 0];
+  big.forEach((p, i) => {
+    const next = big[(i + 1) % big.length], end = i + 1 < big.length ? next.a : next.a + RING_BINS;
+    const small = pieces.some((s) => (s.a >= p.b && s.b <= end) || (s.a + RING_BINS >= p.b && s.b + RING_BINS <= end));
+    if (small && end - p.b > best[1] * RING_BINS) best = [((gap + p.b) % RING_BINS) / RING_BINS, (end - p.b) / RING_BINS];
+  });
+  return best;
 }
 
 /**
  * The first picture. Each ring is turned to where its ink stays on the stage, lands where the stage is still empty,
  * and does not run on into its neighbour's: from the rim inwards, best place first, the seed deciding between good ones.
  */
-function ringAway(c: Pick<RingCut, 'centre' | 'edge' | 'count' | 'sums' | 'rows' | 'red'>, half: readonly [number, number], seed: number): number[] {
+function ringAway(c: Pick<RingCut, 'centre' | 'edge' | 'count' | 'sums' | 'rows' | 'red' | 'scrap'>, half: readonly [number, number], seed: number): number[] {
   const n = c.count, far = c.edge[n], bins = 96, cells = 6;
+  const scrap = (b: number) => { const a = (b + 0.5) / bins - c.scrap[0]; return a - Math.floor(a) < c.scrap[1]; };
   const taken = new Float32Array(cells * cells);
   const row = (r: number) => clamp(Math.floor((r / far) * c.rows), 0, c.rows - 1) * (RING_TURN + 1);
   const part = (r: number, b: number) => { const at = row(r), k = RING_TURN / bins; return (c.sums[at + (b + 1) * k] - c.sums[at + b * k]) / k; };
@@ -224,7 +281,7 @@ function ringAway(c: Pick<RingCut, 'centre' | 'edge' | 'count' | 'sums' | 'rows'
         const a = ((b + q + 0.5) / bins) * Math.PI * 2;
         const u = (c.centre[0] + Math.cos(a) * radii[k] + half[0]) / (2 * half[0]), w = (c.centre[1] + Math.sin(a) * radii[k] + half[1]) / (2 * half[1]);
         if (u < 0 || w < 0 || u >= 1 || w >= 1) return;
-        seen += v * radii[k];
+        seen += v * radii[k] * (i === c.red && scrap(b) ? -4 : 1);
         fresh += (v * radii[k]) / (1 + taken[Math.floor(w * cells) * cells + Math.floor(u * cells)]);
       }));
       if (outer) for (let b = 0; b < bins; b++) { const v = edgeInk[(b - q + bins) % bins], w = outer[b]; meet += v * w; joint += Math.min(1, v + w); }
@@ -242,41 +299,4 @@ function ringAway(c: Pick<RingCut, 'centre' | 'edge' | 'count' | 'sums' | 'rows'
     away[i] = ((q > bins / 2 ? q - bins : q) / bins) * Math.PI * 2;
   }
   return away;
-}
-
-/** The other cut: straight strips, each a drawer with this picture in one half and the next one in the other. */
-export interface RingStrips {
-  count: number;
-  /** Direction the drawers run in. */
-  dir: [number, number];
-  cut: Float32Array;
-  /** Which way, how far it is pulled at first, and when. */
-  side: number[];
-  give: number[];
-  turn: number[];
-  /** From the middle of one picture to the middle of the next, and to where the one ends and the other begins. */
-  reach: number;
-  joint: number;
-}
-
-export function ringStrips(half: readonly [number, number], count: number, seed: number): RingStrips {
-  const n = clamp(Math.round(count), 3, RING_STRIPS);
-  const a = (half[0] > half[1] * 1.15 ? -64 : -28) * (Math.PI / 180);
-  const dir: [number, number] = [Math.cos(a), Math.sin(a)];
-  const across = Math.abs(dir[1]) * half[0] + Math.abs(dir[0]) * half[1], along = Math.abs(dir[0]) * half[0] + Math.abs(dir[1]) * half[1];
-  const wide = Array.from({ length: n }, (_, i) => 0.55 + 1.1 * hash(i, seed, 21));
-  const all = wide.reduce((x, y) => x + y, 0);
-  const cut = new Float32Array(RING_STRIPS + 1).fill(1e3);
-  cut[0] = -across - 0.02;
-  for (let i = 0, s = 0; i < n; i++) cut[i + 1] = i === n - 1 ? across + 0.02 : -across + ((s += wide[i]) / all) * across * 2;
-  const order = Array.from({ length: n }, (_, i) => i).sort((x, y) => hash(x, seed, 22) - hash(y, seed, 22));
-  const side: number[] = [], give: number[] = [], turn: number[] = [];
-  let way = 1;
-  for (let i = 0; i < n; i++) {
-    if (hash(i, seed, 23) > 0.18) way = -way;
-    side.push(way);
-    give.push(0.35 + 1.1 * hash(i, seed, 24));
-    turn.push((order.indexOf(i) / Math.max(1, n - 1)) ** 1.5);
-  }
-  return { count: n, dir, cut, side, give, turn, joint: along + 0.03, reach: along * 2 + 0.55 };
 }

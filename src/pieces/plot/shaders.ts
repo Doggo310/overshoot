@@ -50,8 +50,8 @@ layout(location = 0) in vec2 corner;
 layout(location = 1) in vec4 bar;    // both ends, px on the canvas
 layout(location = 2) in vec4 form;   // half widths at both ends, radius of the disc on the far end, angle
 layout(location = 3) in vec4 mask;   // which channel takes the part, which its rim
-layout(location = 4) in vec4 share;   // weight; a loop run through in that moment: radius (px), first angle, sweep
-layout(location = 5) in vec2 gait;    // px between this moment and the next, at both ends
+layout(location = 4) in float share;  // weight
+layout(location = 5) in vec4 gait;    // px between this moment and the next, at both ends: across the bar, and in all
 uniform vec2 halfs;
 uniform float rim;
 out vec2 at;
@@ -59,93 +59,48 @@ out vec4 shape;
 out vec2 turn;
 out vec4 into;
 out float part;
-out vec3 loop;
-out vec2 step_;
+out vec4 pace;
 void main() {
   vec2 e = bar.zw - bar.xy;
   float l = length(e);
   vec2 u = l > 1e-4 ? e / l : vec2(1.0, 0.0);
-  float more = rim + 1.0 + share.y + max(gait.x, gait.y) * 0.5, r = max(max(form.x, form.y), form.z) + more;
+  float more = rim + 1.0 + max(gait.z, gait.w) * 0.5, r = max(max(form.x, form.y), form.z) + more;
   at = vec2(mix(-form.x - more, l + max(form.y, form.z) + more, corner.x), (corner.y * 2.0 - 1.0) * r);
   vec2 p = bar.xy + u * at.x + vec2(-u.y, u.x) * at.y;
   shape = vec4(l, form.xyz);
-  step_ = gait;
+  pace = gait;
   // The half moon keeps its own angle, whatever the bar does.
   vec2 h = vec2(cos(form.w), sin(form.w));
   turn = vec2(dot(h, u), dot(h, vec2(-u.y, u.x)));
-  into = mask; part = share.x;
-  // Angles from the bar's own direction.
-  loop = vec3(share.y, share.z - atan(u.y, u.x), share.w);
+  into = mask; part = share;
   gl_Position = vec4((p / halfs - 1.0) * vec2(1.0, -1.0), 0.0, 1.0);
 }`;
 export const plotPartFrag = `#version 300 es
 precision highp float;
-in vec2 at; in vec4 shape; in vec2 turn; in vec4 into; in float part; in vec3 loop; in vec2 step_;
+in vec2 at; in vec4 shape; in vec2 turn; in vec4 into; in float part; in vec4 pace;
 uniform float rim;
-uniform float hoop;   // width of the rotor's rim; below zero when the rotor is a blur
+uniform float hoop;   // width of the rotor's rim
 out vec4 o;
-const float TAU = 6.2831853;
-/** Angle covered up to x by the arc of half width h around zero, on every round. */
-float plotArc(float x, float h) { float n = floor(x / TAU + 0.5); return n * 2.0 * h + clamp(x - n * TAU, -h, h); }
-/** Share of the sweep in which the loop's point lies more than c radii out in the direction a. */
-float plotOut(float c, float a) {
-  float h = acos(clamp(c, -1.0, 1.0)), from = loop.y - a;
-  return (plotArc(from + loop.z, h) - plotArc(from, h)) / loop.z;
-}
-/** Time a strip of half width w, moved along the loop, spends over a place at distance y from its middle. */
-float plotStrip(float y, float w) {
-  if (abs(y) > w + loop.x + 1.0) return 0.0;
-  float sum = 0.0;
-  for (int i = 0; i < 3; i++) {
-    float e = (float(i) - 1.0) * 0.34;
-    sum += plotOut((y - w + e) / loop.x, TAU * 0.25) - plotOut((y + w + e) / loop.x, TAU * 0.25);
-  }
-  return sum / 3.0;
-}
-/** The same for a disc of radius r around the moving point, seen from q. */
-float plotRound(vec2 q, float r) {
-  if (r <= 0.0) return 0.0;
-  float d = max(length(q), 1e-3), a = atan(q.y, q.x + 1e-6), sum = 0.0;
-  if (abs(d - loop.x) > r + 1.0) return 0.0;
-  for (int i = 0; i < 3; i++) {
-    float e = r + (float(i) - 1.0) * 0.34;
-    float c = (d * d + loop.x * loop.x - e * e) / (2.0 * d * loop.x);
-    sum += c >= 1.0 ? 0.0 : c <= -1.0 ? 1.0 : plotOut(c, a);
-  }
-  return sum / 3.0;
-}
+/** A band that reaches from its edge (d = 0) inwards to d = -across, softened over that many px. Any number of them side by side add up to an even tone. */
+float plotBand(float d, float across, float soft) { return clamp(0.5 - d / soft, 0.0, 1.0) - clamp(0.5 - (d + across) / soft, 0.0, 1.0); }
 void main() {
   float l = max(shape.x, 1e-3), y = abs(at.y);
-  float black, clear;
-  if (loop.x > 0.0) {
-    // The part ran along a loop: how long was it over this place?
-    if (y > max(max(shape.y, shape.z), shape.w) + rim + loop.x + 1.0) discard;
-    float w = mix(shape.y, shape.z, clamp(at.x / l, 0.0, 1.0));
-    vec2 far = at - vec2(shape.x, 0.0);
-    float tip = max(shape.z, shape.w);
-    float ends = shape.x > 0.01 ? plotOut(far.x / loop.x, 0.0) * (1.0 - plotOut(at.x / loop.x, 0.0)) : 0.0;
-    black = max(plotStrip(at.y, w) * ends, max(plotRound(far, tip), plotRound(at, shape.y)));
-    clear = max(black, max(plotStrip(at.y, w + rim) * ends, max(plotRound(far, tip + rim), plotRound(at, shape.y + rim))));
-  } else {
-    // A round-ended bar whose width runs from one end to the other.
-    float k = (shape.y - shape.z) / l, a = sqrt(max(1.0 - k * k, 0.0));
-    vec2 q = vec2(at.x, y);
-    float along = q.x * a - q.y * k;
-    float d = along < 0.0 ? length(q) - shape.y : along > l * a ? length(q - vec2(l, 0.0)) - shape.z : dot(q, vec2(k, a)) - shape.y;
-    // Edges are as soft as the way to the next moment is long: the moments join into one smear without a seam.
-    float soft = max(1.0, mix(step_.x, step_.y, clamp(at.x / l, 0.0, 1.0)));
-    black = clamp(0.5 - d / soft, 0.0, 1.0);
-    clear = clamp(0.5 + (rim - d) / soft, 0.0, 1.0);
-    if (shape.w > 0.0) {
-      vec2 e = at - vec2(shape.x, 0.0);
-      float r = length(e) - shape.w, far = max(1.0, step_.y);
-      float inside = clamp(0.5 - r / far, 0.0, 1.0);
-      // At full speed the half moon is an even grey.
-      float moon = hoop < 0.0 ? 0.5 : clamp(0.5 - dot(e, turn), 0.0, 1.0);
-      float ring = clamp(0.5 + (r + abs(hoop)) / far, 0.0, 1.0) * min(1.0, 2.0 * abs(hoop) / far);
-      black = mix(black, hoop == 0.0 ? 1.0 : max(moon, ring), inside);
-      clear = max(clear, clamp(0.5 + (rim - r) / far, 0.0, 1.0));
-    }
+  // A round-ended bar whose width runs from one end to the other.
+  float k = (shape.y - shape.z) / l, a = sqrt(max(1.0 - k * k, 0.0));
+  vec2 q = vec2(at.x, y);
+  float along = q.x * a - q.y * k;
+  float d = along < 0.0 ? length(q) - shape.y : along > l * a ? length(q - vec2(l, 0.0)) - shape.z : dot(q, vec2(k, a)) - shape.y;
+  // Edges are as soft as the way to the next moment is long: the moments join into one smear without a seam.
+  float soft = max(1.0, along < 0.0 ? pace.z : along > l * a ? pace.w : mix(pace.x, pace.y, along / (l * a)));
+  float w = 2.0 * mix(shape.y, shape.z, clamp(at.x / l, 0.0, 1.0));
+  float black = plotBand(d, w, soft), clear = plotBand(d - rim, w + 2.0 * rim, soft);
+  if (shape.w > 0.0) {
+    vec2 e = at - vec2(shape.x, 0.0);
+    float r = length(e) - shape.w, far = max(1.0, pace.w);
+    float inside = clamp(0.5 - r / far, 0.0, 1.0);
+    float moon = hoop > 0.0 ? clamp(0.5 - dot(e, turn) / far, 0.0, 1.0) : 1.0;
+    black = black * (1.0 - inside) + max(moon * inside, hoop > 0.0 ? plotBand(r, hoop, far) : 0.0);
+    clear = max(clear, clamp(0.5 + (rim - r) / far, 0.0, 1.0));
   }
   o = (into * black + vec4(0.0, into.xyz) * clear) * part;
 }`;
@@ -189,8 +144,9 @@ void main() {
   vec4 a = min(texture(low, uv) * 1.06, 1.0), b = min(texture(high, uv) * 1.06, 1.0);
   m = m * (1.0 - a.y) + a.x;
   m = m * (1.0 - a.w) + a.z;
-  m = m * (1.0 - b.y) + b.x;
-  m = m * (1.0 - b.w) + b.z;
+  // Both arms end on the pen: they meet nowhere else, so there they are one.
+  m = m * (1.0 - max(b.y, b.w));
+  m = 1.0 - (1.0 - m) * (1.0 - b.x) * (1.0 - b.z);
   o = vec4(ink, 1.0) * clamp(m, 0.0, 1.0);
 }`;
 
@@ -211,8 +167,9 @@ void main() {
 export const plotBlotFrag = `#version 300 es
 precision highp float;
 uniform sampler2D sheet;
+uniform vec4 color;
 out vec4 o;
-void main() { o = texelFetch(sheet, ivec2(gl_FragCoord.xy), 0); }`;
+void main() { o = color * texelFetch(sheet, ivec2(int(gl_FragCoord.x), textureSize(sheet, 0).y - 1 - int(gl_FragCoord.y)), 0).r; }`;
 
 /** The drawn sheet, on its way out: moved, a little askew, smeared along its way. A fresh one lies below. */
 export const plotSheetFrag = `#version 300 es
@@ -223,6 +180,7 @@ uniform vec2 size;
 uniform vec3 move;    // px to the side so far, px while the shutter is open, px of paper beyond the frame
 uniform vec2 lean;    // sine and cosine of the angle
 uniform vec3 trim;
+uniform vec3 ink;
 uniform float hair;   // the cut edge of the sheet, px
 uniform float taps;
 out vec4 o;
@@ -232,15 +190,15 @@ vec2 plotBack(vec2 p) {
 }
 void main() {
   vec2 p = vec2(uv.x + move.x / size.x, 1.0 - uv.y) * size;
-  vec4 sum = vec4(0.0);
+  float sum = 0.0;
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   for (int i = 0; i < 16; i++) {
     if (float(i) >= taps) break;
     vec2 q = plotBack(p + vec2(move.y * ((float(i) + grain) / taps - 0.5), 0.0));
-    vec4 c = textureLod(sheet, vec2(q.x, size.y - q.y) / size, 0.0);
+    float c = textureLod(sheet, q / size, 0.0).r;
     if (q.x > 0.0 && q.y > 0.0 && q.x < size.x && q.y < size.y) sum += c;
   }
-  o = sum / taps;
+  o = vec4(ink, 1.0) * (sum / taps);
   // The edge is a line: its smear is an even band.
   float d = size.x + move.z - plotBack(p).x, w = move.y + 1.0;
   float cut = (clamp(d + w * 0.5, 0.0, hair) - clamp(d - w * 0.5, 0.0, hair)) / w;

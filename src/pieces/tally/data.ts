@@ -1,3 +1,5 @@
+import { TALLY_ROWS } from './plan';
+
 /** One row of the visitor's data. */
 export interface TallyRow { label: string; value: number }
 export interface TallyData {
@@ -19,7 +21,7 @@ export function tallyRead(source: string): TallyData {
   const marks = new Map<string, number>();
   let before = '';
   for (const raw of source.normalize('NFKC').split('\n')) {
-    if (rows.length === 8) break;
+    if (rows.length === TALLY_ROWS) break;
     const line = raw.trim();
     let label = '', figure = '', sign = '', unit = '';
     const end = tallyLast.exec(line);

@@ -8,6 +8,8 @@ export const TALLY_BARS = 0, TALLY_DISCS = 1, TALLY_FIELD = 2, TALLY_COINS = 3, 
 export const TALLY_FALL = 0.46, TALLY_FILL = 0.44;
 /** Delays run from 0 to this many steps; the score says how long a step is. */
 export const TALLY_STEPS = 100;
+/** So many rows at most. */
+export const TALLY_ROWS = 9;
 
 export interface TallyGroup {
   label: string;
@@ -17,8 +19,10 @@ export interface TallyGroup {
   from: number;
   hot: boolean;
   bar: { x: number; w: number };
-  disc: { x: number; y: number; r: number };
-  head: { x: number; y: number };
+  /** foot: the shelf that it stands on, on a wide stage. */
+  disc: { x: number; y: number; r: number; foot: number };
+  /** Its name in the field: left end, baseline, size, and the block cut out for it. */
+  head: { x: number; y: number; size: number; w: number; h: number };
 }
 export interface TallyPlan {
   n: number;
@@ -33,21 +37,28 @@ export interface TallyPlan {
   r: number[];
   /** When a dot leaves for a pose, in steps. */
   lag: Float32Array[];
-  /** Where the crowd lines up, out of the picture, before it pours into the word. */
-  queue: { x: Float32Array; y: Float32Array };
+  /**
+   * The wall: the enlarged row stands on a grid, and the crowd continues that grid on both sides, out of the picture.
+   * Stepping back brings it into view. x and y are where a dot stands in the wall; ax, ay the middle of the row there, bx, by
+   * its middle in the word, and p, q the distance between dots before and after.
+   */
+  wall: { x: Float32Array; y: Float32Array; ax: number; ay: number; bx: number; by: number; p: number; q: number };
   /** Share of the longest fall that a dot has to go. */
   drop: Float32Array;
   margin: number;
   /** Baseline of the header, size of small print and of the figures over the bars. */
   head: number;
   small: number;
+  /** Size of the line over the coins and under the word. */
+  mid: number;
   /** Sizes of names and figures under and over the bars, and with the discs. */
   type: { barName: number; barFigure: number; discName: number; discFigure: number };
   bars: { base: number; pitch: number; columns: number };
   wide: boolean;
-  /** Fixed lines for the labels of the discs: a row below them, or a column beside them. */
+  /** On a tall stage: left edge of the names beside the discs. */
   rail: number;
-  field: { size: number; dot: number };
+  /** How far the names reach below their baseline, as a share of their size. */
+  deepest: number;
   coins: { x: number; y: number; w: number; h: number };
   word: { x: number; y: number; w: number; h: number; hotX: number; hotW: number };
   /** Room under the word for the whole table, on a tall stage. */
@@ -75,7 +86,7 @@ export function tallyPlan(b: TallyBrief): TallyPlan {
   const { width: W, height: H, size } = b;
   const n = b.counts.reduce((a, c) => a + c, 0);
   const margin = clamp(Math.min(W, H) * 0.056, 12, 72);
-  const small = clamp(Math.sqrt(W * H) * 0.0205, 10, 34), large = small * 2.3;
+  const small = clamp(Math.sqrt(W * H) * 0.029, 11, 48), large = small * 1.9, mid = small * 1.5;
   const wide = W >= H * 0.95;
   const head = margin + small * 0.74, top = head + margin * 0.85;
   const groups: TallyGroup[] = [];
@@ -83,7 +94,7 @@ export function tallyPlan(b: TallyBrief): TallyPlan {
   let from = 0;
   b.rows.forEach((row, g) => {
     of.fill(g, from, from + b.counts[g]);
-    groups.push({ label: row.label, value: row.value, count: b.counts[g], from, hot: g === b.hot, bar: { x: 0, w: 0 }, disc: { x: 0, y: 0, r: 0 }, head: { x: 0, y: 0 } });
+    groups.push({ label: row.label, value: row.value, count: b.counts[g], from, hot: g === b.hot, bar: { x: 0, w: 0 }, disc: { x: 0, y: 0, r: 0, foot: 0 }, head: { x: 0, y: 0, size: 0, w: 0, h: 0 } });
     from += b.counts[g];
   });
   const make = () => Array.from({ length: 6 }, () => new Float32Array(n));
@@ -112,75 +123,119 @@ export function tallyPlan(b: TallyBrief): TallyPlan {
   });
   r[0] = r[5] = (pitch * size) / 2;
 
-  /* ---- discs: area is the figure ---- */
-  const live = groups.filter((g) => g.count), roots = live.reduce((s, g) => s + Math.sqrt(g.count), 0) || 1;
-  const across = wide ? inner : H - margin - top, over = wide ? H - margin - top - large * 2.6 : inner * 0.56;
-  const c = Math.min((across - (live.length - 1) * small * 0.35) / (2 * roots), over / (2 * Math.sqrt(most)));
-  const between = live.length > 1 ? (across - 2 * c * roots) / (live.length - 1) : 0;
-  const biggest = c * Math.sqrt(most);
-  let along = wide ? margin : top;
-  const axis = wide ? top + (H - margin - top - large * 2.6) / 2 + small * 0.4 : margin + biggest;
-  for (const g of live) {
-    const R = c * Math.sqrt(g.count);
-    g.disc = wide ? { x: live.length > 1 ? along + R : W / 2, y: axis, r: R } : { x: axis, y: live.length > 1 ? along + R : (top + H - margin) / 2, r: R };
-    along += R * 2 + between;
-  }
+  const ink = (said: string, size: number) => (measurer(b.plain, 100).measureText(said).width * size) / 100;
   const type = { barName: small, barFigure: large, discName: small, discFigure: large };
   const fit = (said: readonly string[], widths: readonly number[], size: number, least: number) => {
     let s = size;
-    said.forEach((w, i) => { if (w) s = Math.min(s, (widths[i] * 100) / Math.max(1e-6, measurer(b.plain, 100).measureText(w).width)); });
+    said.forEach((w, i) => { if (w) s = Math.min(s, (widths[i] * size) / Math.max(1e-6, ink(w, size))); });
     return Math.max(least, s);
   };
   const names = groups.map((g) => g.label), slot = groups.map((g, i) => (i < G - 1 ? step - small * 0.5 : G > 1 ? g.bar.w : inner));
   type.barName = fit(names, slot, small, small * 0.72);
   type.barFigure = fit(b.figures, slot, large, small * 0.72);
-  const plots = groups.map((g, i) => (wide ? (groups.slice(i + 1).find((q) => q.count)?.disc.x ?? W - margin + groups[i].disc.r) - (groups.slice(i + 1).find((q) => q.count)?.disc.r ?? 0) - g.disc.x + g.disc.r - small * 0.4 : inner));
-  type.discName = fit(names.map((w, i) => (groups[i].count ? w : '')), plots, wide ? small : large * 0.72, small * 0.72);
-  type.discFigure = fit(b.figures.map((w, i) => (groups[i].count ? w : '')), plots, wide ? large : large * 0.72, small * 0.72);
-  const rail = wide ? axis + biggest + large * 1.3 : margin + biggest * 2 + small * 1.6;
 
-  /* ---- field: a paragraph set in dots, the largest first; each row's name runs in like a headword ---- */
-  const cap = measurer(b.plain, 100).measureText('H').actualBoundingBoxAscent / 100 || 0.72;
+  /* ---- discs: area is the figure. They stand on one shelf or two, whichever lets them grow largest ---- */
+  const live = groups.filter((g) => g.count), roots = live.map((g) => 2 * Math.sqrt(g.count));
+  const seen = groups.map((_, i) => i).filter((i) => groups[i].count);
+  type.discName = fit(seen.map((i) => names[i]), seen.map(() => inner * (wide ? 0.3 : 0.4)), wide ? small : large * 0.8, small * 0.72);
+  type.discFigure = fit(seen.map((i) => b.figures[i]), seen.map(() => inner * (wide ? 0.3 : 0.25)), wide ? large : large * 0.8, small * 0.72);
+  if (wide && live.length) {
+    const said = seen.map((i) => Math.min(inner * 0.3, Math.max(ink(names[i], type.discName), ink(b.figures[i], type.discFigure))));
+    const under = type.discFigure * 1.1 + type.discName * 1.35, aside = small * 0.8, apart = small * 1.2, room = H - margin - top;
+    const cell = (k: number, c: number) => Math.max(roots[k] * c, said[k]);
+    const row = (from: number, to: number, c: number) => { let w = 0; for (let k = from; k < to; k++) w += cell(k, c) + (k > from ? aside : 0); return w; };
+    const tallest = (from: number, to: number) => Math.max(...roots.slice(from, to));
+    // A layout: how many stand alone at the left, as high as the picture (none or one), and where the second shelf begins.
+    let best = { c: 0, alone: 0, cut: live.length }, worth = 0;
+    for (const alone of live.length > 2 && roots[0] >= tallest(0, live.length) ? [0, 1] : [0]) for (let cut = alone + 1; cut <= live.length; cut++) {
+      if (alone && cut === live.length) continue;
+      const two = cut < live.length, left = (c: number) => (alone ? cell(0, c) + aside : 0);
+      const fits = (c: number) => left(c) + Math.max(row(alone, cut, c), two ? row(cut, live.length, c) : 0) <= inner
+        && (alone ? roots[0] * c + under : 0) <= room && tallest(alone, cut) * c + under + (two ? tallest(cut, live.length) * c + under + apart : 0) <= room;
+      let c = 0;
+      for (let half = Math.max(W, H); half > 0.01; half /= 2) if (fits(c + half)) c += half;
+      // One line reads best: two have to earn it, and a giant beside them even more.
+      const merit = c * (alone ? 0.8 : two ? 0.9 : 1);
+      if (merit > worth) { worth = merit; best = { c, alone, cut }; }
+    }
+    const { c, alone, cut } = best, two = cut < live.length;
+    const stand = (from: number, to: number, x0: number, foot: number) => {
+      const free = margin + inner - x0 - row(from, to, c), gap = aside + (to - from > 1 ? Math.min(free / (to - from - 1), small * 6) : 0);
+      for (let k = from, x = x0; k < to; x += cell(k, c) + gap, k++) live[k].disc = { x: x + (roots[k] * c) / 2, y: foot - (roots[k] * c) / 2, r: (roots[k] * c) / 2, foot };
+    };
+    const upper = tallest(alone, cut) * c, high = two ? upper + under + apart + tallest(cut, live.length) * c : upper;
+    const all = Math.max(high, alone ? roots[0] * c : 0) + under, foot = top + (room + all) / 2 - under;
+    const x0 = margin + (alone ? cell(0, c) + aside : 0);
+    if (alone) stand(0, 1, margin, foot);
+    stand(alone, cut, x0, two ? foot - high + upper : foot);
+    if (two) stand(cut, live.length, x0, foot);
+  } else if (live.length) {
+    const sum = roots.reduce((a, b) => a + b, 0), across = H - margin - top, few = live.length - 1;
+    const c = Math.min((across - few * small * 0.35) / sum, (inner * 0.56) / Math.max(...roots)), between = few ? (across - c * sum) / few : 0;
+    const axis = margin + (c * Math.max(...roots)) / 2;
+    let along = top;
+    live.forEach((g, k) => {
+      const R = (roots[k] * c) / 2;
+      g.disc = { x: axis, y: few ? along + R : (top + H - margin) / 2, r: R, foot: 0 };
+      along += R * 2 + between;
+    });
+  }
+  const rail = margin + Math.max(0, ...groups.map((g) => g.disc.r)) * 2 + small * 1.2;
+
+  /* ---- field: set like a page. The largest comes first, each on a new line; its name is an initial, cut into the block as
+     many lines deep as the row is heavy. ---- */
   const rank = groups.map((_, i) => i).sort((p, q) => groups[q].count - groups[p].count || p - q).filter((i) => groups[i].count);
+  const inks = b.heads.map((w) => measurer(b.plain, 100).measureText(w)), wides = inks.map((m) => m.width / 100);
+  const deepest = Math.max(0, ...rank.map((i) => inks[i].actualBoundingBoxDescent / 100)), tall = Math.max(0.6, ...rank.map((i) => inks[i].actualBoundingBoxAscent / 100)) + deepest;
   const floor = H - margin;
-  let field = { size: 10, dot: 1 };
   const set = (cols: number): number => {
-    const p = inner / cols, dot = p * size;
-    let type = dot / cap;
-    const wides = rank.map((i) => measurer(b.plain, 100).measureText(b.heads[i]).width / 100);
-    type = Math.min(type, (inner * 0.92) / Math.max(1e-6, ...wides));
-    let col = 0, row = 0;
-    const spots: [number, number][] = [];
-    rank.forEach((i, k) => {
-      const w = wides[k] * type, air = Math.max(type * 0.05, type * 0.24 - (p - dot));
-      let cells = Math.ceil((w + air * 2) / p);
-      if (col + cells > cols) { col = 0; row++; }
-      if (!col) cells = Math.min(cols, Math.ceil((w + air) / p));
-      const lead = col ? (cells * p - w) / 2 - (p - dot) / 2 : 0;
-      spots.push([col * p + lead + (p - dot) / 2, row]);
-      col += cells;
+    const p = inner / cols, dot = p * size, air = (p - dot) / 2;
+    let line = 0;
+    const starts: number[] = [];
+    for (const i of rank) {
       const g = groups[i];
+      let deep = g.count > cols * 4 ? 3 : 2, type = 0, cells = 0;
+      for (; deep > 0; deep--) {
+        type = ((deep - 1) * p + dot * 0.8) / tall;
+        cells = Math.ceil((wides[i] * type + dot * 0.75) / p);
+        if (cells <= cols * 0.7) break;
+      }
+      if (deep < 1) {
+        deep = 1;
+        type = Math.min(type, (inner * 0.8) / wides[i]);
+        cells = Math.min(cols, Math.ceil((wides[i] * type + dot * 0.75) / p));
+      }
+      starts.push(line);
+      g.head = { x: margin + air, y: line + deep, size: type, w: wides[i] * type, h: (deep - 1) * p + dot };
+      let row = 0, col = cells;
       for (let q = 0; q < g.count; q++) {
-        if (col >= cols) { col = 0; row++; }
+        if (col >= cols) { row++; col = row < deep ? cells : 0; }
+        if (col >= cols) { row = deep; col = 0; }
         x[2][g.from + q] = margin + (col + 0.5) * p;
-        y[2][g.from + q] = row;
+        y[2][g.from + q] = line + row + 0.5;
         col++;
       }
+      line += Math.max(deep, row + 1);
+    }
+    // What is left over goes between the rows, as between paragraphs.
+    const spare = floor - top - line * p, gap = Math.min(p * 0.8, spare / Math.max(1, rank.length - 1));
+    if (spare < 0 || gap < p * 0.3) return 0;
+    const over = top + (spare - gap * (rank.length - 1)) / 2;
+    rank.forEach((i, k) => {
+      const g = groups[i], down = over + gap * k;
+      for (let q = g.from; q < g.from + g.count; q++) y[2][q] = down + y[2][q] * p;
+      g.head.y = down + g.head.y * p - air - dot * 0.2 - deepest * g.head.size;
     });
-    const lines = row + 1, high = Math.min(p * 1.12, (floor - top) / lines), high0 = top + (floor - top - high * lines) * 0.5;
-    if (p * lines > floor - top + 0.5) return 0;
-    for (let i = 0; i < n; i++) y[2][i] = high0 + (y[2][i] + 0.5) * high;
-    rank.forEach((i, k) => { groups[i].head = { x: margin + spots[k][0], y: high0 + (spots[k][1] + 0.5) * high + dot / 2 }; });
-    field = { size: type, dot };
     return p;
   };
-  if (n) for (let cols = 5; cols < 200; cols++) { const p = set(cols); if (p) { r[2] = (p * size) / 2; break; } }
+  if (n) for (let cols = 5; cols < 260; cols++) { const p = set(cols); if (p) { r[2] = (p * size) / 2; break; } }
 
   /* ---- coins: the camera goes in on one row until its dots are as large as the frame allows ---- */
   const file = new Int32Array(groups[b.hot]?.count ?? 0); // column of each coin
   const star = groups[b.hot], coins = { x: margin, y: top, w: inner, h: 0 };
+  let grid = 1, files = 1; // of the coins: distance, columns
   if (star?.count) {
-    const over = head + small * 2.7, tall = floor - over;
+    const over = head + mid * 0.9, tall = floor - over;
     let best = 0, cols = 1;
     for (let k = 1; k <= star.count; k++) {
       const lines = Math.ceil(star.count / k), p = Math.min(inner / k, tall / lines) * (1 - 0.16 * (lines * k - star.count) / k);
@@ -188,9 +243,10 @@ export function tallyPlan(b: TallyBrief): TallyPlan {
     }
     const lines = Math.ceil(star.count / cols), p = Math.min(inner / cols, tall / lines), was = r[2];
     r[3] = (p * size) / 2;
+    grid = p; files = cols;
     coins.w = cols * p; coins.h = lines * p;
     coins.x = margin; coins.y = floor - coins.h;
-    if (coins.h < tall * 0.7) coins.y -= (tall - coins.h) * 0.3;
+    if (coins.h < tall * 0.7) coins.y -= (tall - coins.h) * 0.5;
     let first = Infinity, last = -Infinity, cx = 0;
     for (let i = star.from; i < star.from + star.count; i++) { first = Math.min(first, y[2][i]); last = Math.max(last, y[2][i]); cx += x[2][i] / star.count; }
     const zoom = r[3] / was, place = rank.indexOf(b.hot);
@@ -214,7 +270,7 @@ export function tallyPlan(b: TallyBrief): TallyPlan {
 
   /* ---- the word: read from left to right it is still the whole, divided ---- */
   const table = !wide && H > W * 1.2 ? { y: 0, line: small * 1.62 } : null;
-  const under = table ? table.line * (G + 1) + margin : small * 2.4;
+  const under = table ? table.line * (G + 1) + margin : mid * 2;
   const word = tallyWord(b.said, b.font, n, inner, H - margin - top - under);
   const box = { x: margin, y: top, w: 0, h: 0, hotX: margin, hotW: 0 };
   if (word) {
@@ -241,17 +297,30 @@ export function tallyPlan(b: TallyBrief): TallyPlan {
       });
     }
     if (hot1 > hot0) { box.hotX = hot0; box.hotW = hot1 - hot0; }
-    // The star goes first, then the crowd closes in on it from both sides.
-    const mid = (hot0 + hot1) / 2, far = Math.max(mid - box.x, box.x + box.w - mid, 1);
-    for (let i = 0; i < n; i++) lag[4][i] = of[i] === b.hot ? 8 * ((hot1 - x[4][i]) / Math.max(1, hot1 - hot0)) : 30 + 70 * (Math.abs(x[4][i] - mid) / far);
+    // The row itself turns first; the rest follows, the nearest to it before the farthest.
+    const middle = (hot0 + hot1) / 2, far = Math.max(middle - box.x, box.x + box.w - middle, 1);
+    for (let i = 0; i < n; i++) lag[4][i] = of[i] === b.hot ? 0 : 100 * clamp((Math.abs(x[4][i] - middle) - (hot1 - hot0) / 2) / far);
   }
-  // Every column hangs just outside the frame, in order: it only has to come down, or up.
-  const queue = { x: x[4].slice(), y: y[4].slice() };
-  groups.forEach((g) => {
-    if (g.hot || !g.count) return;
-    const up = y[3][g.from] < 0;
-    for (let i = g.from; i < g.from + g.count; i++) queue.y[i] += up ? -(box.y + box.h + r[3]) : H - box.y + r[3];
-  });
+  const wall = {
+    x: x[3].slice(), y: y[3].slice(), ax: coins.x + coins.w / 2, ay: coins.y + coins.h / 2,
+    bx: box.hotX + box.hotW / 2, by: box.y + box.h / 2, p: grid, q: r[4] / (size / 2),
+  };
+  if (word && star?.count) {
+    // As many lines as the word is high, on the lines of the coins; read from left to right the dots keep their order.
+    const lines = Math.round(coins.h / grid), high = Math.max(lines, Math.round(box.h / wall.q)), over = Math.round((lines - high) / 2);
+    for (const side of [-1, 1]) {
+      // The first column waits just outside the frame, however wide the margin is.
+      const out = (side < 0 ? coins.x : W - coins.x - coins.w) + grid * 0.12;
+      const line = Array.from({ length: n }, (_, i) => i).filter((i) => (side < 0 ? of[i] < b.hot : of[i] > b.hot)).sort((p, q) => (x[4][p] - x[4][q]) * side);
+      for (let c = 0; c * high < line.length; c++) {
+        const file = line.slice(c * high, (c + 1) * high).sort((p, q) => y[4][p] - y[4][q]), short = Math.floor((high - file.length) / 2);
+        file.forEach((i, k) => {
+          wall.x[i] = coins.x + (side < 0 ? -c - 0.5 : files + c + 0.5) * grid + side * out;
+          wall.y[i] = coins.y + (over + short + k + 0.5) * grid;
+        });
+      }
+    }
+  }
   if (table) table.y = floor - table.line * G + table.line * 0.7;
 
   /* ---- who goes where, and when ---- */
@@ -273,10 +342,10 @@ export function tallyPlan(b: TallyBrief): TallyPlan {
       // Disc to field: the outermost seed leaves first and becomes the first of its run.
       lag[2][i] = rank.indexOf(gi) * (18 / G) + 82 * ((g.count - 1 - k) / most) ** 0.85;
     });
-    const spots = dots.map((i) => [x[2][i], y[2][i], x[3][i], y[3][i], lag[3][i], x[4][i], y[4][i], lag[4][i], queue.x[i], queue.y[i]]);
+    const spots = dots.map((i) => [x[2][i], y[2][i], x[3][i], y[3][i], lag[3][i], x[4][i], y[4][i], lag[4][i], wall.x[i], wall.y[i]]);
     near.forEach((i, k) => {
       const s = spots[g.count - 1 - k];
-      [x[2][i], y[2][i], x[3][i], y[3][i], lag[3][i], x[4][i], y[4][i], lag[4][i], queue.x[i], queue.y[i]] = s;
+      [x[2][i], y[2][i], x[3][i], y[3][i], lag[3][i], x[4][i], y[4][i], lag[4][i], wall.x[i], wall.y[i]] = s;
     });
     // Word to bars: the lowest dot falls to the lowest place.
     const low = dots.slice().sort((p, q) => y[4][q] - y[4][p]);
@@ -294,7 +363,7 @@ export function tallyPlan(b: TallyBrief): TallyPlan {
     drop[i] = Math.sqrt(Math.max(0.06, (y[5][i] - y[4][i]) / deep));
     lag[5][i] = lag[5][i] * TALLY_STEPS + ((1 - drop[i]) * TALLY_FALL * TALLY_STEPS) / TALLY_FILL;
   }
-  return { n, groups, hot: b.hot, of, x, y, r, lag, queue, drop, margin, head, small, type, bars: { base, pitch, columns }, wide, rail, field, coins, word: box, table };
+  return { n, groups, hot: b.hot, deepest, of, x, y, r, lag, wall, drop, margin, head, small, mid, type, bars: { base, pitch, columns }, wide, rail, coins, word: box, table };
 }
 
 /** Make a line of type fit: smaller first, then shorter. */

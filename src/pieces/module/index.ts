@@ -3,15 +3,15 @@ import {
   type CommonOptions, type Host, type Renderer, type Score, type Values,
 } from '../../core';
 import { MODULE_TAP, moduleHands, moduleReach, moduleRipple, type ModuleHands } from './hand';
-import { MODULE_LANES, MODULE_STEPS, moduleForget, modulePattern, moduleSpin, moduleStep, planModule, scoreModule, type ModulePlan } from './plan';
+import { MODULE_LANES, MODULE_LEAD, MODULE_STEPS, moduleForget, modulePattern, moduleSpin, moduleStep, planModule, scoreModule, type ModulePlan } from './plan';
 import { ModulePen, moduleFine, moduleTurned } from './shape';
 
 /**
  * Module: one square grid from edge to edge, a handful of elements, and only three moves: a quarter turn, a push
  * along the row, a flip. They make a pattern, then a word.
  *
- * Nothing is ever swapped behind the scenes. Every row is a strip that carries the pattern and, further along, its
- * slice of the word; every column is another one that carries the word and the opening pattern. shape.ts draws the
+ * Nothing is ever swapped behind the scenes. Every row is a strip that carries the pattern, a solid bar and, further
+ * along, its slice of the word; every column is another one that carries the word and the opening pattern. shape.ts draws the
  * elements, alphabet.ts builds letters from them, plan.ts lays out the strips and the timing.
  */
 const params = {
@@ -32,6 +32,11 @@ const params = {
 type Options = Values<typeof params> & CommonOptions;
 
 const MODULE_SHUTTER = 1 / 75;
+/**
+ * How far a strip smears. True to the shutter while the shapes can still be told apart; beyond half a cell it grows
+ * fast, so that a strip is either a row of shapes or a bar, and never a bar with splinters in it.
+ */
+const moduleSmear = (d: number) => { const a = Math.abs(d); return Math.sign(d) * Math.min(5, a + 8 * Math.max(0, a - 0.5) ** 2); };
 
 /** Where a staggered unit stands: before 0 it has not started, 0 it moves, up to 1 it cools, after that it is done. */
 const moduleHeat = (score: Score, id: string, t: number, unit: number, cool: number) => {
@@ -82,7 +87,7 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     draw({ t, clock }) {
       if (stale) { fit(); stale = false; }
       const { opts: o, score, width: W } = host;
-      const { cols, rows, word, last, shunts, slides, drops } = plan;
+      const { cols, rows, word, last, tries, shunts, slides, drops } = plan;
       const s = canvas.width / W, size = plan.cell * s, clear = o.paper === 'transparent';
       const { cool } = o;
       pen.fine = moduleFine(size);
@@ -105,7 +110,19 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const drop = score.tracks.drop, reading = t >= drop.keys[0].t + Math.min(0, (drop.each ?? 0) * (MODULE_LANES - 1));
       const set = wordIn(t);
       const late = at(score, 'last', t);
-      const wordAt = (k: number) => (k === last ? moduleTurned(word[k], Math.round(late)) : word[k]);
+      /**
+       * The word stands, but one cell at a time tries another turn. Colour is handed on with the turn: the cell that
+       * came last keeps it until the next one starts, the last to try keeps it until the columns leave.
+       */
+      const taken = tries.length > 0 && moduleHeat(score, 'try', t, tries[0].unit, 0) >= 0;
+      const lone = (k: number) => {
+        if (k === last) return taken ? null : { angle: late };
+        const own = tries.find((u) => u.cell === k);
+        if (!own) return null;
+        const heat = moduleHeat(score, 'try', t, own.unit, cool);
+        return heat < 0 || (heat >= 1 && !own.keeps) ? null : { angle: at(score, 'try', t, own.unit) * own.way };
+      };
+      const wordAt = (k: number) => { const own = lone(k); return own ? moduleTurned(word[k], Math.round(own.angle)) : word[k]; };
 
       /** Cell i on the strip of row r. Fills in what a turning or flipping cell is doing, if asked. */
       const act = { heat: -1, angle: 0, flip: -1, from: 0 };
@@ -115,6 +132,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         const far = shunts[r].by + slides[r].by, c = i + far;
         const side = Math.sign(slides[r].by) * -c; // how far beyond the word, seen from the pattern
         if (set || side > -cols && (c >= 0 && c < cols || side > 0)) return wordAt(r * cols + (((c % cols) + cols) % cols));
+        // Between the pattern and the word the strip is one solid bar.
+        const out = slides[r].by > 0 ? -i : i - cols + 1;
+        if (out > MODULE_LEAD && moduleHeat(score, 'slide', t, slides[r].unit, 0) >= 0) return 1;
         const here = clamp(i + shunts[r].by, 0, cols - 1), k = r * cols + here;
         const flipping = moduleHeat(score, 'flip', t, flips[k], 0);
         if (flipping >= 0) {
@@ -140,18 +160,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         const r = i + drops[c].by;
         return r >= 0 && r < rows ? modulePattern(plan, 0, c, r) : 0;
       };
-      const colAt = (c: number, q: number) => {
-        const v = at(score, 'drop', q, drops[c].unit), { by } = drops[c];
-        // The first half of the track is a single notch.
-        return Math.sign(by) * (clamp(v * 2) + (Math.abs(by) - 1) * clamp(v * 2 - 1) + Math.max(0, v - 1));
-      };
+      const colAt = (c: number, q: number) => moduleTravel(at(score, 'drop', q, drops[c].unit), drops[c].by);
 
       /** One strip into the current path, off by some cells, smeared by d. */
       const strip = (across: boolean, lane: number, off: number, d: number, cellAt: (i: number) => number) => {
         const n = across ? cols : rows, U = across ? X : Y;
         const a = (across ? Y : X)(lane), b = (across ? Y : X)(lane + 1);
-        const smear = Math.abs(d) < 0.02 ? 0 : -d * size;
-        for (let i = Math.floor(-off - 1 + Math.min(0, d)), end = Math.ceil(n - off + Math.max(0, d)); i <= end; i++) {
+        const far = moduleSmear(d), smear = Math.abs(d) < 0.02 ? 0 : -far * size;
+        for (let i = Math.floor(-off - 1 + Math.min(0, far)), end = Math.ceil(n - off + Math.max(0, far)); i <= end; i++) {
           const cell = cellAt(i);
           if (!cell) continue;
           const p = U(i + off), q = U(i + 1 + off);
@@ -192,7 +208,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
             let { angle, heat: warm } = act;
             if (act.flip >= 0) { cards.push({ from: act.from, to: cell, c, r, p: act.flip }); continue; }
             if (pushed && pushed.down && !pushed.grip && Math.floor(pushed.px) === c && Math.floor(pushed.py) === r) warm = 0; // under the finger
-            if (set && k === last) { warm = 0; angle += late - Math.round(late); }
+            const own = set ? lone(k) : null;
+            if (own) { warm = 0; angle += own.angle - Math.round(own.angle); }
             if (pushed) for (const tap of pushed.taps) {
               const far = Math.hypot(tap.c - c, tap.r - r), since = clock - tap.t;
               if (far > moduleReach || since > MODULE_TAP + 1) continue;
@@ -214,9 +231,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
           const heat = moduleHeat(score, 'drop', t, drops[c].unit, cool), off = colAt(c, t);
           if (heat >= 0 && heat < 1) { hot.push({ across: false, lane: c, off, d: heat > 0 ? 0 : off - colAt(c, t - MODULE_SHUTTER), heat, way: Math.sign(drops[c].by), cellAt: (i) => colCell(i, c) }); continue; }
           for (let r = 0; r < rows; r++) {
-            const cell = colCell(r - Math.round(off), c);
-            if (heat < 0 && r * cols + c === last) {
-              acts.push({ cell, c, r, angle: late - Math.round(late) });
+            const cell = colCell(r - Math.round(off), c), own = heat < 0 ? lone(r * cols + c) : null;
+            if (own) {
+              acts.push({ cell, c, r, angle: own.angle - Math.round(own.angle) });
               if (cell & 1 && cell >> 3) pen.light(1, X(c), Y(r), X(c + 1), Y(r + 1));
             } else if (cell) pen.light(cell, X(c), Y(r), X(c + 1), Y(r + 1));
           }
@@ -245,8 +262,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       ctx.fill();
 
       /* ---- single cells ---- */
+      // Nearly open is open and nearly shut is shut: a card shows no slivers.
       const leaf = (k: { c: number; p: number }) => {
-        const l = X(k.c), r = X(k.c + 1), open = Math.abs(Math.cos(Math.PI * k.p)), half = Math.round(((r - l) / 2) * (open > 0.94 ? 1 : open)), mid = Math.round((l + r) / 2);
+        const l = X(k.c), r = X(k.c + 1), open = Math.abs(Math.cos(Math.PI * k.p)), half = Math.round(((r - l) / 2) * (open > 0.74 ? 1 : open < 0.2 ? 0 : open)), mid = Math.round((l + r) / 2);
         return [Math.max(l, mid - half), Math.min(r, mid + half)] as const;
       };
       // Behind a card that turns over there is colour; the card gets narrow and comes back as its other side.

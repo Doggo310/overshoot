@@ -1,15 +1,16 @@
 import {
-  Sim, at, clamp, color, define, font, linear, num, sampleKeys, text,
+  Sim, at, clamp, color, define, font, linear, mix, num, sampleKeys, text,
   type Host, type Key, type Renderer, type Score, type Values,
 } from '../../core';
 import { RING_BELL, RING_DT, ringHands, type RingHands } from './hand';
 import { RingPress, type RingFace, type RingPicture } from './paint';
-import { RING_MAX, RING_STRIPS, RING_TURN, ringCut, ringGlyph, ringSteps, ringStrips, type RingStrips } from './plan';
+import { RING_MAX, RING_TURN, ringCuts, ringGlyph, ringSteps, type RingCut } from './plan';
 
 /**
  * Ring: one enormous letter, cut into concentric rings around a point that is not its middle, the rings turned out of
  * phase. They are worked like the wheels of a safe: turn, stop, turn back, almost, and home one after the other.
- * The last one is the red one. Then the letter is cut a second time, straight, and drawn out like drawers.
+ * The last one is the red one, and it leaves a line where it was cut. Then all rings run at once, in simple ratios, so
+ * fast that ink and paper close into full circles: for a moment the letter is a target, and stands perfectly still.
  */
 const params = {
   text: text('R', '文字', { max: 40, hint: '一個字最有份量；空格分開的詞會一個接一個上場，最多四個' }),
@@ -23,12 +24,13 @@ const params = {
   cy: num(0.35, '圓心上下', { min: -0.9, max: 0.9, step: 0.01 }),
   mass: num(0.6, '輕重差', { min: 0, max: 1, step: 0.05, hint: '大：外圈沉、內圈輕快；0：每環一樣' }),
   kick: num(0.6, '咬合力道', { min: 0, max: 1, step: 0.05, hint: '歸位那一下的震動，會傳到隔壁的環' }),
-  strips: num(9, '退場條數', { min: 3, max: 14, step: 1, hint: '退場時切成幾條抽屜' }),
+  trace: num(0.35, '紅線粗細', { min: 0, max: 1, step: 0.05, hint: '紅環歸位後，沿著切口留下的那條線；0 = 不留' }),
   shutter: num(200, '快門角度', { min: 0, max: 360, step: 10, unit: '°', hint: '拖影的長度，0 = 關閉' }),
 };
 
-const RING_STEP = 7.4;   // seconds from one scrambled picture to the next
-const RING_REST = 6.25;  // when the drawers open
+const RING_STEP = 8.4;   // seconds from one scrambled picture to the next
+const RING_REST = 6;      // when the rings pull back to run
+const RING_SWAP = 7.38;  // all circles are closed: nobody sees the next word come in
 const RING_VOICES = ['heavy', 'middle', 'light', 'red'] as const;
 
 function score(o: Values<typeof params>): Score {
@@ -39,13 +41,8 @@ function score(o: Values<typeof params>): Score {
     for (let k = 0; k < n; k++) for (const q of keys) if (!k || q.t > 0) out.push({ ...q, t: q.t + k * RING_STEP });
     return out;
   };
-  /** Ends at home, stays there, and is out again when the next picture has come in. */
-  const voice = (keys: Key[]) => phrase([...keys.map((q, i) => (i === keys.length - 1 ? { ...q, e: 'hold' as const } : q)), { t: RING_STEP, v: 1, e: [0.5, 0, 0.5, 1] }]);
-  const drawKeys: Key[] = [];
-  for (let k = 0; k < n; k++) {
-    const T = k * RING_STEP;
-    drawKeys.push({ t: T + RING_REST + 0.42, v: k, e: [0.62, 0, 0.16, 1] }, { t: T + RING_STEP - 0.18, v: k + 1, e: 'hold' });
-  }
+  /** Ends at home, stays there, and is out again behind the closed circles. */
+  const voice = (keys: Key[]) => phrase([...keys.map((q, i) => (i === keys.length - 1 ? { ...q, e: 'hold' as const } : q)), { t: RING_SWAP, v: 1, e: 'hold' }]);
   return {
     tracks: {
       heavy: { label: '外圈', each: 0.21, count: 3, keys: voice([
@@ -64,14 +61,18 @@ function score(o: Values<typeof params>): Score {
         { t: 0.03, v: 1, e: [0.4, 0, 0.6, 1] }, { t: 0.95, v: 1.05, e: [0.6, 0, 0.3, 1] }, { t: 1.75, v: 0.52, e: 'linear' }, { t: 2.9, v: 0.62, e: 'linear' }, { t: 3.42, v: 0.66, e: [0.6, 0, 0.25, 1] },
         { t: 3.98, v: -0.27, e: 'linear' }, { t: 4.16, v: -0.275, e: [0.55, 0, 0.8, 0.6] }, { t: 4.42, v: 0 },
       ]) },
-      drain: { label: '紅色退去', count: 1, keys: phrase([{ t: 0, v: 0, e: 'hold' }, { t: 4.72, v: 0, e: [0.6, 0, 0.2, 1] }, { t: 5.2, v: 1, e: 'hold' }, { t: RING_STEP, v: 0, e: 'hold' }]) },
-whole: { label: '整體轉動', unit: '°', count: 1, keys: phrase([{ t: 0, v: -1.5, e: 'hold' }, { t: 3.2, v: -1.5, e: [0.4, 0, 0.55, 1] }, { t: RING_REST, v: 0, e: 'hold' }, { t: RING_STEP, v: -1.5, e: 'hold' }]) },
-      slip: { label: '抽屜鬆動', each: 0.05, count: 2, keys: phrase([
-        { t: 0, v: 0, e: 'hold' }, { t: RING_REST, v: 0, e: [0.1, 0.9, 0.2, 1] }, { t: RING_REST + 0.16, v: 1, e: 'linear' }, { t: RING_REST + 0.42, v: 1.12, e: [0.6, 0, 0.2, 1] }, { t: RING_STEP - 0.1, v: 0, e: 'hold' },
-      ]) },
-      draw: { label: '抽屜抽出', each: 0.18, count: 2, keys: drawKeys },
+      drain: { label: '紅色退去', count: 1, keys: phrase([{ t: 0, v: 0, e: 'hold' }, { t: 4.66, v: 0, e: [0.7, 0, 0.15, 1] }, { t: 5.3, v: 1, e: 'hold' }, { t: RING_REST + 0.25, v: 1, e: [0.6, 0, 0.3, 1] }, { t: RING_REST + 0.62, v: 0, e: 'hold' }]) },
+      late: { label: '慢半拍', unit: '°', count: 1, keys: phrase([{ t: 0, v: 0, e: 'hold' }, { t: 4.42, v: 0, e: [0, 0.6, 0.2, 1] }, { t: 4.54, v: 3, e: 'linear' }, { t: 5.14, v: 2.7, e: [0.7, 0, 0.9, 0.6] }, { t: 5.26, v: 0, e: 'hold' }]) },
+      whole: { label: '整體轉動', unit: '°', count: 1, keys: phrase([{ t: 0, v: -1.5, e: 'hold' }, { t: 3.2, v: -1.5, e: [0.4, 0, 0.55, 1] }, { t: RING_REST - 0.1, v: 0, e: 'hold' }, { t: RING_SWAP, v: -1.5, e: 'hold' }]) },
+      run: { label: '一起跑', unit: '圈', count: 1, keys: [{ t: 0, v: 0, e: 'hold' }, ...Array.from({ length: n }, (_, k): Key[] => [
+        { t: k * RING_STEP + RING_REST, v: k, e: [0.45, 0, 0.35, 1] }, { t: k * RING_STEP + RING_REST + 0.5, v: k - 0.045, e: [0.7, 0, 0.45, 1] }, { t: (k + 1) * RING_STEP - 0.06, v: k + 1, e: 'hold' },
+      ]).flat()] },
+      close: { label: '拉成圓', each: 0.3, count: 2, keys: phrase([{ t: 0, v: 0, e: 'hold' }, { t: RING_REST + 0.48, v: 0, e: [0.7, 0, 0.5, 1] }, { t: RING_REST + 0.84, v: 1, e: 'hold' }, { t: RING_STEP, v: 0, e: 'hold' }]) },
+      thud: { label: '關上的震動', each: 0.035, keys: phrase([{ t: 0, v: 0, e: 'hold' }, { t: RING_REST + 0.98, v: 0, e: [0, 0.5, 0.3, 1] }, { t: RING_REST + 1.05, v: 1, e: [0.4, 0, 0.4, 1] }, { t: RING_REST + 1.18, v: -0.3, e: [0.4, 0, 0.4, 1] }, { t: RING_REST + 1.36, v: 0, e: 'hold' }]) },
+      next: { label: '換字', count: 1, keys: [{ t: RING_SWAP - 0.24, v: 0, e: [0.6, 0, 0.2, 1] }, ...Array.from({ length: n }, (_, k): Key[] => [{ t: k * RING_STEP + RING_SWAP + 0.24, v: k + 1, e: 'hold' }, ...(k + 1 < n ? [{ t: (k + 1) * RING_STEP + RING_SWAP - 0.24, v: k + 1, e: [0.6, 0, 0.2, 1] as Key['e'] }] : [])]).flat()] },
+      open: { label: '收回來', each: 0.26, count: 2, keys: phrase([{ t: 0, v: 0, e: 'hold' }, { t: RING_STEP - 0.78, v: 0, e: [0.3, 0, 0.2, 1] }, { t: RING_STEP - 0.36, v: 1, e: 'hold' }, { t: RING_STEP, v: 0, e: 'hold' }]) },
     },
-    marks: Array.from({ length: n }, (_, k) => k * RING_STEP).flatMap((T) => [{ t: T + 1.6, label: '差一點' }, { t: T + 2.5, label: '第一環到位' }, { t: T + 4.42, label: '紅環到位' }, { t: T + RING_REST, label: '切開' }]),
+    marks: Array.from({ length: n }, (_, k) => k * RING_STEP).flatMap((T) => [{ t: T + 1.6, label: '差一點' }, { t: T + 2.5, label: '第一環到位' }, { t: T + 4.42, label: '紅環到位' }, { t: T + 5.26, label: '慢半拍的那環' }, { t: T + RING_REST + 0.98, label: '變成靶' }]),
     hold: (n - 1) * RING_STEP + RING_REST - 0.05,
     end: n * RING_STEP,
   };
@@ -84,7 +85,6 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   const { g } = press, { gl } = g;
   let faces: (RingFace | null)[] = [];
   let half: [number, number] = [1, 1];
-  let strips: RingStrips = ringStrips(half, 9, 1);
   const drop = (f: RingFace | null | undefined, all: boolean) => { if (f) { gl.deleteTexture(f.sums.tex); if (all) gl.deleteTexture(f.field.tex); } };
 
   /* ---- the score, read for one ring ---- */
@@ -94,12 +94,12 @@ function mount(host: Host<Values<typeof params>>): Renderer {
   let scoreKey = '';
   const readScore = () => {
     const s = host.score;
-    const key = JSON.stringify([s.tracks, faces.map((f) => f && [f.cut.away, f.cut.voice, f.cut.turn, [...f.cut.edge]]), host.opts.mass, host.opts.kick]);
+    const key = JSON.stringify([s.tracks, faces.map((f) => f && [f.cut.away, f.cut.voice, f.cut.turn, f.cut.late, f.cut.red, [...f.cut.edge]]), host.opts.mass, host.opts.kick]);
     if (key === scoreKey) return;
     scoreKey = key;
     sim.forget(0);
     starts = [0];
-    for (const k of s.tracks.draw.keys) if (k.v >= starts.length) starts.push(k.t + (s.tracks.draw.each ?? 0));
+    for (const k of s.tracks.heavy.keys) if (k.e === 'hold' && k.v === 1 && k.t > 0) starts.push(k.t);
     clicks = faces.map((f, n) => {
       const out: Click[] = [];
       f?.cut.away.forEach((away, ring) => {
@@ -107,15 +107,20 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         keys.forEach((k, i) => {
           if (!i || k.v !== 0 || keys[i - 1].v === 0) return;
           const t = k.t + each * f.cut.turn[ring];
-          if (t > starts[n] && t < (starts[n + 1] ?? 1e9)) out.push({ t, ring, push: -Math.sign(keys[i - 1].v * away) });
+          if (t > starts[n] + 1e-3 && t < (starts[n + 1] ?? 1e9)) out.push({ t, ring, push: -Math.sign(keys[i - 1].v * away) });
         });
+      });
+      if (f) s.tracks.late.keys.forEach((k, i, keys) => {
+        if (i && k.v === 0 && keys[i - 1].v !== 0 && k.t > starts[n] && k.t < (starts[n + 1] ?? 1e9)) out.push({ t: k.t, ring: f.cut.late, push: Math.sign(keys[i - 1].v * (f.cut.away[f.cut.red] || 1)) * 0.7 });
       });
       return out;
     });
   };
-  /** Which word is up: it counts as up when its last drawer is shut. */
+  /** Which word is up: they change places behind the closed circles. */
   const stepAt = (t: number) => { let k = 0; while (k + 1 < starts.length && t >= starts[k + 1] - 1e-6) k++; return k; };
 
+  /** Simple ratios, neighbours against each other: after one round of `run` every ring is back where it was. */
+  const ratio = (cut: RingCut, ring: number) => (ring % 2 ? 1 : -1) * [1, 2, 3, 2][cut.voice[ring]];
   /** Angle of one ring: the score, plus what the clicks around it do to it. */
   const angle = (step: number, ring: number, t: number) => {
     const f = faces[step % faces.length];
@@ -123,6 +128,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     const { cut } = f;
     const { keys, each = 0 } = host.score.tracks[RING_VOICES[cut.voice[ring]]];
     let a = sampleKeys(keys, Math.max(starts[step], t - each * cut.turn[ring])) * cut.away[ring];
+    a += at(host.score, 'run', t) * ratio(cut, ring) * Math.PI * 2;
+    // The same step at the cut, whatever the size of the ring.
+    if (ring === cut.late) a += at(host.score, 'late', t) * Math.min(1, 0.66 / cut.edge[ring + 1]) * RING_RAD * -Math.sign(cut.away[cut.red] || 1);
     const kick = host.opts.kick * RING_RAD;
     for (const c of clicks[step % faces.length]) {
       const dt = t - c.t, far = Math.abs(c.ring - ring);
@@ -143,11 +151,8 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const k = wordAt(t), n = faces[k % faces.length]?.cut.count ?? 0;
       for (let i = 0; i < n; i++) out[i] = angle(k, i, Math.min(t, last()));
     },
-    red: (t) => ({ ring: faces[wordAt(t) % faces.length]?.cut.red ?? 0, drain: at(host.score, 'drain', Math.min(t, last())), from: 0 }),
-    open: (t) => {
-      const q = Math.min(t, last()), run = (i: number) => at(host.score, 'draw', q, i) - wordAt(t);
-      return run(0) <= 0 && run(1) <= 0;
-    },
+    red: (t) => ({ ring: faces[wordAt(t) % faces.length]?.cut.red ?? 0, drain: at(host.score, 'drain', Math.min(t, last())) }),
+    open: (t) => { const q = Math.min(t, last()); return at(host.score, 'close', q, 0) <= 0 && at(host.score, 'close', q, 1) <= 0; },
     mass: () => host.opts.mass,
     kick: () => host.opts.kick,
   }), host.input);
@@ -160,10 +165,11 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     return [r > cut.edge[cut.count] * 1.05 ? -1 : i, Math.atan2(dy, dx)];
   };
 
-  const picture = (): RingPicture => ({ face: null, angle: new Float64Array(RING_MAX), sweep: new Float64Array(RING_MAX), red: 0, drain: 0, from: 0.1 });
-  const now = picture(), next = picture();
+  const now: RingPicture = {
+    face: null, centre: [0, 0], edge: new Float32Array(RING_MAX + 1), angle: new Float64Array(RING_MAX), sweep: new Float64Array(RING_MAX),
+    run: new Float64Array(RING_MAX), trail: new Float64Array(RING_MAX), red: 0, hot: 1,
+  };
   let shown = 0;
-  const pull = new Float64Array(RING_STRIPS * 2);
 
   return {
     layout(changed) {
@@ -174,22 +180,20 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const fresh = ['*', 'size', 'font', 'text', 'cx', 'cy'].some((k) => changed.has(k));
       if (fresh || ['rings', 'uneven', 'seed'].some((k) => changed.has(k))) {
         const was = faces;
-        faces = steps.map((said, k) => {
-          const old = fresh ? null : was[k];
-          const glyph = old?.glyph ?? ringGlyph(said, o.font, half, [o.cx, o.cy], short * 0.85);
-          if (!glyph) return null;
-          const cut = ringCut(glyph, { rings: o.rings, uneven: o.uneven, cx: o.cx, cy: o.cy, seed: o.seed + 9 + k * 7, half });
-          return { glyph, cut, field: old?.field ?? g.texture({ data: glyph.field, width: glyph.width, height: glyph.height, channels: 4 }), sums: press.table(cut.sums, RING_TURN + 1, cut.rows) };
+        const glyphs = steps.map((said, k) => (fresh ? null : was[k]?.glyph) ?? ringGlyph(said, o.font, half, [o.cx, o.cy], short * 0.85));
+        const cuts = ringCuts(glyphs, { rings: o.rings, uneven: o.uneven, cx: o.cx, cy: o.cy, seed: o.seed, half });
+        faces = glyphs.map((glyph, k) => {
+          const cut = cuts[k];
+          if (!glyph || !cut) return null;
+          return { glyph, cut, field: (fresh ? null : was[k]?.field) ?? g.texture({ data: glyph.field, width: glyph.width, height: glyph.height, channels: 4 }), sums: press.table(cut.sums, RING_TURN + 1, cut.rows) };
         });
         was.forEach((f) => drop(f, fresh));
       }
-      strips = ringStrips(half, o.strips, o.seed);
-      press.stale();
       return Math.max(1, faces[0]?.cut.count ?? 1);
     },
     onInput: (t) => sim.forget(t),
     grab: (x, y) => ringUnder(x, y, shown)[0] >= 0,
-    draw({ t, clock, quality }) {
+    draw({ t, clock }) {
       const { opts: o, score: s } = host;
       readScore();
       const open = o.shutter / 360 / 24;
@@ -198,37 +202,34 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const lead = clock - Math.floor(clock / RING_DT + 1e-6) * RING_DT;
       const step = (shown = mine ? wordAt(mine.when) : stepAt(t));
       // In a hand the word stays up, so its slow turn ends where it always ends.
-      const whole = at(s, 'whole', mine ? Math.min(clock, last(), (starts[step + 1] ?? 1e9) - 0.02) : t) * RING_RAD, first = at(s, 'whole', 0) * RING_RAD;
-
+      const whole = at(s, 'whole', mine ? Math.min(clock, last(), (starts[step + 1] ?? 1e9) - 0.02) : t) * RING_RAD;
       now.face = faces[step % faces.length];
-      next.face = faces[(step + 1) % faces.length];
-      const cut = now.face?.cut, then = next.face?.cut;
-      for (let i = 0; cut && i < cut.count; i++) {
-        if (mine) { now.angle[i] = mine.a[i] + mine.v[i] * lead + whole; now.sweep[i] = Math.abs(mine.v[i]) * open; continue; }
-        const b = angle(step, i, t - open / 2), c = angle(step, i, t + open / 2);
-        now.angle[i] = (open ? (b + c) / 2 : b) + whole;
-        now.sweep[i] = Math.abs(c - b);
-      }
-      for (let i = 0; then && i < then.count; i++) next.angle[i] = then.away[i] * sampleKeys(s.tracks[RING_VOICES[then.voice[i]]].keys, 0) + first;
-      now.red = mine ? mine.red : cut?.red ?? 0;
-      now.drain = mine ? mine.drain : at(s, 'drain', t);
-      now.from = mine ? mine.from / (Math.PI * 2) : 0.1;
-      next.red = then?.red ?? 0;
-
-      let running = false;
-      if (!mine) {
-        const shift = (j: number, q: number) => {
-          const d = clamp(at(s, 'draw', q, strips.turn[j]) - step, 0, 1);
-          return strips.side[j] * (strips.reach * d + at(s, 'slip', q, strips.turn[j]) * strips.give[j] * 0.2);
-        };
-        for (let j = 0; j < strips.count; j++) {
-          const b = shift(j, Math.max(starts[step], t - open / 2)), c = shift(j, t + open / 2);
-          pull[j * 2] = (b + c) / 2;
-          pull[j * 2 + 1] = Math.abs(c - b);
-          if (b || c) running = true;
+      const cut = now.face?.cut;
+      if (cut) {
+        // While all circles are closed, the cuts of one word glide over to those of the next.
+        const glide = mine ? step : at(s, 'next', t), k = Math.floor(glide), from = faces[k % faces.length]?.cut ?? cut, to = faces[(k + 1) % faces.length]?.cut ?? cut, f = glide - k;
+        for (const a of [0, 1]) now.centre[a] = mix(from.centre[a], to.centre[a], f);
+        for (let i = 0; i <= cut.count; i++) {
+          // The last circle shuts and pushes its neighbours outwards, then theirs.
+          const push = mine || !i ? 0 : at(s, 'thud', t, Math.abs(i - 0.5 - cut.red) - 0.5) * 0.035 * o.kick * 0.7 ** Math.abs(i - 0.5 - cut.red);
+          now.edge[i] = mix(from.edge[i], to.edge[i], f) + push;
         }
+        for (let i = 0; i < cut.count; i++) {
+          now.trail[i] = -Math.sign(ratio(cut, i));
+          now.run[i] = 0;
+          if (mine) { now.angle[i] = mine.a[i] + mine.v[i] * lead + whole; now.sweep[i] = Math.abs(mine.v[i]) * open; continue; }
+          const b = angle(step, i, Math.max(starts[step], t - open / 2)), c = angle(step, i, t + open / 2);
+          const run = clamp(at(s, 'close', t, cut.join[i]) - at(s, 'open', t, cut.join[i]));
+          now.run[i] = run;
+          now.angle[i] = (open ? (b + c) / 2 : b) + whole;
+          // Ink that runs out keeps a sharp edge.
+          now.sweep[i] = run > 0 ? Math.min(Math.abs(c - b), 0.05) : Math.abs(c - b);
+        }
+        now.red = mine ? mine.red : cut.red;
+        const line = Math.min(1, (0.03 * o.trace) / (now.edge[now.red + 1] - now.edge[now.red]));
+        now.hot = mix(1, line, mine ? mine.drain : at(s, 'drain', t));
       }
-      press.draw(now, next, half, strips, running ? pull : null, { ink: linear(o.ink), paper: linear(o.paper), accent: linear(o.accent) }, quality, `${step}`);
+      press.draw(now, half, { ink: linear(o.ink), paper: linear(o.paper), accent: linear(o.accent) });
     },
     dispose() {
       faces.forEach((f) => drop(f, true));

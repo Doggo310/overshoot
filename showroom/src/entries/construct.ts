@@ -6,26 +6,26 @@ export const entry: Entry = {
   create: construct,
   name: '作圖',
   latin: 'Construct',
-  line: '標誌不是畫的，是切的：大圓和直線一刀刀下去，剩下的就是它。',
+  line: '標誌不是畫的，是切的：圓和直線一刀刀切進去又抽走，剩下的就是它。',
   options: { font: '900 "OS Grotesk", "OS Sans TC", sans-serif' },
   presets: [
-    { name: '圓', options: {} },
+    { name: '&', options: {} },
     {
-      name: '直線',
+      name: '4',
       options: {
-        mark: 'M-60 -10L-14 -56H60V-18H6L-22 10V56H-60ZM20 0H60V56H-4V22Z',
-        ground: '#f4f4f2', white: '#f0240a', turn: 60, open: 2.8, weight: 0.85, pace: 0.85, blade: 0.2,
+        mark: 'M14 -60H46V14H60V39H46V60H16V39H-60V14ZM16 -20L-18 14H16Z',
+        ground: '#f0240a', ink: '#f4f4f2', cutter: '#0a0a0a', turn: 60, open: 1.9, weight: 0.85, pace: 0.85, dwell: 0.1,
       },
     },
     {
       name: '字',
       options: {
-        text: '&', ground: '#0a0a0a', ink: '#f4f4f2', white: '#f0240a',
-        cuts: 24, open: 2.6, turn: 25, weight: 0.2, pace: 1.15, blade: 0.12, seed: 3,
+        text: 'LEFT', ground: '#0a0a0a', ink: '#f4f4f2', cutter: '#f0240a',
+        font: '400 "OS Tall", "OS Sans TC", sans-serif', cuts: 32, open: 1.5, turn: 32, weight: 0.2, pace: 1.1, dwell: 0.08, seed: 3,
       },
     },
   ],
-  ground: '#f0240a',
+  ground: '#f4f4f2',
   notes: [
     '貼 SVG 路徑或整段 <svg> 就能換成自己的標誌；群組、位移旋轉、圓形和矩形都讀得懂，外框線（stroke）不算。',
     '切的位置是從外形算出來的：弧線找出它的圓，直邊找出它的線，再挑出最少最大的幾刀。圓和直線組成的標誌最乾脆，五到十刀就完成。',

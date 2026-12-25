@@ -1,5 +1,5 @@
 import {
-  GL, Sim, at, clamp, color, define, font, linear, num, quadVert, smooth, stream, text,
+  GL, Sim, at, clamp, color, define, font, linear, mix, num, quadVert, smooth, stream, text,
   type CommonOptions, type Host, type Renderer, type Score, type Tex, type Values,
 } from '../../core';
 import { strataWord, type StrataWord } from './field';
@@ -10,7 +10,8 @@ import { STRATA_MAX, strataFalls, strataGive, strataScore } from './plan';
 /**
  * Strata: a stack of heavy paper seen from straight above. The word is cut through all of it, in every sheet a little
  * wider than in the one below, so that the cuts are contour lines and the word is the floor of a pit. It opens sheet
- * by sheet, downwards, and at the very bottom it is red.
+ * by sheet, downwards, and at the very bottom it is red. Then the sheets close up to the letters again, and the block
+ * that was cut out comes back up.
  */
 const params = {
   text: text('DIG', '文字', { max: 30, multiline: true, hint: '一到四個粗體字最深；換行會疊成幾排' }),
@@ -24,7 +25,7 @@ const params = {
   bowl: num(1.15, '坑壁弧度', { min: 0.6, max: 2, step: 0.05, hint: '1 = 等寬；大：底下陡、上面緩' }),
   drop: num(0.9, '每張落差', { min: 0.1, max: 1.4, step: 0.05, unit: '× 階寬', hint: '紙和紙之間的高度，影子和視差都跟著變' }),
   sun: num(36, '光的高度', { min: 18, max: 75, step: 1, unit: '°', hint: '低：影子長，坑看起來更深' }),
-  soft: num(0.35, '影子柔度', { min: 0, max: 1, hint: '燈的大小；落得越深，影子邊緣越散' }),
+  soft: num(0.22, '影子柔度', { min: 0, max: 1, hint: '燈的大小；落得越深，影子邊緣越散' }),
   stiff: num(0.6, '紙的硬度', { min: 0, max: 1, hint: '軟：慢慢讓開；硬：一下彈開還會抖' }),
 };
 type Options = Values<typeof params> & CommonOptions;
@@ -67,8 +68,8 @@ function strataFibre(seed: number): { data: Uint8Array; size: number } {
 function mount(host: Host<Values<typeof params>>): Renderer {
   const g = new GL(host.canvas());
   const { gl } = g;
-  const lying = g.program(quadVert, strataFrag(false)), pulled = g.program(quadVert, strataFrag(true));
-  const blank = g.texture({ data: new Float32Array([1]), width: 1, height: 1, channels: 1 });
+  const cut = g.program(quadVert, strataFrag);
+  const blank = g.texture({ data: new Float32Array([9]), width: 1, height: 1, channels: 1 });
   const f = strataFibre(3);
   const fibre = g.texture({ data: f.data, width: f.size, height: f.size, channels: 2 }, { repeat: true, mipmap: true });
   gl.bindTexture(gl.TEXTURE_2D, fibre.tex);
@@ -95,9 +96,9 @@ function mount(host: Host<Values<typeof params>>): Renderer {
     return [Math.cos(a) * l, Math.sin(a) * l];
   };
   const sim = new Sim<StrataHand>(strataHand({ half: () => half, lamp: (t) => lamp(Math.min(t, host.score.hold)), slope, stiff: () => host.opts.stiff }), host.input);
-  let simKey = '', cold = true;
+  let simKey = '';
 
-  const sheets = new Float32Array((STRATA_MAX + 1) * 4);
+  const sheets = new Float32Array((STRATA_MAX + 1) * 2);
 
   return {
     layout(changed) {
@@ -106,17 +107,17 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       if (['*', 'size', 'font', 'text', 'reach'].some((k) => changed.has(k))) {
         const { width: W, height: H } = host, short = Math.min(W, H) / 2;
         half = [W / 2 / short, H / 2 / short];
-        // Letters as large as the page: the rim of the pit stays on it above and to the right, and runs off it elsewhere.
-        const tall = smooth(1.15, 1.7, half[1]); // a tall page has room for a wider pit
-        reach = o.reach * (1 + 0.7 * tall);
-        const edge = 0.17, spare = edge + reach * 0.62;
-        const fit = [half[0] - (edge + (half[0] > 1.25 ? spare : edge)) / 2, half[1] - (edge + spare) / 2];
-        const room = fit.map((v, i) => clamp(v * o.size, 0.25, half[i] * 0.96)) as [number, number];
+        // The camera comes closer: what it sees then is the page to fill. The pit runs off it on the narrow sides.
+        const page = half.map((v) => v * 0.94), edge = 0.1;
+        const tall = smooth(1.15, 1.7, half[1]), broad = smooth(1.15, 1.6, half[0]); // more room for a wider pit
+        reach = o.reach * (1 + 0.5 * tall + 0.25 * broad);
+        const room = [page[0] - edge, page[1] - edge - reach * 0.12].map((v, i) => clamp(v * o.size, 0.25, half[i] * 0.96)) as [number, number];
         if (field) gl.deleteTexture(field.tex);
         field = null;
-        word = strataWord(o.text, o.font, room, reach * 1.25 + 0.05, short * 2);
-        const rest = word ? half.map((v, i) => Math.max(0, v - word!.ink[i] - edge * Math.min(1, o.size ** -2))) : [0, 0];
-        home = [-rest[0] * (1 - 0.45 * smooth(0.5, 1.2, rest[0])), -rest[1]]; // a narrow word comes in from the edge
+        word = strataWord(o.text, o.font, room, reach * 1.1 + 0.16, short * 2);
+        // A little low: the dark wall above it is the one that tells how deep it is.
+        const spare = word ? Math.max(0, page[1] - word.ink[1] - edge) : 0;
+        home = [0, -Math.min(spare, reach * 0.32)];
         if (word) field = g.texture({ data: word.field, width: word.width, height: word.height, channels: 1 });
       }
       return sheetsOf(o);
@@ -128,16 +129,14 @@ function mount(host: Host<Values<typeof params>>): Renderer {
       const key = JSON.stringify([s.tracks, n, half, o.sun, o.stiff]);
       if (key !== simKey) { simKey = key; sim.forget(0); }
       const hand = host.input.touches.length ? sim.at(clock) : null;
-      // A pointer that only lies there is recorded too, but it does not keep the sheets from being pulled.
+      // A pointer that only lies there is recorded too, but it does not keep the pit from shutting.
       const t = hand && !hand.owned && o.exit ? Math.min(clock, s.end) : told;
       const dig = JSON.stringify([s.tracks.dig, n]);
       if (dig !== fallKey) { fallKey = dig; falls = strataFalls(s, n); }
 
       const rim = (k: number) => (k <= 0 ? 0 : reach * (k / n) ** o.bowl);
       const redAt = s.tracks.red.keys[0]?.t ?? 1e9;
-      const open = 1 / 48;
-      const turned = at(s, 'fan', t, n - 1) >= 1; // the last sheet lies: this is the first page again
-      const T = turned ? 0 : t;
+      const open = 1 / 150;
       const lag = 0.016 + 0.02 * (1 - o.stiff);
       /** Half width of hole j: one ring wider for every sheet that has given way below it, the news travelling upwards. */
       const wide = (j: number, time: number) => {
@@ -145,67 +144,48 @@ function mount(host: Host<Values<typeof params>>): Renderer {
         for (let k = j + 2; k <= n; k++) r += (rim(k - 1 - j) - rim(k - 2 - j)) * strataGive(time - falls[k - 1] - lag * (k - 2 - j), o.stiff);
         const q = time - redAt - 0.03 - lag * 0.8 * (n - 1 - j);
         if (q > 0) r += step * 0.9 * (0.4 + o.stiff) * Math.exp(-q * 9) * Math.sin(q * 26);
-        return r;
+        return r * Math.max(0, 1 - at(s, 'shut', time, n - 1 - j)); // and from below they close again
       };
-      const pitch = half[0] * 2 + reach + 0.1; // far enough for one page to be gone when the next one lies
-      let still = n;
       for (let j = 0; j <= STRATA_MAX; j++) {
-        const i = j * 4;
-        if (j >= n) { sheets.fill(0, i, i + 4); continue; }
-        const a = wide(j, T - open / 2), b = wide(j, T + open / 2);
-        // From the bottom up; the sheets follow each other faster and faster, and the page comes last, by itself.
-        const turn = j ? (n - 1.8) * ((n - 1 - j) / (n - 1)) ** 0.75 : n - 1;
-        const slip = (time: number) => {
-          if (turned) return 0;
-          const k = at(s, 'fan', time, turn);
-          return k * pitch;
-        };
-        sheets[i] = wide(j, T); sheets[i + 1] = Math.abs(b - a);
-        sheets[i + 2] = slip(t); sheets[i + 3] = Math.abs(slip(t + open / 4) - slip(t - open / 4)); // a short shutter: these are edges, not a smear
-        if (sheets[i + 2] !== 0) still = Math.min(still, j);
+        const i = j * 2;
+        sheets[i] = j < n ? wide(j, t) : 0;
+        sheets[i + 1] = j < n ? Math.abs(wide(j, t + open / 2) - wide(j, t - open / 2)) : 0;
+        if (j && j < n) sheets[i] = Math.min(sheets[i], sheets[i - 2]); // one cannot look under the edge of the sheet above
       }
-      let deep = at(s, 'loose', T);
-      for (const at0 of falls) deep += strataGive(T - at0, o.stiff * 0.7);
-      const red = at(s, 'red', T);
-      const ajar = at(s, 'loose', 0), depth = clamp(deep, 0.02, n);
-      const tilt = turned ? 0 : (at(s, 'lean', t) * reach * -0.95) / (n * gap);
+      let deep = at(s, 'loose', t);
+      for (const at0 of falls) deep += strataGive(t - at0, o.stiff * 0.7);
+      const depth = clamp(mix(Math.min(deep, n), at(s, 'loose', 0), at(s, 'rise', t)), 0.02, n);
+      const red = at(s, 'red', t);
 
       /* The staircase turned round: from a distance to the letter to the sheet one meets there. */
-      const ledge = red >= 1 ? still - 1 : Math.ceil(depth) - 1, span = Math.max(sheets[0] * 1.05, 1e-3);
-      for (let i = 0, j = Math.min(ledge, still - 1); i < STAIR; i++) {
-        const at0 = (i / (STAIR - 1)) * span;
-        while (j > 0 && at0 >= sheets[(j - 1) * 4]) j--;
-        const r = sheets[Math.max(j, 0) * 4], up = j > 0 ? sheets[(j - 1) * 4] : r + 1;
-        list[i] = at0 < r || j < 0 ? still : j - Math.min(0.999, (at0 - r) / Math.max(1e-6, up - r));
+      const rough = Math.min(step * 0.03, 0.001) * clamp((sheets[0] - sheets[(n - 1) * 2]) / (reach * 0.4), 0, 1); // the letter itself is cut clean
+      // It begins a hair inside the letter, where there is only the floor.
+      const ledge = red >= 1 ? n - 1 : Math.ceil(depth) - 1, from = Math.min(0, sheets[(n - 1) * 2]) - 0.002, span = Math.max((sheets[0] - from) * 1.05, 1e-3);
+      for (let i = 0, j = ledge; i < STAIR; i++) {
+        const at0 = from + (i / (STAIR - 1)) * span;
+        while (j > 0 && at0 >= sheets[(j - 1) * 2]) j--;
+        list[i] = at0 < sheets[j * 2] ? n : j;
       }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, stair);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, STAIR, 1, gl.RED, gl.FLOAT, list);
 
-      const sun = hand?.owned ? [hand.x, hand.y] : lamp(turned ? 0 : t);
+      const sun = hand?.owned ? [hand.x, hand.y] : lamp(t);
       const zoom = at(s, 'camera', t), px = (2 * zoom) / Math.min(g.canvas.width, g.canvas.height);
       g.blend('off');
       g.begin(null, null);
-      if (cold) { // a program is only finished by its first drawing: one pixel now, not a hitch in the middle
-        cold = false;
-        gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, 1, 1);
-        pulled.use({ sheet: sheets, field: field ?? blank, fibre, stair: { tex: stair, width: STAIR, height: 1 } });
-        g.draw();
-        gl.disable(gl.SCISSOR_TEST);
-      }
-      (still < n ? pulled : lying).use({
-        sheet: sheets, halfs: half, home, box: word?.box ?? [1, 1], sun, pull: [1, 0],
+      cut.use({
+        sheet: sheets, halfs: half, home, scale: word ? [0.5 / word.box[0], -0.5 / word.box[1]] : [1, 1], sun,
         // The eye drifts to where the light comes from, so that it looks into the lit side.
         eye: [sun[0] * 0.55 - home[0], sun[1] * 0.55 - home[1]], lens: STRATA_LENS,
         finger: hand ? [hand.px - home[0], hand.py - home[1]] : [0, 0], press: hand?.push ?? 0,
-        px, zoom, count: n, gap,
+        // Do the walls stand like stairs, so that the shader may jump, or upright like a shaft?
+        px, zoom, count: n, gap, rough, sure: at(s, 'shut', t) > 0 || sheets[0] < reach * 0.5 ? 0 : 1,
         thick: gap * 0.42, bevel: Math.min(Math.max(step * 0.16, px * 1.3), step * 0.4), soft: 0.02 + 0.5 * o.soft,
         block: red >= 1 ? -1 : depth * gap, open_: red > 0 ? -0.86 * (word?.core ?? 0) * (1 - red) : -9,
-        pitch, ajar, slope: Math.hypot(sun[0] + tilt, sun[1]), lying: still, ledge,
-        // Every sheet a little further to the side than the one above: the shaft leans.
-        shear: [tilt, 0], tooth: 0.1, every: calm ? 1 : 0, hasWord: field ? 1 : 0,
+        slope: Math.hypot(sun[0], sun[1]), ledge, tooth: 0.1, every: calm ? 1 : 0,
         paper: linear(o.paper).slice(0, 3), ground: linear(o.ground).slice(0, 3), core: linear(o.core).slice(0, 3),
-        field: field ?? blank, fibre, stair: { tex: stair, width: STAIR, height: 1 }, reach: [(STAIR - 1) / span, STAIR - 1],
+        field: field ?? blank, fibre, stair: { tex: stair, width: STAIR, height: 1 }, reach: [from, (STAIR - 1) / span, STAIR - 1],
       });
       g.draw();
     },

@@ -302,7 +302,10 @@ export function constructPlan(shape: ConstructShape, width: number, height: numb
 
   /* Order: the block it is all cut from first and the largest opening last. In between the big ones early, */
   // then from the middle outwards, because that is how the camera draws back.
-  const worth = (c: ConstructCut, close = 0.3) => Math.abs(c.area) / (close + Math.max(...c.prims.map((p) => Math.max(0, -constructSide(p, 0, 0)))));
+  // What nothing else would take counts: a cut that only finishes off what others have left can wait.
+  // A notch comes soon after the cut that opened its way, a hole late.
+  const worth = (c: ConstructCut, close = 0.3) => (Math.abs(c.area) * 0.15 + c.own) /
+    (c.area > 0 && c.own < c.area * 0.5 ? 0.3 * (0.1 + Math.hypot(c.x, c.y)) ** 2 : close + Math.max(...c.prims.map((p) => Math.max(0, -constructSide(p, 0, 0)))));
   const rest = cuts.slice().sort((a, b) => worth(b) - worth(a));
   const order: ConstructCut[] = [];
   const take = (c?: ConstructCut) => { if (c) { rest.splice(rest.indexOf(c), 1); order.push(c); } };
@@ -326,15 +329,16 @@ export function constructPlan(shape: ConstructShape, width: number, height: numb
   let px = Math.cos(seed * 2.4), py = Math.sin(seed * 2.4), way = seed % 2 ? 1 : -1;
   for (const cut of order) {
     let best = Infinity;
-    const p = cut.prims[0], off = Math.hypot(cut.x, cut.y);
+    const p = cut.prims[0], off = Math.hypot(cut.x, cut.y), flats = cut.prims.flatMap((q) => (q.kind === 'line' ? [q] : []));
     if (cut.kind === 'plane' && p.kind === 'line') { cut.dx = p.nx; cut.dy = p.ny; }
     else if (cut.kind === 'disc' && off > 0.1 && (cut.reach > 0.4 || (off > cut.reach * 0.7 && off > 0.35))) { cut.dx = cut.x / off; cut.dy = cut.y / off; } // it bites from its own side
+    else if (cut.kind === 'cell' && cut.area > 0 && flats.length === 1) { cut.dx = flats[0].nx; cut.dy = flats[0].ny; } // its flat side runs up against the mark
     else for (let k = 0; k < 16; k++) {
       const a = ((k + 0.5) / 16) * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a);
       let hits = 0;
       // How much of the mark it slides over on its way; a slot is entered from its open end.
       if (cut.kind === 'cell') for (const [x, y] of dots) for (let s = 0.12; s < 1.3; s += 0.2) if (cut.prims.every((p) => constructSide(p, x - dx * s, y - dy * s) > 0)) { hits++; break; }
-      const v = hits / (dots.length || 1) * 4 + (dx * px + dy * py) * 0.3;
+      const v = hits / (dots.length || 1) * 4 + (dx * px + dy * py) * 0.3 - (cut.area < 0 ? (dx * cut.x + dy * cut.y) / (off || 1) : 0);
       if (v < best) { best = v; cut.dx = dx; cut.dy = dy; }
     }
     cut.turn = way;
