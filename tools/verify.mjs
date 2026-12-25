@@ -389,7 +389,7 @@ async function verify(b, site, id, part) {
       await nap(250);
       const idle = __live.raf - a;
       const s = shot(p, p.time);
-      const o = { playing: p.playing, at: p.time, want: p.score.hold * ('from' in make.def.params ? 1 : make.def.poster ?? 1), media: !!make.def.media, ink: ink(s), idle, say: document.querySelector('#s span')?.textContent ?? '' };
+      const o = { playing: p.playing, at: p.time, want: p.score.hold * ('from' in make.def.params && make.def.media ? 1 : make.def.poster ?? 1), media: !!make.def.media, ink: ink(s), idle, say: document.querySelector('#s span')?.textContent ?? '' };
       p.destroy();
       return o;
     });
